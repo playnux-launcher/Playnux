@@ -1,12 +1,12 @@
-import { language, t } from "./i18n";
+import { language, t } from "../i18n";
 import { Browser } from "@wailsio/runtime";
-import * as Host from "../bindings/github.com/playnux/ui/host/host.js";
-import type { Game } from "../bindings/github.com/playnux/core/models/models.js";
-import type { WebImage } from "../bindings/github.com/playnux/core/metadata/models.js";
-import type { ArtworkField } from "./game-information";
-import { sourceLabel } from "./format";
-import { hasProtonReports, officialProtonDownloads, openProtonReports, protonDownload, recommendationText, runnerMatches, runtimeLabel, type ProtonIntelligence } from "./plugins/protondb";
-import type { Runner } from "../bindings/github.com/playnux/core/runner/wine/models.js";
+import * as Host from "../../bindings/github.com/playnux/ui/host/host.js";
+import type { Game } from "../../bindings/github.com/playnux/core/models/models.js";
+import type { WebImage } from "../../bindings/github.com/playnux/core/metadata/models.js";
+import type { ArtworkField } from "../views/game-information";
+import { sourceLabel } from "../shared/format";
+import { hasProtonReports, officialProtonDownloads, openProtonReports, protonDownload, recommendationText, runnerMatches, runtimeLabel, type ProtonIntelligence } from "../plugin-slots/protondb";
+import type { Runner } from "../../bindings/github.com/playnux/core/runner/wine/models.js";
 
 export type PropertiesTab = "general" | "artwork" | "launch";
 

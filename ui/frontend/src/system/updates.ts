@@ -1,7 +1,7 @@
 import { Browser } from "@wailsio/runtime";
-import * as Host from "../bindings/github.com/playnux/ui/host/host.js";
-import type { Update } from "../bindings/github.com/playnux/ui/internal/release/models.js";
-import { t } from "./i18n";
+import * as Host from "../../bindings/github.com/playnux/ui/host/host.js";
+import type { Update } from "../../bindings/github.com/playnux/ui/internal/release/models.js";
+import { t } from "../i18n";
 
 export function setupUpdates(report: (message: string, error?: boolean) => void): () => void {
   const dialog = document.querySelector<HTMLDialogElement>("#update-dialog")!;

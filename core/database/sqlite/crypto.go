@@ -1,4 +1,4 @@
-package database
+package sqlite
 
 import (
 	"crypto/aes"
@@ -33,9 +33,9 @@ func loadOrCreateKey(path string) ([]byte, error) {
 	return key, nil
 }
 
-// seal cifra o payload com AES-256-GCM e prefixa o nonce.
-func (db *DB) seal(plain []byte) ([]byte, error) {
-	block, err := aes.NewCipher(db.key)
+// Seal cifra o payload com AES-256-GCM e prefixa o nonce.
+func Seal(key, plain []byte) ([]byte, error) {
+	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err
 	}
@@ -51,8 +51,9 @@ func (db *DB) seal(plain []byte) ([]byte, error) {
 	return gcm.Seal(nonce, nonce, plain, nil), nil
 }
 
-func (db *DB) openSealed(blob []byte) ([]byte, error) {
-	block, err := aes.NewCipher(db.key)
+// OpenSealed decifra um payload produzido por Seal.
+func OpenSealed(key, blob []byte) ([]byte, error) {
+	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err
 	}

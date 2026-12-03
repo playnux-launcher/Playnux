@@ -1,7 +1,7 @@
-import * as Host from "../bindings/github.com/playnux/ui/host/host.js";
-import type { Game } from "../bindings/github.com/playnux/core/models/models.js";
-import { renderAntiCheatBanner, type AntiCheatInfo } from "./plugins/anticheat";
-import { renderProtonCard, type ProtonIntelligence } from "./plugins/protondb";
+import * as Host from "../../bindings/github.com/playnux/ui/host/host.js";
+import type { Game } from "../../bindings/github.com/playnux/core/models/models.js";
+import { renderAntiCheatBanner, type AntiCheatInfo } from "../plugin-slots/anticheat";
+import { renderProtonCard, type ProtonIntelligence } from "../plugin-slots/protondb";
 
 interface CompatibilityPayload {
   protondb?: ProtonIntelligence | null;

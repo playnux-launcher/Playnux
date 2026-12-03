@@ -1,4 +1,4 @@
-import { t } from "./i18n";
+import { t } from "../i18n";
 export function createBackgroundDownloads(errorMessage: (error: unknown) => string) {
   const panel = document.querySelector<HTMLElement>("#background-downloads")!;
   const bar = panel.querySelector<HTMLProgressElement>("progress")!;

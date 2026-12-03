@@ -1,14 +1,14 @@
-import * as Host from "../bindings/github.com/playnux/ui/host/host.js";
-import type { Game } from "../bindings/github.com/playnux/core/models/models.js";
-import type { LibrarySettings, MetadataSettings, StoreInfo } from "../bindings/github.com/playnux/core/app/models.js";
+import * as Host from "../../bindings/github.com/playnux/ui/host/host.js";
+import type { Game } from "../../bindings/github.com/playnux/core/models/models.js";
+import type { LibrarySettings, MetadataSettings, StoreInfo } from "../../bindings/github.com/playnux/core/app/models.js";
 
-import { applyFontScale, DEFAULT_UI_SETTINGS, MAX_FONT_SCALE, MIN_FONT_SCALE, type UISettingsLike } from "./appearance";
+import { applyFontScale, DEFAULT_UI_SETTINGS, MAX_FONT_SCALE, MIN_FONT_SCALE, type UISettingsLike } from "../theme-api/appearance";
 import { createBackgroundDownloads } from "./background-downloads";
-import { libraryPlugins, metadataPlugins } from "./plugins";
-import { button, setSettingState, type SettingsProperty } from "./plugins/settings";
-import { setupMetadataSettings } from "./plugins/metadata-settings";
-import { language, setLanguage, translateStatic, t } from "./i18n";
-import { storeLabel } from "./format";
+import { libraryPlugins, metadataPlugins } from "../plugin-slots";
+import { button, setSettingState, type SettingsProperty } from "../plugin-slots/settings";
+import { setupMetadataSettings } from "../plugin-slots/metadata-settings";
+import { language, setLanguage, translateStatic, t } from "../i18n";
+import { storeLabel } from "../shared/format";
 
 type MetadataPluginID = keyof typeof metadataPlugins;
 type Panel = "stores" | "library" | "plugins" | "appearance" | MetadataPluginID;

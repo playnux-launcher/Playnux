@@ -1,7 +1,7 @@
 import { t } from "../i18n";
 import type { Game } from "../../bindings/github.com/playnux/core/models/models";
-import { setArtworkImage } from "../artwork-images";
-import { canLaunch, formatPlaytime, initials, launchBlockReason, sourceClass, sourceLabel } from "../format";
+import { setArtworkImage } from "../shared/artwork-images";
+import { canLaunch, formatPlaytime, initials, launchBlockReason, sourceClass, sourceLabel } from "../shared/format";
 
 // Cartão da grade. Usa light DOM de propósito: o CSS global já estiliza a
 // biblioteca e o card continua acessível para os testes de layout.

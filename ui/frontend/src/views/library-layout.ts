@@ -1,4 +1,4 @@
-import { t } from "./i18n";
+import { t } from "../i18n";
 const sidebarMin = 185;
 const sidebarMax = 440;
 

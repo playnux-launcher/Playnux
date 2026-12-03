@@ -1,4 +1,4 @@
-package database
+package sqlite
 
 import (
 	"context"
@@ -33,7 +33,7 @@ func migrateDatabase(db *sql.DB, path string) error {
 	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE name = 'games' AND type = 'table'`).Scan(&tables); err != nil {
 		return err
 	}
-	if tables != 0 && !isMemoryPath(path) {
+	if tables != 0 && !IsMemoryPath(path) {
 		if err := backupBeforeMigration(ctx, conn, path, version); err != nil {
 			return fmt.Errorf("back up library before migration: %w", err)
 		}
@@ -69,6 +69,34 @@ func initializeLibrary(tx *sql.Tx) error {
 	}
 	_, err := tx.Exec(`INSERT INTO games_fts(games_fts) VALUES('rebuild')`)
 	return err
+}
+
+// migrateGames adiciona colunas introduzidas depois da primeira versão do
+// schema. Bancos novos já nascem completos; ALTER TABLE mantém os antigos.
+func migrateGames(conn *sql.Tx) error {
+	columns := []struct {
+		name string
+		ddl  string
+	}{
+		{"logo_image", "ALTER TABLE games ADD COLUMN logo_image TEXT"},
+		{"trailer_url", "ALTER TABLE games ADD COLUMN trailer_url TEXT"},
+		{"executable", "ALTER TABLE games ADD COLUMN executable TEXT"},
+		{"arguments_json", "ALTER TABLE games ADD COLUMN arguments_json TEXT DEFAULT '[]'"},
+	}
+	for _, column := range columns {
+		var count int
+		err := conn.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('games') WHERE name = ?`, column.name).Scan(&count)
+		if err != nil {
+			return fmt.Errorf("verificar coluna %s: %w", column.name, err)
+		}
+		if count > 0 {
+			continue
+		}
+		if _, err := conn.Exec(column.ddl); err != nil {
+			return fmt.Errorf("migrar coluna %s: %w", column.name, err)
+		}
+	}
+	return nil
 }
 
 func backupBeforeMigration(ctx context.Context, conn *sql.Conn, path string, version int) error {

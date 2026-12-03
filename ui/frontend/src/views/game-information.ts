@@ -1,6 +1,6 @@
-import { language, t } from "./i18n";
-import type { Game } from "../bindings/github.com/playnux/core/models/models.js";
-import { formatPlaytime, formatSize, lastPlayedLabel, plainText, releaseYear, sourceLabel } from "./format";
+import { language, t } from "../i18n";
+import type { Game } from "../../bindings/github.com/playnux/core/models/models.js";
+import { formatPlaytime, formatSize, lastPlayedLabel, plainText, releaseYear, sourceLabel } from "../shared/format";
 
 function releaseLabel(game: Game): string {
   if (game.release_date) {

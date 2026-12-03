@@ -1,6 +1,6 @@
-import { t } from "./i18n";
-import * as Host from "../bindings/github.com/playnux/ui/host/host.js";
-import type { Game } from "../bindings/github.com/playnux/core/models/models.js";
+import { t } from "../i18n";
+import * as Host from "../../bindings/github.com/playnux/ui/host/host.js";
+import type { Game } from "../../bindings/github.com/playnux/core/models/models.js";
 
 function youtubeID(raw: string): string {
   try {

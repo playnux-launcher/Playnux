@@ -1,6 +1,6 @@
-import { t } from "./i18n";
+import { t } from "../i18n";
 import { Window } from "@wailsio/runtime";
-import type { Game } from "../bindings/github.com/playnux/core/models/models";
+import type { Game } from "../../bindings/github.com/playnux/core/models/models";
 import {
   canLaunch,
   formatPlaytime,
@@ -9,9 +9,9 @@ import {
   lastPlayedLabel,
   releaseYear,
   sourceLabel,
-} from "./format";
+} from "../shared/format";
 import { backgroundTrailer } from "./media";
-import { setArtworkImage } from "./artwork-images";
+import { setArtworkImage } from "../shared/artwork-images";
 
 export interface BigPictureOptions {
   root: HTMLElement;

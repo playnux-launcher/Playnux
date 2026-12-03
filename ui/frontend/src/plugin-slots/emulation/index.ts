@@ -11,6 +11,7 @@ export function setup(root: HTMLElement, context: SettingsContext): void {
   const folderStatus = field("emulation-status");
   const emulatorStatus = field("emulator-status");
   const form = field<HTMLFormElement>("emulator-form");
+  let editingID = "";
   const automatic = "automatic";
   const unavailableMessage = t("Scanning is unavailable. Configure an emulator with a ROM profile.");
   bindDirectoryPicker(field("emulation-browse"), folder, context);
@@ -36,6 +37,19 @@ export function setup(root: HTMLElement, context: SettingsContext): void {
       badge.textContent = emulator.custom ? "Manual" : t("Detected");
       heading.append(name, badge);
       if (emulator.custom) {
+        heading.append(button(t("Edit emulator"), () => {
+          const firstProfile = emulator.profiles?.[0];
+          editingID = emulator.id;
+          field<HTMLInputElement>("emulator-name").value = emulator.name;
+          field<HTMLInputElement>("emulator-executable").value = emulator.executable ?? firstProfile?.executable ?? "";
+          field<HTMLInputElement>("emulator-flatpak").value = emulator.flatpak_id ?? firstProfile?.flatpak_id ?? "";
+          field<HTMLInputElement>("emulator-profile-name").value = firstProfile?.name ?? "";
+          field<HTMLInputElement>("emulator-platform").value = firstProfile?.platforms?.join(", ") ?? "";
+          field<HTMLInputElement>("emulator-extensions").value = firstProfile?.extensions?.join(", ") ?? "";
+          field<HTMLInputElement>("emulator-args").value = firstProfile?.args_template ?? '"{ImagePath}"';
+          emulatorStatus.textContent = t("Editing emulator. Save to overwrite it.");
+          field<HTMLInputElement>("emulator-name").focus();
+        }));
         heading.append(button(t("Remove"), () => {
           if (!window.confirm(t("Remove the {0} emulator?", emulator.name))) return;
           void context.run(async () => {
@@ -132,7 +146,7 @@ export function setup(root: HTMLElement, context: SettingsContext): void {
       emulatorStatus.textContent = t("Enter the extensions and the executable or Flatpak ID.");
       return;
     }
-    const id = name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    const id = editingID || name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
       .replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "custom-emulator";
     void context.run(async () => {
       await Host.SaveEmulator({
@@ -151,6 +165,7 @@ export function setup(root: HTMLElement, context: SettingsContext): void {
           builtin: false,
         }],
       });
+      editingID = "";
       form.reset();
       await render();
       profile.value = `${id}:default`;

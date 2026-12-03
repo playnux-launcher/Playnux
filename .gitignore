@@ -49,3 +49,7 @@ Thumbs.db
 *.blob
 *.log
 *.tmp
+
+# ── Local Architecture Study ──────────────────────────────────────────────────
+docs/architecture/RELATORIO_ARQUITETURA.md
+docs/architecture/PLANO_PLUGINS_INDEPENDENTES.md

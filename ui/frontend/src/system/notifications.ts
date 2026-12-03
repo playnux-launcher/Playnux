@@ -1,4 +1,4 @@
-import { language, t } from "./i18n";
+import { language, t } from "../i18n";
 interface Notice {
   game: string;
   action: string;

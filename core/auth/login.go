@@ -36,14 +36,22 @@ type WebView interface {
 	OpenLogin(ctx context.Context, req LoginRequest) (LoginResult, error)
 }
 
+// dataStore descreve o que o gerenciador de login consome da persistência.
+// *database.DB satisfaz a interface.
+type dataStore interface {
+	UpsertStoreGames(ctx context.Context, games []*models.Game) error
+	SaveSession(ctx context.Context, session *models.Session) error
+	LoadSession(ctx context.Context, pluginID string) (*models.Session, error)
+}
+
 // Manager liga os provedores de loja ao banco e à WebView.
 type Manager struct {
-	db        *database.DB
+	db        dataStore
 	view      WebView
 	providers map[string]store.StoreProvider
 }
 
-func NewManager(db *database.DB, view WebView, providers ...store.StoreProvider) *Manager {
+func NewManager(db dataStore, view WebView, providers ...store.StoreProvider) *Manager {
 	byID := make(map[string]store.StoreProvider, len(providers))
 	for _, provider := range providers {
 		byID[provider.ID()] = provider

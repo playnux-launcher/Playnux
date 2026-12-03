@@ -1,6 +1,6 @@
-import { t } from "./i18n";
+import { t } from "../i18n";
 import { Events } from "@wailsio/runtime";
-import type { Game } from "../bindings/github.com/playnux/core/models/models";
+import type { Game } from "../../bindings/github.com/playnux/core/models/models";
 
 // O Go congela o heap e libera as capas; o lado web apenas troca o que está
 // sendo exibido. As imagens são substituídas por um pixel transparente para

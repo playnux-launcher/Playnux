@@ -1,5 +1,5 @@
-import { language, t } from "./i18n";
-import type { Game } from "../bindings/github.com/playnux/core/models/models";
+import { language, t } from "../i18n";
+import type { Game } from "../../bindings/github.com/playnux/core/models/models";
 
 const SOURCE_LABELS: Record<string, string> = {
   steam: "Steam",

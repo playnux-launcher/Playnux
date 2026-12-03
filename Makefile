@@ -6,7 +6,11 @@ BUILD_DIR ?= ./bin
 UI_DIR ?= ./ui
 FRONTEND_DIR ?= ./ui/frontend
 CORE_DIR ?= ./core
-WAILS ?= wails3
+GO_BIN_DIR := $(shell go env GOBIN 2>/dev/null)
+ifeq ($(strip $(GO_BIN_DIR)),)
+GO_BIN_DIR := $(shell go env GOPATH 2>/dev/null)/bin
+endif
+WAILS ?= $(shell command -v wails3 2>/dev/null || printf '%s/wails3' '$(GO_BIN_DIR)')
 PLAYNUX_SYSROOT ?=
 RELEASE_ARCH := $(shell go env GOARCH)
 RELEASE_VERSION := $(shell cat $(UI_DIR)/internal/release/version.txt)
@@ -14,17 +18,32 @@ RELEASE_NAME := playnux-$(RELEASE_VERSION)-linux-$(RELEASE_ARCH)
 
 -include .playnux-build.mk
 
+# A local sysroot can be useful for cross builds, but .playnux-build.mk may
+# outlive a sysroot created under /tmp. Ignore that stale local override so
+# normal host builds can use the system development packages installed by setup.
+ifneq ($(strip $(PLAYNUX_SYSROOT)),)
+ifeq ($(wildcard $(PLAYNUX_SYSROOT)),)
+ifeq ($(origin PLAYNUX_SYSROOT),file)
+$(warning Ignoring missing local PLAYNUX_SYSROOT '$(PLAYNUX_SYSROOT)')
+override PLAYNUX_SYSROOT :=
+else
+$(error PLAYNUX_SYSROOT '$(PLAYNUX_SYSROOT)' does not exist)
+endif
+endif
+endif
+
 ifneq ($(strip $(PLAYNUX_SYSROOT)),)
 export PKG_CONFIG_SYSROOT_DIR := $(abspath $(PLAYNUX_SYSROOT))
 export PKG_CONFIG_PATH := $(PKG_CONFIG_SYSROOT_DIR)/usr/lib64/pkgconfig:$(PKG_CONFIG_SYSROOT_DIR)/usr/lib/pkgconfig:$(PKG_CONFIG_SYSROOT_DIR)/usr/share/pkgconfig
 endif
 
-.PHONY: all build build-bindings build-frontend build-ui package-linux test test-core test-ui check-ui-deps run clean dev help
+.PHONY: all setup build build-bindings build-frontend build-ui package-linux test test-core test-ui check-ui-deps run clean dev help
 
 help:
 	@echo "Playnux Build System"
 	@echo "===================="
 	@echo "make build          - Build complete frontend and native binary"
+	@echo "make setup          - Install Linux build libraries and download Go/npm dependencies"
 	@echo "make run            - Build and launch Playnux"
 	@echo "make test           - Run all unit tests (core + ui)"
 	@echo "make build-frontend - Compile Vite/TypeScript frontend bundle"
@@ -34,6 +53,29 @@ help:
 	@echo "make clean          - Clean build artifacts"
 
 all: test build
+
+# ── Build Dependencies ───────────────────────────────────────────────────────
+setup:
+	@command -v go >/dev/null || { echo "Install Go 1.26 or newer first." >&2; exit 1; }
+	@command -v node >/dev/null || { echo "Install Node.js 22.12 or newer first." >&2; exit 1; }
+	@command -v npm >/dev/null || { echo "Install npm first." >&2; exit 1; }
+	@echo "▶ Installing Linux build libraries..."
+	@if command -v pkg-config >/dev/null 2>&1 && pkg-config --exists x11 gtk+-3.0 webkit2gtk-4.1 gdk-3.0 && command -v cc >/dev/null 2>&1; then \
+		echo "✓ GTK3, WebKitGTK, X11, and a C compiler are already installed."; \
+	elif command -v dnf >/dev/null 2>&1; then \
+		sudo dnf install -y gcc gcc-c++ pkgconf-pkg-config gtk3-devel webkit2gtk4.1-devel libX11-devel; \
+	elif command -v apt-get >/dev/null 2>&1; then \
+		sudo apt-get update && sudo apt-get install -y build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libx11-dev; \
+	else \
+		echo "Unsupported package manager. Install GTK3, WebKitGTK 4.1, X11, pkg-config, and a C compiler manually." >&2; exit 1; \
+	fi
+	@echo "▶ Downloading Wails CLI and Go modules..."
+	@cd $(CORE_DIR) && go mod download
+	@cd $(UI_DIR) && go mod download
+	@go install -tags gtk3 github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0
+	@echo "▶ Installing frontend packages..."
+	@cd $(FRONTEND_DIR) && npm ci
+	@echo "✓ Build dependencies are ready. Run make build or make package-linux."
 
 # ── Frontend Build ───────────────────────────────────────────────────────────
 build-bindings: check-ui-deps

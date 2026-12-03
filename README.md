@@ -33,7 +33,7 @@ Playnux was written from scratch. Playnite's source code was consulted as a refe
 
 Built with Go and [Wails](https://wails.io/).
 
-## Alpha 0.1.0
+## Alpha 0.1.1
 
 This is an early alpha for Linux x86-64. The core works, but expect rough edges and bugs. Some games require a store client, an emulator, or a configured compatibility runner.
 
@@ -45,17 +45,17 @@ Download the package for your system from [GitHub Releases](https://github.com/Y
 
 ```sh
 # Fedora, Nobara, and other DNF-based distributions
-sudo dnf install ./playnux-0.1.0-alpha-linux-amd64.rpm
+sudo dnf install ./playnux-0.1.1-alpha-linux-amd64.rpm
 
 # Debian and Ubuntu systems with WebKitGTK 4.1
-sudo apt install ./playnux-0.1.0-alpha-linux-amd64.deb
+sudo apt install ./playnux-0.1.1-alpha-linux-amd64.deb
 ```
 
 To install as your user, use the binary archive. It needs the GTK3, WebKitGTK 4.1, and X11 runtime libraries.
 
 ```sh
-tar -xzf playnux-0.1.0-alpha-linux-amd64.tar.gz
-cd playnux-0.1.0-alpha-linux-amd64
+tar -xzf playnux-0.1.1-alpha-linux-amd64.tar.gz
+cd playnux-0.1.1-alpha-linux-amd64
 sh install.sh
 ```
 
@@ -95,11 +95,10 @@ Playnux contacts external services only to fetch game metadata, artwork, and com
 
 ## Build from source
 
-Install Go 1.26 or newer, Node.js 22.12 or newer, npm, `pkg-config`, and the GTK3, WebKitGTK 4.1, and X11 development libraries. On Fedora, the development packages are `gtk3-devel`, `webkit2gtk4.1-devel`, and `libX11-devel`.
+Install Go 1.26 or newer and Node.js 22.12 or newer. The setup target installs the Linux development libraries, Wails CLI, Go modules, and frontend packages. It asks for `sudo` to install system packages.
 
 ```sh
-go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0
-npm --prefix ui/frontend ci
+make setup
 make test
 make build
 make package-linux

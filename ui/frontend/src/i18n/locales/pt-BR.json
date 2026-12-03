@@ -118,6 +118,8 @@
   "Downloads complete": "Downloads concluídos",
   "Downloads complete · {0} failed{1}": "Downloads concluídos · {0} falha{1}",
   "Edit profile": "Editar perfil",
+  "Edit emulator": "Editar emulador",
+  "Editing emulator. Save to overwrite it.": "Editando emulador. Salve para sobrescrever.",
   "Emulation": "Emulação",
   "Emulator not found": "Emulador não encontrado",
   "Emulator removed.": "Emulador removido.",

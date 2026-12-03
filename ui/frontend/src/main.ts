@@ -4,11 +4,11 @@ import type { Game } from "../bindings/github.com/playnux/core/models/models.js"
 import type { LocalApp, StoreInfo } from "../bindings/github.com/playnux/core/app/models.js";
 import "./components/game-card";
 import type { PlaynuxGameCardElement } from "./components/game-card";
-import { applyUISettings, DEFAULT_UI_SETTINGS, type UISettingsLike } from "./appearance";
-import { createBigPicture } from "./big-picture";
-import { renderCompatibility } from "./compatibility";
-import { setupIntegrations } from "./integrations";
-import { installDeepSleep } from "./deep-sleep";
+import { applyUISettings, DEFAULT_UI_SETTINGS, type UISettingsLike } from "./theme-api/appearance";
+import { createBigPicture } from "./views/big-picture";
+import { renderCompatibility } from "./views/compatibility";
+import { setupIntegrations } from "./system/integrations";
+import { installDeepSleep } from "./system/deep-sleep";
 import {
   canLaunch,
   formatPlaytime,
@@ -16,15 +16,15 @@ import {
   initials,
   launchBlockReason,
   sourceLabel,
-} from "./format";
-import { setupGameProperties } from "./game-properties";
-import { renderGameInformation } from "./game-information";
-import { backgroundTrailer } from "./media";
-import { sampleBackdrop, setArtworkImage } from "./artwork-images";
-import { setupNotifications } from "./notifications";
-import { configureDetailsSidebar, configureGridCards } from "./library-layout";
+} from "./shared/format";
+import { setupGameProperties } from "./system/game-properties";
+import { renderGameInformation } from "./views/game-information";
+import { backgroundTrailer } from "./views/media";
+import { sampleBackdrop, setArtworkImage } from "./shared/artwork-images";
+import { setupNotifications } from "./system/notifications";
+import { configureDetailsSidebar, configureGridCards } from "./views/library-layout";
 import { language, translateStatic, t } from "./i18n";
-import { setupUpdates } from "./updates";
+import { setupUpdates } from "./system/updates";
 
 document.documentElement.lang = language;
 translateStatic(document.body);
