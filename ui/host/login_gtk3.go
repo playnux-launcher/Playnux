@@ -36,7 +36,7 @@ type embeddedLogin struct {
 func embeddedStoreLogin(ctx context.Context, parent *application.WebviewWindow, req auth.LoginRequest) (auth.LoginResult, error, bool) {
 	redirect, err := url.Parse(req.RedirectURLPrefix)
 	if err != nil || redirect.Host == "" {
-		return auth.LoginResult{}, fmt.Errorf("redirecionamento de login inválido"), true
+		return auth.LoginResult{}, fmt.Errorf("invalid login redirect"), true
 	}
 	login := &embeddedLogin{
 		redirect: redirect,

@@ -1,4 +1,4 @@
-// Package settings persiste preferências chave-valor da aplicação.
+// Package settings persists the application's key-value preferences.
 package settings
 
 import (
@@ -8,20 +8,20 @@ import (
 	"fmt"
 )
 
-// ErrNotFound indica que a preferência ainda não foi definida.
-var ErrNotFound = errors.New("preferência não encontrada")
+// ErrNotFound indicates that the preference has not been set yet.
+var ErrNotFound = errors.New("setting not found")
 
 type Repo struct {
 	conn *sql.DB
 }
 
-// New cria o repositório sobre a conexão já migrada.
+// New creates the repository on the already migrated connection.
 func New(conn *sql.DB) *Repo {
 	return &Repo{conn: conn}
 }
 
-// Get lê uma preferência persistida. Valores ausentes devolvem ErrNotFound
-// para o chamador decidir o padrão.
+// Get reads a persisted preference. Missing values return ErrNotFound so the
+// caller can decide the default.
 func (r *Repo) Get(ctx context.Context, key string) (string, error) {
 	var value string
 	err := r.conn.QueryRowContext(ctx,
@@ -30,12 +30,12 @@ func (r *Repo) Get(ctx context.Context, key string) (string, error) {
 		return "", ErrNotFound
 	}
 	if err != nil {
-		return "", fmt.Errorf("ler preferência %s: %w", key, err)
+		return "", fmt.Errorf("read setting %s: %w", key, err)
 	}
 	return value, nil
 }
 
-// Set grava ou substitui uma preferência.
+// Set writes or replaces a preference.
 func (r *Repo) Set(ctx context.Context, key, value string) error {
 	_, err := r.conn.ExecContext(ctx, `
 INSERT INTO settings (key, value, updated_at)
@@ -44,7 +44,7 @@ ON CONFLICT(key) DO UPDATE SET
 	value = excluded.value,
 	updated_at = CURRENT_TIMESTAMP;`, key, value)
 	if err != nil {
-		return fmt.Errorf("salvar preferência %s: %w", key, err)
+		return fmt.Errorf("save setting %s: %w", key, err)
 	}
 	return nil
 }

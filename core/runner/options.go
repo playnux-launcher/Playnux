@@ -1,5 +1,5 @@
-// Package runner concentra validação e armazenamento das opções de
-// inicialização de jogos locais, sem depender da interface.
+// Package runner holds validation of and storage for local game launch
+// options, without depending on the interface.
 package runner
 
 import (
@@ -13,31 +13,20 @@ import (
 	"github.com/playnux/core/runner/launcher"
 )
 
-// AllowLocal informs whether a game accepts its own launch configuration.
-// PC store games may opt into an isolated Proton/Wine launch when a Windows
-// executable is available; emulation keeps its own emulator arguments.
-func AllowLocal(game *models.Game) bool {
-	switch game.PluginID {
-	case "linux", "emulation", "steam", "gog", "epic":
-		return true
-	}
-	return false
-}
-
-// Validate normaliza as opções antes de gravar. Devolve os valores corrigidos.
+// Validate normalizes the options before saving. It returns the corrected values.
 func Validate(game *models.Game, directory string, arguments []string, runner, protonPath string) (launcher.Options, error) {
 	directory = strings.TrimSpace(directory)
 	if directory != "" {
 		info, err := os.Stat(directory)
 		if !filepath.IsAbs(directory) || err != nil || !info.IsDir() {
-			return launcher.Options{}, fmt.Errorf("informe um diretório de trabalho absoluto que exista")
+			return launcher.Options{}, fmt.Errorf("provide an existing absolute working directory")
 		}
 	}
 	size := 0
 	for _, arg := range arguments {
 		size += len(arg)
 		if size > 8192 || strings.ContainsRune(arg, 0) {
-			return launcher.Options{}, fmt.Errorf("argumentos de inicialização inválidos ou longos demais")
+			return launcher.Options{}, fmt.Errorf("invalid or too long launch arguments")
 		}
 	}
 	runner = strings.TrimSpace(runner)
@@ -47,18 +36,18 @@ func Validate(game *models.Game, directory string, arguments []string, runner, p
 		runner, protonPath = "auto", ""
 	case "wine":
 		if _, err := exec.LookPath("wine"); err != nil {
-			return launcher.Options{}, fmt.Errorf("o Wine do sistema não foi encontrado")
+			return launcher.Options{}, fmt.Errorf("system Wine was not found")
 		}
 		protonPath = ""
 	case "proton":
 		if protonPath == "" {
-			return launcher.Options{}, fmt.Errorf("selecione uma versão do Proton")
+			return launcher.Options{}, fmt.Errorf("select a Proton version")
 		}
 		if info, statErr := os.Stat(protonPath); statErr != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 || !filepath.IsAbs(protonPath) {
-			return launcher.Options{}, fmt.Errorf("o executável do Proton selecionado não existe")
+			return launcher.Options{}, fmt.Errorf("the selected Proton executable does not exist")
 		}
 	default:
-		return launcher.Options{}, fmt.Errorf("runner de compatibilidade desconhecido")
+		return launcher.Options{}, fmt.Errorf("unknown compatibility runner")
 	}
 	return launcher.Options{Directory: directory, Arguments: arguments, Runner: runner, ProtonPath: protonPath}, nil
 }

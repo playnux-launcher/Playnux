@@ -28,7 +28,7 @@ Playnux was written from scratch. Playnite's source code was consulted as a refe
 - **Emulators:** detects supported emulators and launches ROMs through them
 - **Proton picker:** suggests the best Proton version for each game using recent ProtonDB reports
 - **Metadata and artwork:** official store data, IGDB, and SteamGridDB
-- **Views:** list, cover grid, and Big Picture
+- **Plugin catalog:** install and remove external plugins from Settings
 - **Local-first:** your library lives in a local SQLite database on your machine
 
 Built with Go and [Wails](https://wails.io/).
@@ -37,7 +37,7 @@ Built with Go and [Wails](https://wails.io/).
 
 This is an early alpha for Linux x86-64. The core works, but expect rough edges and bugs. Some games require a store client, an emulator, or a configured compatibility runner.
 
-Plugins, themes, and the community catalog are not ready yet. See the [roadmap](docs/ROADMAP.md).
+External plugins are loaded from `~/.local/share/playnux/plugins` (or `PLAYNUX_PLUGIN_DIR`). Open **Settings → Plugins and stores → Plugin catalog** to install or remove a plugin from the community catalog. The catalog checks the exact version and SHA-256 approved in its registry. See the [roadmap](docs/ROADMAP.md).
 
 ## Install
 
@@ -106,6 +106,19 @@ make package-linux
 
 With `wails3` on your `PATH`, `make build` creates `bin/playnux`. `make package-linux` adds the RPM, DEB, binary archive, and checksums under `bin/release/` for the build machine's architecture.
 
+## Preview the interface
+
+Run `make dev-view` from this repository to open the browser preview on
+`127.0.0.1:9246`. It uses sample plugin data and reads the local fixture in `.playnux-preview/`
+when present. Otherwise it uses demo games and public Steam artwork. Use
+`screen` with `plugins`, `installed`, `downloads`, `settings`, `library`,
+`properties`, `grid`, `big-picture`, or `notifications` to open a specific view.
+Add `scale=140` to preview larger text or `empty=1` to show an
+empty library (for example, `/?empty=1&screen=grid`).
+
+Run `make dev` to build and launch the native application with its data isolated
+under `/tmp/playnux-dev`.
+
 ## Support the project
 
 Playnux is free and open source, and it is built and maintained by one person in their spare time. If it is useful to you, a donation helps me keep working on it and cover future hosting costs.
@@ -117,7 +130,7 @@ Not able to donate? Starring the repository, reporting bugs, and sharing Playnux
 
 ## Roadmap
 
-See the [roadmap](docs/ROADMAP.md) for alpha stabilization, plugins, themes, the community catalog, and an exploration of metadata options.
+See the [roadmap](docs/ROADMAP.md) for alpha stabilization, plugin APIs, themes, and an exploration of metadata options.
 
 ## Feedback and contributing
 

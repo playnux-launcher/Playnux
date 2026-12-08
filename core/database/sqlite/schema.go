@@ -1,10 +1,10 @@
 package sqlite
 
-// SchemaSQL contém o DDL completo para o SQLite do Playnux.
-// Já nasce completo, espelhando os campos reais do Playnite, com índices rápidos
-// para busca instantânea e suporte a WAL (Write-Ahead Logging).
+// SchemaSQL holds the complete DDL for Playnux's SQLite database.
+// It starts out complete, mirroring Playnite's real fields, with fast indexes
+// for instant search and WAL (Write-Ahead Logging) support.
 const SchemaSQL = `
--- Tabela Principal de Jogos
+-- Main Games Table
 CREATE TABLE IF NOT EXISTS games (
     id                  TEXT PRIMARY KEY,
     game_id             TEXT NOT NULL,
@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS games (
     UNIQUE(source, game_id)
 );
 
--- Índices de Performance Máxima
+-- Maximum Performance Indexes
 CREATE INDEX IF NOT EXISTS idx_games_source ON games(source);
 CREATE INDEX IF NOT EXISTS idx_games_installed ON games(is_installed);
 CREATE INDEX IF NOT EXISTS idx_games_favorite ON games(favorite);
@@ -64,7 +64,7 @@ CREATE INDEX IF NOT EXISTS idx_games_hidden ON games(hidden);
 CREATE INDEX IF NOT EXISTS idx_games_last_activity ON games(last_activity DESC);
 CREATE INDEX IF NOT EXISTS idx_games_sorting_name ON games(sorting_name ASC);
 
--- Tabela Virtual para Busca Textual Instantânea (FTS5)
+-- Virtual Table for Instant Full-Text Search (FTS5)
 CREATE VIRTUAL TABLE IF NOT EXISTS games_fts USING fts5(
     id UNINDEXED,
     name,
@@ -77,7 +77,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS games_fts USING fts5(
     content_rowid='rowid'
 );
 
--- Triggers para manter o FTS5 sincronizado automaticamente
+-- Triggers to keep FTS5 automatically in sync
 CREATE TRIGGER IF NOT EXISTS games_ai AFTER INSERT ON games BEGIN
   INSERT INTO games_fts(rowid, id, name, sorting_name, genres_json, developers_json, publishers_json, tags_json)
   VALUES (new.rowid, new.id, new.name, new.sorting_name, new.genres_json, new.developers_json, new.publishers_json, new.tags_json);
@@ -95,21 +95,21 @@ CREATE TRIGGER IF NOT EXISTS games_au AFTER UPDATE ON games BEGIN
   VALUES (new.rowid, new.id, new.name, new.sorting_name, new.genres_json, new.developers_json, new.publishers_json, new.tags_json);
 END;
 
--- Sessões digitais das lojas (tokens/cookies cifrados com AES-GCM pelo Core)
+-- Store digital sessions (tokens/cookies encrypted with AES-GCM by the Core)
 CREATE TABLE IF NOT EXISTS store_sessions (
     plugin_id   TEXT PRIMARY KEY,
     payload     BLOB NOT NULL,
     updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- Preferências locais (pastas de jogos DRM-free e ROMs, etc.)
+-- Local preferences (DRM-free game folders and ROMs, etc.)
 CREATE TABLE IF NOT EXISTS settings (
     key         TEXT PRIMARY KEY,
     value       TEXT NOT NULL,
     updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- Emuladores e perfis cadastrados manualmente pelo usuário.
+-- Emulators and profiles registered manually by the user.
 CREATE TABLE IF NOT EXISTS emulators (
     id            TEXT PRIMARY KEY,
     name          TEXT NOT NULL,
@@ -120,11 +120,24 @@ CREATE TABLE IF NOT EXISTS emulators (
     updated_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- Metadados originais reportados pela loja.
+-- Original metadata reported by the store.
 CREATE TABLE IF NOT EXISTS store_game_metadata (
     plugin_id TEXT NOT NULL,
     game_id TEXT NOT NULL,
     payload TEXT NOT NULL,
     PRIMARY KEY (plugin_id, game_id)
 );
+
+-- Extra fields each plugin writes without changing the fixed games columns.
+-- "entity" separates game details, library state, and plugin values.
+CREATE TABLE IF NOT EXISTS plugin_data (
+    plugin_id  TEXT NOT NULL,
+    entity     TEXT NOT NULL,
+    entity_id  TEXT NOT NULL,
+    key        TEXT NOT NULL,
+    value      TEXT NOT NULL,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (plugin_id, entity, entity_id, key)
+);
+CREATE INDEX IF NOT EXISTS idx_plugin_data_entity ON plugin_data(entity, entity_id);
 `

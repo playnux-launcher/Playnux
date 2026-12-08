@@ -1,0 +1,88 @@
+/* The only stylesheet that holds a literal color. Every other file reads these
+   tokens, so a color changes in one place for the whole app. A theme overrides a
+   value here; it never rewrites a rule. */
+:root {
+  color-scheme: dark;
+
+  /* Surfaces: one neutral step per depth, from the window to a raised control.
+     Every step keeps the same gray, so no screen mixes gray with a blue cast. */
+  --bg: #0c0c0d;
+  --sidebar: #131313;
+  --panel-strong: #181818;
+  --panel: #1b1b1b;
+  --panel-soft: #232323;
+
+  /* Lines: soft separates blocks inside a panel, border separates panels. */
+  --border-soft: #202020;
+  --border: #2a2a2a;
+
+  /* Text: four steps, and no fifth. */
+  --text: #dcdcde;
+  --bright: #ffffff;
+  --muted-strong: #b4b4b8;
+  --muted: #8a8a8f;
+
+  /* Accent: selection, focus, checkboxes, and the primary button share one
+     color. Black, gray, and white only, so the theme stays monochrome. */
+  --accent: #ffffff;
+
+  /* States: each one has a text, a soft background, and a border. */
+  --success: #56d364;
+  --status-active: var(--success);
+  --success-text: #b7dfc3;
+  --success-soft: #202d25;
+  --success-border: #395145;
+  --warning: #d29922;
+  --warning-text: #e1bfa1;
+  --warning-soft: #332820;
+  --warning-border: #644e3c;
+  --danger: #f85149;
+  --danger-text: #f0a0a0;
+  --danger-soft: #3a1f1f;
+  --danger-border: #6b3030;
+
+  /* Controls: every button and field reads this set, so no screen invents one. */
+  --control-bg: #1f1f1f;
+  --control-bg-hover: #262626;
+  --control-border: var(--border);
+  --control-border-hover: #3d3d3f;
+  --field-bg: #101010;
+  --field-border: var(--border);
+  --primary-bg: #eaeaea;
+  --primary-bg-hover: #f7f7f7;
+  --primary-text: #0c0c0d;
+
+  /* Overlays: modal backdrop, hover tint, text selection, scrollbar. */
+  --overlay: rgba(4, 4, 4, .78);
+  --tint: rgba(255, 255, 255, .05);
+  --scrollbar-thumb: #424242;
+
+  /* Theme contract for the system screens. A theme may set these ten values and
+     nothing else: the system layout stays the same in every theme. */
+  --system-surface: var(--panel-strong);
+  --system-surface-raised: var(--panel);
+  --system-surface-soft: var(--panel-soft);
+  --system-text: var(--text);
+  --system-text-strong: var(--bright);
+  --system-muted: var(--muted-strong);
+  --system-border: var(--border-soft);
+  --system-accent: var(--accent);
+  --system-font: var(--font-family);
+  --system-font-size: .8125rem;
+  --system-label-weight: 600;
+
+  /* Public aliases kept for third-party themes. */
+  --bg-primary: var(--bg);
+  --bg-secondary: var(--sidebar);
+  --bg-tertiary: var(--panel);
+  --text-primary: var(--text);
+  --text-muted: var(--muted);
+  --accent-color: var(--accent);
+
+  /* Elevation: three steps, the text glow, and the drop-shadow color. */
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, .35);
+  --shadow: 0 10px 30px rgba(0, 0, 0, .55);
+  --shadow-lg: 0 24px 70px rgba(0, 0, 0, .7);
+  --shadow-color: rgba(0, 0, 0, .6);
+  --text-shadow: 0 4px 26px rgba(0, 0, 0, .65);
+}

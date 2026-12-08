@@ -29,14 +29,14 @@ const artworkPrefix = "/artwork/"
 
 var artworkFilename = regexp.MustCompile(`^(manual|provider)-[a-f0-9]{64}\.(png|jpeg|gif|webp)$`)
 
-// ArtworkStore é a parte do banco usada pelo gerenciador de imagens.
+// ArtworkStore is the part of the database used by the image manager.
 type ArtworkStore interface {
 	SetGameArtwork(ctx context.Context, id, field, image string) error
 }
 
-// ArtworkManager valida, baixa e grava as capas do Playnux no disco local.
-// A busca em provedores é injetada pelo Core para que este pacote não dependa
-// dos clientes concretos (e não crie ciclo de importação).
+// ArtworkManager validates, downloads, and writes Playnux covers to the local
+// disk. The provider search is injected by the Core so this package does not
+// depend on concrete clients (and does not create an import cycle).
 type ArtworkManager struct {
 	Dir        string
 	DB         ArtworkStore
@@ -48,7 +48,7 @@ type ArtworkManager struct {
 func (m *ArtworkManager) StoreArtwork(data []byte, origin string) (string, error) {
 	config, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || config.Width > 8192 || config.Height > 8192 || config.Width <= 0 || config.Height <= 0 {
-		return "", fmt.Errorf("use uma imagem PNG, JPG, GIF ou WebP de até 8192 pixels por lado")
+		return "", fmt.Errorf("use a PNG, JPG, GIF, or WebP image up to 8192 pixels per side")
 	}
 	if m.Dir == "" {
 		return "data:image/" + format + ";base64," + base64.StdEncoding.EncodeToString(data), nil
@@ -145,7 +145,7 @@ func (m *ArtworkManager) CacheArtworkURL(ctx context.Context, source string) str
 func (m *ArtworkManager) DownloadProviderArtwork(ctx context.Context, source string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
 	if err != nil || !providerArtworkURL(req.URL) {
-		return "", fmt.Errorf("endereço de arte do SteamGridDB inválido")
+		return "", fmt.Errorf("invalid SteamGridDB artwork URL")
 	}
 	req.Header.Set("Accept", "image/*")
 	resp, err := artworkClient.Do(req)
@@ -154,28 +154,28 @@ func (m *ArtworkManager) DownloadProviderArtwork(ctx context.Context, source str
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("arte indisponível no SteamGridDB")
+		return "", fmt.Errorf("artwork unavailable on SteamGridDB")
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxArtworkBytes+1))
 	if err != nil || len(data) > maxArtworkBytes {
-		return "", fmt.Errorf("imagem ilegível ou maior que 3 MB")
+		return "", fmt.Errorf("unreadable image or larger than 3 MB")
 	}
 	return m.StoreArtwork(data, "provider")
 }
 
 func (m *ArtworkManager) SearchProviderArtwork(ctx context.Context, query, field string) ([]WebImage, error) {
 	if m.Search == nil {
-		return nil, fmt.Errorf("cadastre a chave em Configurações → SteamGridDB")
+		return nil, fmt.Errorf("add the key in Settings → SteamGridDB")
 	}
 	if query = strings.TrimSpace(query); query == "" || len(query) > 400 {
-		return nil, fmt.Errorf("informe uma busca de até 400 bytes")
+		return nil, fmt.Errorf("provide a search of at most 400 bytes")
 	}
 	return m.Search(ctx, query, field)
 }
 
 func (m *ArtworkManager) ApplySteamGridImage(ctx context.Context, id, field string, result WebImage) error {
 	if m.DB == nil {
-		return fmt.Errorf("banco de imagens indisponível")
+		return fmt.Errorf("image database unavailable")
 	}
 	for _, source := range []string{result.URL, result.Thumbnail} {
 		path, err := m.DownloadProviderArtwork(ctx, source)
@@ -186,13 +186,13 @@ func (m *ArtworkManager) ApplySteamGridImage(ctx context.Context, id, field stri
 			break
 		}
 	}
-	return fmt.Errorf("não foi possível salvar a imagem do SteamGridDB")
+	return fmt.Errorf("could not save the SteamGridDB image")
 }
 
 // ApplyProviderArtwork uses the existing SteamGridDB credential for one explicit edit.
 func (m *ArtworkManager) ApplyProviderArtwork(ctx context.Context, id, field string) error {
 	if m.Lookup == nil || m.DB == nil {
-		return fmt.Errorf("cadastre a chave em Configurações → SteamGridDB")
+		return fmt.Errorf("add the key in Settings → SteamGridDB")
 	}
 	source, err := m.Lookup(ctx, id, field)
 	if err != nil {

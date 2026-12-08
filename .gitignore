@@ -50,6 +50,5 @@ Thumbs.db
 *.log
 *.tmp
 
-# ── Local Architecture Study ──────────────────────────────────────────────────
-docs/architecture/RELATORIO_ARQUITETURA.md
-docs/architecture/PLANO_PLUGINS_INDEPENDENTES.md
+# ── Local Architecture Study (not part of the repository) ─────────────────────
+docs/architecture/

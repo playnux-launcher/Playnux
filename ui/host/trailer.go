@@ -63,7 +63,7 @@ function onYouTubeIframeAPIReady() {
 // YouTube receives a Referer even when the desktop UI uses the wails scheme.
 func (h *Host) GetYouTubeBackgroundURL(id string) (string, error) {
 	if !youtubeVideoID.MatchString(id) {
-		return "", fmt.Errorf("vídeo do YouTube inválido")
+		return "", fmt.Errorf("invalid YouTube video")
 	}
 
 	h.mu.Lock()

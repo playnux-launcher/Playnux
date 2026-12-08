@@ -1,8 +1,8 @@
-// Package gameproc localiza o processo de um jogo no /proc do Linux.
+// Package gameproc locates a game's process in Linux's /proc.
 //
-// O Playnux não injeta nada no jogo: para saber quando ativar o Deep Sleep,
-// comparamos os processos do usuário com o diretório de instalação e com as
-// variáveis que a Steam/Heroic exportam ao iniciar o jogo.
+// Playnux injects nothing into the game: to know when to enable Deep Sleep,
+// we compare the user's processes with the install directory and with the
+// variables Steam/Heroic export when starting the game.
 package gameproc
 
 import (
@@ -14,7 +14,7 @@ import (
 	"github.com/playnux/core/models"
 )
 
-// Process é uma leitura pontual de um processo do sistema.
+// Process is a point-in-time reading of a system process.
 type Process struct {
 	PID     int
 	Cmdline []string
@@ -23,11 +23,11 @@ type Process struct {
 	Zombie  bool
 }
 
-// Scanner lê os processos de ProcRoot. Em produção ProcRoot é "/proc"; nos
-// testes pode apontar para um diretório temporário.
+// Scanner reads the processes under ProcRoot. In production ProcRoot is
+// "/proc"; in tests it can point to a temporary directory.
 type Scanner struct {
 	ProcRoot string
-	// Exclude permite ignorar PIDs conhecidos (por exemplo, o próprio Playnux).
+	// Exclude allows ignoring known PIDs (for example, Playnux itself).
 	Exclude map[int]bool
 }
 
@@ -35,7 +35,7 @@ func NewScanner() *Scanner {
 	return &Scanner{ProcRoot: "/proc"}
 }
 
-// Find devolve o PID do primeiro processo que parece ser o jogo.
+// Find returns the PID of the first process that looks like the game.
 func (s *Scanner) Find(game *models.Game) (int, bool) {
 	if game == nil {
 		return 0, false
@@ -51,13 +51,13 @@ func (s *Scanner) Find(game *models.Game) (int, bool) {
 	return 0, false
 }
 
-// Running informa se alguma instância do jogo continua ativa.
+// Running reports whether any instance of the game is still active.
 func (s *Scanner) Running(game *models.Game) bool {
 	_, ok := s.Find(game)
 	return ok
 }
 
-// List lê todos os processos numéricos de ProcRoot.
+// List reads every numeric process under ProcRoot.
 func (s *Scanner) List() []Process {
 	root := s.ProcRoot
 	if root == "" {
@@ -113,8 +113,8 @@ func readProcess(root string, pid int) Process {
 		process.Cwd = cwd
 	}
 	if raw, err := os.ReadFile(filepath.Join(dir, "stat")); err == nil {
-		// O terceiro campo é o estado; o nome do processo pode conter espaços e
-		// parênteses, então usamos o último ")" como âncora.
+		// The third field is the state; the process name may contain spaces and
+		// parentheses, so the last ")" is used as the anchor.
 		if idx := strings.LastIndexByte(string(raw), ')'); idx >= 0 {
 			fields := strings.Fields(string(raw)[idx+1:])
 			process.Zombie = len(fields) > 0 && fields[0] == "Z"
@@ -123,20 +123,11 @@ func readProcess(root string, pid int) Process {
 	return process
 }
 
-// Match aplica as regras de detecção de um jogo.
+// Match applies the generic rule: the process runs from inside the game
+// folder. Store-specific rules come from the plugin's ProcessMatcher.
 func Match(game *models.Game, process Process) bool {
 	if game == nil {
 		return false
-	}
-
-	// A Steam exporta o AppID no ambiente dos jogos, inclusive quando o jogo
-	// roda sob Proton. É a forma mais confiável de identificação.
-	if game.Source == "Steam" || game.PluginID == "steam" {
-		for _, key := range []string{"SteamAppId", "SteamGameId"} {
-			if strings.TrimSpace(process.Env[key]) == strings.TrimSpace(game.GameID) {
-				return true
-			}
-		}
 	}
 
 	dir := strings.TrimSpace(game.InstallDirectory)
@@ -155,15 +146,15 @@ func Match(game *models.Game, process Process) bool {
 	return false
 }
 
-// pathWithin compara um caminho (inclusive argumentos do Wine com prefixos de
-// unidade, como Z:\home\user\...) com o diretório de instalação. A comparação
-// ignora maiúsculas/minúsculas porque prefixos Wine são case-insensitive.
+// pathWithin compares a path (including Wine arguments with drive prefixes,
+// such as Z:\home\user\...) with the install directory. The comparison
+// ignores case because Wine prefixes are case-insensitive.
 func pathWithin(candidate, dir string) bool {
 	candidate = strings.TrimSpace(strings.Trim(candidate, `"'`))
 	if candidate == "" || dir == "" {
 		return false
 	}
-	// Argumentos do Wine usam "\"; normalizamos para a comparação.
+	// Wine arguments use "\"; normalize them for the comparison.
 	normalized := strings.ReplaceAll(candidate, `\`, "/")
 	dir = strings.ReplaceAll(dir, `\`, "/")
 	if strings.HasPrefix(normalized, "Z:") {

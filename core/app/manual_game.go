@@ -11,8 +11,12 @@ import (
 	"github.com/playnux/core/models"
 )
 
-// AddManualGame cadastra um executável escolhido pelo usuário. O jogo entra na
-// biblioteca imediatamente, sem passar por loja, rede ou autenticação.
+// manualPluginID identifies the internal domain of manually added games. It is
+// not a plugin: the Core knows how to run these games on its own.
+const manualPluginID = "manual"
+
+// AddManualGame registers an executable chosen by the user. The game enters the
+// library immediately, without going through a store, network, or authentication.
 func (c *App) AddManualGame(ctx context.Context, executable, name string) (*models.Game, error) {
 	path, command, args, err := resolveManualExecutable(executable)
 	if err != nil {
@@ -39,7 +43,7 @@ func (c *App) AddManualGame(ctx context.Context, executable, name string) (*mode
 
 	game := &models.Game{
 		GameID:           "manual:" + path,
-		PluginID:         "linux",
+		PluginID:         manualPluginID,
 		Source:           "Manual",
 		Name:             name,
 		SortingName:      name,
@@ -60,7 +64,7 @@ func (c *App) AddManualGame(ctx context.Context, executable, name string) (*mode
 func resolveManualExecutable(raw string) (path, command string, args []string, err error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return "", "", nil, fmt.Errorf("selecione um executável")
+		return "", "", nil, fmt.Errorf("select an executable")
 	}
 	if raw == "~" || strings.HasPrefix(raw, "~/") {
 		home, homeErr := os.UserHomeDir()
@@ -79,14 +83,14 @@ func resolveManualExecutable(raw string) (path, command string, args []string, e
 	}
 	info, err := os.Stat(absolute)
 	if err != nil || info.IsDir() {
-		return "", "", nil, fmt.Errorf("executável não encontrado: %s", absolute)
+		return "", "", nil, fmt.Errorf("executable not found: %s", absolute)
 	}
 
 	switch strings.ToLower(filepath.Ext(absolute)) {
 	case ".exe":
 		wine, lookupErr := exec.LookPath("wine")
 		if lookupErr != nil {
-			return "", "", nil, fmt.Errorf("para adicionar .exe instale o Wine (comando wine não encontrado)")
+			return "", "", nil, fmt.Errorf("to add .exe files, install Wine (wine command not found)")
 		}
 		return absolute, wine, []string{absolute}, nil
 	case ".sh":
@@ -95,13 +99,13 @@ func resolveManualExecutable(raw string) (path, command string, args []string, e
 		}
 		shell, lookupErr := exec.LookPath("sh")
 		if lookupErr != nil {
-			return "", "", nil, fmt.Errorf("script .sh sem permissão de execução e sh não encontrado")
+			return "", "", nil, fmt.Errorf("shell script is not executable and sh was not found")
 		}
 		return absolute, shell, []string{absolute}, nil
 	}
 
 	if info.Mode().Perm()&0o111 == 0 {
-		return "", "", nil, fmt.Errorf("%s não tem permissão de execução (+x)", absolute)
+		return "", "", nil, fmt.Errorf("%s is not executable (+x)", absolute)
 	}
 	return absolute, absolute, nil, nil
 }

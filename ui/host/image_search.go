@@ -23,7 +23,7 @@ func (h *Host) searchGoogleImages(ctx context.Context, query string, transparent
 	app := h.app
 	h.mu.RUnlock()
 	if app == nil {
-		return nil, fmt.Errorf("janela Wails ainda não inicializada")
+		return nil, fmt.Errorf("Wails window is not ready")
 	}
 
 	token, err := randomToken()
@@ -32,7 +32,7 @@ func (h *Host) searchGoogleImages(ctx context.Context, query string, transparent
 	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		return nil, fmt.Errorf("iniciar seletor de imagens: %w", err)
+		return nil, fmt.Errorf("start image picker: %w", err)
 	}
 	defer listener.Close()
 
@@ -41,7 +41,7 @@ func (h *Host) searchGoogleImages(ctx context.Context, query string, transparent
 	mux.HandleFunc("GET /"+token, func(w http.ResponseWriter, r *http.Request) {
 		data := r.URL.Query().Get("results")
 		if len(data) > 48<<10 {
-			http.Error(w, "resultado excedeu o limite", http.StatusBadRequest)
+			http.Error(w, "result exceeded the limit", http.StatusBadRequest)
 			return
 		}
 		select {
@@ -58,7 +58,7 @@ func (h *Host) searchGoogleImages(ctx context.Context, query string, transparent
 	width, height, minWidth, minHeight := FitWindowToScreen(app, 1020, 740, 480, 520)
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:      "playnux-image-search-" + token,
-		Title:     "Playnux — Google Imagens",
+		Title:     "Playnux — Google Images",
 		URL:       searchURL,
 		JS:        googleResultsScript(reportURL),
 		Width:     width,
@@ -85,10 +85,10 @@ func (h *Host) searchGoogleImages(ctx context.Context, query string, transparent
 			return images, nil
 		}
 	case <-closed:
-		return nil, fmt.Errorf("busca fechada. Você também pode colar o endereço da imagem")
+		return nil, fmt.Errorf("search closed. You can also paste the image URL")
 	case <-timeout.Done():
 	}
-	return nil, fmt.Errorf("o Google não retornou miniaturas. Abra a busca no navegador e cole o endereço da imagem")
+	return nil, fmt.Errorf("Google returned no thumbnails. Open the search in a browser and paste the image URL")
 }
 
 func googleResultsScript(reportURL string) string {

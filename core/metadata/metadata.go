@@ -1,6 +1,6 @@
-// Package metadata enriquece os jogos com informações do IGDB e artes do
-// SteamGridDB. Os provedores são opcionais: sem chaves configuradas a
-// biblioteca continua funcionando e a UI informa o que falta.
+// Package metadata enriches games with information and artwork provided by
+// plugins. The Core knows only the pluginapi.MetadataPlugin contract: no source
+// is imported here, and disabled sources simply are not queried.
 package metadata
 
 import (
@@ -11,12 +11,14 @@ import (
 	"time"
 
 	"github.com/playnux/core/models"
+	"github.com/playnux/core/pluginapi"
 )
 
-// ErrNotFound indica que a busca não encontrou um jogo correspondente.
-var ErrNotFound = errors.New("jogo não encontrado no provedor de metadados")
+// ErrNotFound indicates that the search found no matching game.
+var ErrNotFound = errors.New("game not found in metadata provider")
 
-// Info representa os metadados ricos encontrados por nome.
+// Info represents the rich metadata found by name. It is the format returned by
+// the provider clients; the Core converts it to pluginapi.Metadata.
 type Info struct {
 	Description    string
 	ReleaseDate    *time.Time
@@ -31,7 +33,7 @@ type Info struct {
 	TrailerURL     string
 }
 
-// Artwork contém as imagens verticais, horizontais e o logo transparente.
+// Artwork holds the vertical and horizontal images plus the transparent logo.
 type Artwork struct {
 	Cover      string
 	Background string
@@ -47,135 +49,311 @@ type ArtworkProvider interface {
 	Lookup(ctx context.Context, name string) (*Artwork, error)
 }
 
-// Service combina as duas fontes. Qualquer uma pode ser nil.
+// Service combines the registered sources. The order is the plugins' registration
+// order and defines the interface's default priority.
 type Service struct {
-	Info InfoProvider
-	Art  ArtworkProvider
+	Plugins []pluginapi.MetadataPlugin
 }
 
+// Configured reports whether at least one source has enough credentials.
 func (s *Service) Configured() bool {
-	return s != nil && (s.Info != nil || s.Art != nil)
+	if s == nil {
+		return false
+	}
+	for _, plugin := range s.Plugins {
+		if plugin != nil && plugin.Configured() {
+			return true
+		}
+	}
+	return false
 }
 
-// Enrich aplica no jogo os dados encontrados. Se um provedor falhar mas o
-// outro responder, o resultado parcial é mantido e o erro é ignorado; só há
-// erro quando nenhuma fonte conseguiu contribuir.
+// ConfiguredCapability reports whether a configured source declares the
+// capability, such as CapabilityInfo for text and CapabilityArtwork for images.
+func (s *Service) ConfiguredCapability(capability pluginapi.Capability) bool {
+	if s == nil {
+		return false
+	}
+	for _, plugin := range s.Plugins {
+		if plugin == nil || !plugin.Configured() {
+			continue
+		}
+		for _, declared := range plugin.Manifest().Capabilities {
+			if declared == capability {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Sources lists the accepted priority sources: the store and the registered
+// metadata plugins, in registration order.
+func (s *Service) Sources() []string {
+	sources := []string{SourceStore}
+	if s == nil {
+		return sources
+	}
+	for _, plugin := range s.Plugins {
+		if plugin != nil {
+			sources = append(sources, plugin.Manifest().ID)
+		}
+	}
+	return sources
+}
+
+// Enrich applies to the game everything that is still empty. If one provider
+// fails but another answers, the partial result is kept and the error is ignored;
+// an error is returned only when no source managed to contribute.
 func (s *Service) Enrich(ctx context.Context, game *models.Game) error {
 	return s.EnrichFields(ctx, game, nil)
 }
 
-// EnrichFields applies only enabled fields. A nil policy preserves the legacy behavior.
+// EnrichFields applies only the fields enabled by the policy. A nil policy keeps
+// the previous behavior (fill in only what is empty).
 func (s *Service) EnrichFields(ctx context.Context, game *models.Game, policy map[string]string) error {
 	if s == nil || game == nil {
-		return fmt.Errorf("metadados: jogo inválido")
+		return fmt.Errorf("metadata: invalid game")
 	}
-	infoNeeded, artNeeded := false, false
-	for _, field := range Fields {
-		if policy == nil || policy[field.ID] == "replace" || (policy[field.ID] == "missing" && !field.present(game)) {
-			if field.Provider == "igdb" {
-				infoNeeded = true
-			} else {
-				artNeeded = true
-			}
-		}
-	}
-	if !infoNeeded && !artNeeded {
+	pending := pendingFields(game, policy)
+	if len(pending) == 0 {
 		return nil
 	}
-	if (!infoNeeded || s.Info == nil) && (!artNeeded || s.Art == nil) {
-		return fmt.Errorf("metadados: configure IGDB_CLIENT_ID/IGDB_CLIENT_SECRET e STEAMGRIDDB_API_KEY")
+	if !s.canServe(pending) {
+		return fmt.Errorf("metadata: configure IGDB_CLIENT_ID/IGDB_CLIENT_SECRET and STEAMGRIDDB_API_KEY")
 	}
 
-	var failures []error
-	success := false
-	updated := *game
-
-	if infoNeeded && s.Info != nil {
-		info, err := s.Info.Lookup(ctx, game.Name)
-		if err != nil {
-			failures = append(failures, fmt.Errorf("IGDB: %w", err))
-		} else if info != nil {
-			applyInfo(&updated, info)
-			success = true
-		}
-	}
-	if artNeeded && s.Art != nil {
-		art, err := s.Art.Lookup(ctx, game.Name)
-		if err != nil {
-			failures = append(failures, fmt.Errorf("SteamGridDB: %w", err))
-		} else if art != nil {
-			applyArtwork(&updated, art)
-			success = true
-		}
-	}
-
-	if !success {
+	applied, failures := s.enrichPlugins(ctx, game, pending)
+	if !applied {
 		if len(failures) == 0 {
 			return ErrNotFound
 		}
 		return errors.Join(failures...)
 	}
-	if policy != nil {
-		for _, field := range Fields {
-			if policy[field.ID] != "replace" && (policy[field.ID] != "missing" || field.present(game)) {
-				field.restore(&updated, game)
-			}
-		}
-	}
-	*game = updated
 	return nil
 }
 
-func applyInfo(game *models.Game, info *Info) {
-	if strings.TrimSpace(info.Description) != "" {
-		game.Description = info.Description
+// EnrichPrioritized takes each value from the first selected source that has it.
+func (s *Service) EnrichPrioritized(ctx context.Context, game, official *models.Game, sources []string, mode string) error {
+	if s == nil || game == nil {
+		return fmt.Errorf("metadata: invalid game")
 	}
-	if info.ReleaseDate != nil {
-		game.ReleaseDate = info.ReleaseDate
-		game.ReleaseYear = info.ReleaseDate.Year()
+	pending := pendingFieldsForMode(game, mode)
+	if len(pending) == 0 {
+		return nil
 	}
-	if len(info.Genres) > 0 {
-		game.Genres = info.Genres
+
+	var failures []error
+	applied := false
+	for _, source := range sources {
+		if len(pending) == 0 {
+			break
+		}
+		if source == SourceStore {
+			if official == nil {
+				continue
+			}
+			applied = applyFields(game, official, pending) || applied
+			continue
+		}
+		plugin := s.pluginByID(source)
+		if plugin == nil || !plugin.Configured() || !hasPending(plugin.Fields(), pending) {
+			continue
+		}
+		meta, err := plugin.Lookup(ctx, game.Name)
+		if err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		if meta != nil {
+			applied = applyMetadata(game, meta, plugin.Fields(), pending) || applied
+		}
 	}
-	if len(info.Tags) > 0 {
-		game.Tags = info.Tags
+	if !applied && len(failures) > 0 {
+		return errors.Join(failures...)
 	}
-	if len(info.Developers) > 0 {
-		game.Developers = info.Developers
-	}
-	if len(info.Publishers) > 0 {
-		game.Publishers = info.Publishers
-	}
-	if info.CriticScore != nil {
-		score := *info.CriticScore
-		game.CriticScore = &score
-	}
-	if info.CommunityScore != nil {
-		score := *info.CommunityScore
-		game.CommunityScore = &score
-	}
-	if len(info.Features) > 0 {
-		game.Features = info.Features
-	}
-	if len(info.Platforms) > 0 {
-		game.Platforms = info.Platforms
-	}
-	if info.TrailerURL != "" {
-		game.TrailerURL = info.TrailerURL
-	}
+	return nil
 }
 
-func applyArtwork(game *models.Game, art *Artwork) {
-	if art.Cover != "" {
-		game.CoverImage = art.Cover
+// SearchArtwork searches for artwork in the first configured picker, limiting the
+// list shown by the interface.
+func (s *Service) SearchArtwork(ctx context.Context, query, field string) ([]WebImage, error) {
+	picker := s.artworkPicker()
+	if picker == nil {
+		return nil, fmt.Errorf("add the key in Settings → SteamGridDB")
 	}
-	if art.Background != "" {
-		game.BackgroundImage = art.Background
+	items, err := picker.SearchImages(ctx, query, field)
+	if err != nil {
+		return nil, err
 	}
-	if art.Icon != "" {
-		game.Icon = art.Icon
+	results := make([]WebImage, 0, 24)
+	for _, item := range items {
+		if len(results) == 24 {
+			break
+		}
+		results = append(results, WebImage{URL: item.URL, Thumbnail: item.Thumbnail, Width: item.Width, Height: item.Height})
 	}
-	if art.Logo != "" {
-		game.LogoImage = art.Logo
+	return results, nil
+}
+
+// LookupArtwork finds the best artwork for a field in the configured picker.
+func (s *Service) LookupArtwork(ctx context.Context, name, field string) (string, error) {
+	picker := s.artworkPicker()
+	if picker == nil {
+		return "", fmt.Errorf("add the key in Settings → SteamGridDB")
 	}
+	return picker.LookupImage(ctx, name, field)
+}
+
+func (s *Service) artworkPicker() pluginapi.ArtworkPicker {
+	if s == nil {
+		return nil
+	}
+	for _, plugin := range s.Plugins {
+		if plugin == nil || !plugin.Configured() {
+			continue
+		}
+		if picker, ok := plugin.(pluginapi.ArtworkPicker); ok {
+			return picker
+		}
+	}
+	return nil
+}
+
+func (s *Service) pluginByID(id string) pluginapi.MetadataPlugin {
+	for _, plugin := range s.Plugins {
+		if plugin != nil && plugin.Manifest().ID == id {
+			return plugin
+		}
+	}
+	return nil
+}
+
+func (s *Service) canServe(pending map[string]bool) bool {
+	for _, plugin := range s.Plugins {
+		if plugin != nil && plugin.Configured() && hasPending(plugin.Fields(), pending) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) enrichPlugins(ctx context.Context, game *models.Game, pending map[string]bool) (bool, []error) {
+	applied := false
+	var failures []error
+	for _, plugin := range s.Plugins {
+		if plugin == nil || !plugin.Configured() || !hasPending(plugin.Fields(), pending) {
+			continue
+		}
+		meta, err := plugin.Lookup(ctx, game.Name)
+		if err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		if meta == nil {
+			continue
+		}
+		applied = applyMetadata(game, meta, plugin.Fields(), pending) || applied
+	}
+	return applied, failures
+}
+
+// hasPending reports whether any of the fields declared by the plugin is still missing.
+func hasPending(fields []string, pending map[string]bool) bool {
+	for _, id := range fields {
+		if pending[id] {
+			return true
+		}
+	}
+	return false
+}
+
+// pendingFields works out which fields the policy allows filling in.
+func pendingFields(game *models.Game, policy map[string]string) map[string]bool {
+	pending := make(map[string]bool, len(Fields))
+	for _, field := range Fields {
+		if policy == nil {
+			if !field.present(game) {
+				pending[field.ID] = true
+			}
+			continue
+		}
+		switch policy[field.ID] {
+		case ModeReplace:
+			pending[field.ID] = true
+		case ModeMissing:
+			if !field.present(game) {
+				pending[field.ID] = true
+			}
+		}
+	}
+	return pending
+}
+
+func pendingFieldsForMode(game *models.Game, mode string) map[string]bool {
+	pending := make(map[string]bool, len(Fields))
+	for _, field := range Fields {
+		if mode == ModeReplace || !field.present(game) {
+			pending[field.ID] = true
+		}
+	}
+	return pending
+}
+
+// applyFields copies the pending fields from src and reports whether anything changed.
+func applyFields(game, src *models.Game, pending map[string]bool) bool {
+	applied := false
+	for _, field := range Fields {
+		if pending[field.ID] && field.present(src) {
+			field.restore(game, src)
+			delete(pending, field.ID)
+			applied = true
+		}
+	}
+	return applied
+}
+
+// applyMetadata converts the plugin result and copies only the fields it
+// declared and that are still pending.
+func applyMetadata(game *models.Game, meta *pluginapi.Metadata, declared []string, pending map[string]bool) bool {
+	update := gameFromMetadata(meta)
+	applied := false
+	for _, id := range declared {
+		if !pending[id] {
+			continue
+		}
+		field := fieldByID(id)
+		if field == nil || !field.present(update) {
+			continue
+		}
+		field.restore(game, update)
+		delete(pending, id)
+		applied = true
+	}
+	return applied
+}
+
+func gameFromMetadata(meta *pluginapi.Metadata) *models.Game {
+	game := &models.Game{
+		Description:     strings.TrimSpace(meta.Description),
+		Genres:          meta.Genres,
+		Tags:            meta.Tags,
+		Developers:      meta.Developers,
+		Publishers:      meta.Publishers,
+		CriticScore:     meta.CriticScore,
+		CommunityScore:  meta.CommunityScore,
+		Features:        meta.Features,
+		Platforms:       meta.Platforms,
+		TrailerURL:      meta.TrailerURL,
+		CoverImage:      meta.Cover,
+		BackgroundImage: meta.Background,
+		LogoImage:       meta.Logo,
+		Icon:            meta.Icon,
+	}
+	if meta.ReleaseDate != nil {
+		release := *meta.ReleaseDate
+		game.ReleaseDate = &release
+		game.ReleaseYear = release.Year()
+	}
+	return game
 }

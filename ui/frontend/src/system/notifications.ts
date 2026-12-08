@@ -39,6 +39,7 @@ export function setupNotifications(
     list.replaceChildren();
     if (!notices.length) {
       const empty = document.createElement("li");
+      empty.className = "notification-empty";
       empty.textContent = t("No errors recorded.");
       list.append(empty);
       return;

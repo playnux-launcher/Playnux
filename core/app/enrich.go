@@ -8,8 +8,8 @@ import (
 	"github.com/playnux/core/models"
 )
 
-// EnrichGame busca metadados no IGDB/SteamGridDB e os persiste. A UI chama sob
-// demanda para não gastar cota nem atrasar a sincronização das lojas.
+// EnrichGame fetches metadata from IGDB/SteamGridDB and persists it. The UI
+// calls it on demand so no quota is spent and store sync is not delayed.
 func (c *App) EnrichGame(ctx context.Context, id string) (*models.Game, error) {
 	policy, err := c.MetadataPolicy(ctx)
 	if err != nil {
@@ -19,7 +19,7 @@ func (c *App) EnrichGame(ctx context.Context, id string) (*models.Game, error) {
 }
 
 func (c *App) EnrichGameUsingPolicy(ctx context.Context, id string, policy MetadataPolicy) (*models.Game, error) {
-	if err := validateMetadataPolicy(policy); err != nil {
+	if err := c.validateMetadataPolicy(policy); err != nil {
 		return nil, err
 	}
 	c.metadataMu.Lock()
@@ -50,7 +50,7 @@ func (c *App) EnrichGameUsingPolicy(ctx context.Context, id string, policy Metad
 	return c.db.GetGame(ctx, id)
 }
 
-// MetadataConfigured informa se há ao menos uma chave de metadados no ambiente.
+// MetadataConfigured reports whether at least one metadata key is in the environment.
 func (c *App) MetadataConfigured() bool {
 	c.metadataMu.Lock()
 	defer c.metadataMu.Unlock()

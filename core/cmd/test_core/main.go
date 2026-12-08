@@ -15,15 +15,15 @@ func main() {
 	dbPath := "/tmp/playnux_test.db"
 	_ = os.Remove(dbPath)
 
-	fmt.Println("=== TESTE DO CORE: BANCO COMPLETO + BIBLIOTECA DIGITAL ===")
+	fmt.Println("=== CORE TEST: COMPLETE DATABASE + DIGITAL LIBRARY ===")
 	db, err := database.Open(dbPath)
 	if err != nil {
-		log.Fatalf("Erro ao abrir banco: %v", err)
+		log.Fatalf("Error opening database: %v", err)
 	}
 	defer db.Close()
 	defer os.Remove(dbPath)
 
-	// Simula a sincronização da conta digital (jogos comprados na nuvem e instalados no disco)
+	// Simulates the digital account sync (games bought in the cloud and installed on disk)
 	now := time.Now()
 	sampleGames := []*models.Game{
 		{
@@ -45,9 +45,9 @@ func main() {
 			PluginID:    "gog",
 			Source:      "GOG",
 			Name:        "The Witcher 3: Wild Hunt",
-			IsInstalled: false, // Comprado na conta, mas NÃO está baixado no PC
+			IsInstalled: false, // Bought in the account, but NOT downloaded to the PC
 			CoverImage:  "https://images.gog.com/witcher3.jpg",
-			Genres:      []string{"RPG", "Fantasia"},
+			Genres:      []string{"RPG", "Fantasy"},
 			Developers:  []string{"CD PROJEKT RED"},
 			Publishers:  []string{"CD PROJEKT RED"},
 			Playtime:    7200,
@@ -57,9 +57,9 @@ func main() {
 			PluginID:    "epic",
 			Source:      "Epic",
 			Name:        "Death Stranding",
-			IsInstalled: false, // Resgatado na conta Epic, disponível para download
+			IsInstalled: false, // Redeemed in the Epic account, available for download
 			CoverImage:  "https://epicgames.com/deathstranding.jpg",
-			Genres:      []string{"Ação", "Aventura"},
+			Genres:      []string{"Action", "Adventure"},
 			Developers:  []string{"Kojima Productions"},
 			Publishers:  []string{"505 Games"},
 		},
@@ -67,28 +67,28 @@ func main() {
 
 	ctx := context.Background()
 
-	// 1. Inserção em lote (Upsert)
+	// 1. Batch insertion (Upsert)
 	start := time.Now()
 	if err := db.UpsertGames(ctx, sampleGames); err != nil {
-		log.Fatalf("Erro ao fazer upsert: %v", err)
+		log.Fatalf("Error during upsert: %v", err)
 	}
-	fmt.Printf("✓ 3 jogos de lojas diferentes (Steam, GOG, Epic) gravados com tabela completa em: %v\n\n", time.Since(start))
+	fmt.Printf("✓ 3 games from different stores (Steam, GOG, Epic) written with the full table in: %v\n\n", time.Since(start))
 
-	// 2. Busca instantânea FTS5 (busca rápida por texto)
+	// 2. Instant FTS5 search (fast text search)
 	term := "witcher"
 	res, err := db.SearchGames(ctx, term, 10)
 	if err != nil {
-		log.Fatalf("Erro na busca: %v", err)
+		log.Fatalf("Error during search: %v", err)
 	}
 
-	fmt.Printf("🔍 Busca FTS5 por '%s' retornou %d jogo(s):\n", term, len(res))
+	fmt.Printf("🔍 FTS5 search for '%s' returned %d game(s):\n", term, len(res))
 	for _, g := range res {
-		status := "Disponível na Nuvem (Não instalado)"
+		status := "Available in the Cloud (Not installed)"
 		if g.IsInstalled {
-			status = "Instalado no Disco"
+			status = "Installed on Disk"
 		}
-		fmt.Printf("  • [%s] %s | Loja: %s | Status: %s\n", g.Source, g.Name, g.Source, status)
+		fmt.Printf("  • [%s] %s | Store: %s | Status: %s\n", g.Source, g.Name, g.Source, status)
 	}
 
-	fmt.Println("\n✓ SUCESSO: O banco já nasceu completo com suporte a biblioteca digital de todas as lojas!")
+	fmt.Println("\n✓ SUCCESS: the database started complete with digital library support for all stores!")
 }

@@ -7,6 +7,7 @@ import (
 
 	"github.com/playnux/core/models"
 	"github.com/playnux/core/runner/launcher"
+	"github.com/playnux/core/store"
 )
 
 func TestWindowsExecutablePrefersInstalledExecutable(t *testing.T) {
@@ -94,15 +95,27 @@ func TestAutomaticWindowsGameUsesProtonInSecondarySteamLibrary(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	game := &models.Game{ID: "local-game", GameID: "manual:" + exe, PluginID: "linux"}
+	game := &models.Game{ID: "local-game", GameID: "manual:" + exe, PluginID: "manual"}
 	var options launcher.Options
-	if err := Apply(&options, game, home); err != nil {
+	locations := fakeLocations{
+		roots:     []string{filepath.Dir(primary)},
+		libraries: []string{filepath.Join(library, "steamapps")},
+	}
+	if err := Apply(&options, game, home, Wiring{Locations: []store.RuntimeLocations{locations}}); err != nil {
 		t.Fatal(err)
 	}
 	if options.Command != proton || len(options.CommandArgs) != 2 || options.CommandArgs[1] != exe {
-		t.Fatalf("comando automático = %+v", options)
+		t.Fatalf("automatic command = %+v", options)
 	}
 	if options.Environment["STEAM_COMPAT_CLIENT_INSTALL_PATH"] != filepath.Dir(primary) {
 		t.Fatalf("Steam client = %q", options.Environment["STEAM_COMPAT_CLIENT_INSTALL_PATH"])
 	}
 }
+
+type fakeLocations struct {
+	roots     []string
+	libraries []string
+}
+
+func (f fakeLocations) Roots() []string              { return f.roots }
+func (f fakeLocations) LibraryDirectories() []string { return f.libraries }

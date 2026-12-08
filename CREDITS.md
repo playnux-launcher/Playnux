@@ -61,5 +61,5 @@ Running Windows games on Linux can use the following tools.
 ## 🛡️ Community compatibility and anti-cheat databases
 
 * **ProtonDB / Comunidade Proton:** Community compatibility reports and ratings for Proton ([protondb.com](https://www.protondb.com)).
-* **AreWeAntiCheatYet:** Open catalog of anti-cheat support across Linux, Wine, and Proton ([areweanticheatyet.com](https://areweanticheatyet.com)), mantido pela comunidade sob licença CC-BY-SA / MIT.
+* **AreWeAntiCheatYet:** Open catalog of anti-cheat support across Linux, Wine, and Proton ([areweanticheatyet.com](https://areweanticheatyet.com)), maintained by the community under the CC-BY-SA / MIT license.
 

@@ -6,16 +6,16 @@ import (
 	"github.com/playnux/core/database/repositories/settings"
 )
 
-// ErrSettingNotFound indica que a preferência ainda não foi definida.
+// ErrSettingNotFound indicates that the preference has not been set yet.
 var ErrSettingNotFound = settings.ErrNotFound
 
-// GetSetting lê uma preferência persistida. Valores ausentes devolvem
-// ErrSettingNotFound para o chamador decidir o padrão.
+// GetSetting reads a persisted preference. Missing values return
+// ErrSettingNotFound so the caller can decide the default.
 func (db *DB) GetSetting(ctx context.Context, key string) (string, error) {
 	return db.settings.Get(ctx, key)
 }
 
-// SetSetting grava ou substitui uma preferência.
+// SetSetting writes or replaces a preference.
 func (db *DB) SetSetting(ctx context.Context, key, value string) error {
 	return db.settings.Set(ctx, key, value)
 }

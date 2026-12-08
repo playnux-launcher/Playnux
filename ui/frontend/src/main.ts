@@ -1,13 +1,23 @@
+import "./styles/index.css";
 import { Events } from "@wailsio/runtime";
 import * as HostService from "../bindings/github.com/playnux/ui/host/host.js";
 import type { Game } from "../bindings/github.com/playnux/core/models/models.js";
 import type { LocalApp, StoreInfo } from "../bindings/github.com/playnux/core/app/models.js";
+import type { Manifest } from "../bindings/github.com/playnux/core/pluginapi/models.js";
 import "./components/game-card";
 import type { PlaynuxGameCardElement } from "./components/game-card";
-import { applyUISettings, DEFAULT_UI_SETTINGS, type UISettingsLike } from "./theme-api/appearance";
-import { createBigPicture } from "./views/big-picture";
-import { renderCompatibility } from "./views/compatibility";
-import { setupIntegrations } from "./system/integrations";
+import { byId } from "./components/ui";
+import {
+  applyThemeStylesheets,
+  applyUISettings,
+  DEFAULT_UI_SETTINGS,
+  setThemes,
+  type ThemeInfo,
+  type UISettingsLike,
+} from "./theme/appearance";
+import { createBigPicture } from "./library/big-picture";
+import { renderCompatibility } from "./library/compatibility";
+import { setupSettings } from "./system/settings";
 import { installDeepSleep } from "./system/deep-sleep";
 import {
   canLaunch,
@@ -18,11 +28,12 @@ import {
   sourceLabel,
 } from "./shared/format";
 import { setupGameProperties } from "./system/game-properties";
-import { renderGameInformation } from "./views/game-information";
-import { backgroundTrailer } from "./views/media";
+import { renderGameInformation } from "./library/game-information";
+import { backgroundTrailer } from "./library/media";
 import { sampleBackdrop, setArtworkImage } from "./shared/artwork-images";
 import { setupNotifications } from "./system/notifications";
-import { configureDetailsSidebar, configureGridCards } from "./views/library-layout";
+import { replayOnboarding, setupOnboarding } from "./system/onboarding";
+import { configureDetailsSidebar, configureGridCards } from "./library/library-layout";
 import { language, translateStatic, t } from "./i18n";
 import { setupUpdates } from "./system/updates";
 
@@ -37,89 +48,83 @@ const FILTER_TITLES: Record<string, string> = {
 };
 
 type ViewMode = "details" | "grid";
-type EmptyMode = "refresh" | "clear" | "all" | "login" | "manual";
-
-function element<T extends HTMLElement>(id: string): T {
-  const found = document.getElementById(id);
-  if (!found) {
-    throw new Error(t("element #{0} is missing", id));
-  }
-  return found as T;
-}
+type EmptyMode = "refresh" | "clear" | "all" | "manual";
 
 const recordGameError = setupNotifications(
-  element<HTMLDialogElement>("notifications-dialog"),
-  element<HTMLButtonElement>("notifications-open"),
-  element("notifications-count"),
-  element("notifications-list"),
-  element<HTMLButtonElement>("notifications-clear"),
-  element<HTMLButtonElement>("notifications-close"),
+  byId<HTMLDialogElement>("notifications-dialog"),
+  byId<HTMLButtonElement>("notifications-open"),
+  byId("notifications-count"),
+  byId("notifications-list"),
+  byId<HTMLButtonElement>("notifications-clear"),
+  byId<HTMLButtonElement>("notifications-close"),
 );
 
-const searchInput = element<HTMLInputElement>("search");
-const bigPictureButton = element<HTMLButtonElement>("big-picture-open");
+const searchInput = byId<HTMLInputElement>("search");
+const bigPictureButton = byId<HTMLButtonElement>("big-picture-open");
 const viewModeButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".view-mode"));
 
-const detailsView = element<HTMLElement>("details-view");
-const sidebarToggle = element<HTMLButtonElement>("details-sidebar-toggle");
-const gridView = element<HTMLElement>("grid-view");
-const detailsList = element<HTMLElement>("details-list");
-const detailsCount = element<HTMLElement>("details-count");
-const detailsHero = element<HTMLElement>("details-hero");
-const detailsPlaceholder = element<HTMLElement>("details-placeholder");
-const detailsBody = element<HTMLElement>("details-body");
-const detailsBg = element<HTMLImageElement>("details-bg");
-const detailsLogo = element<HTMLImageElement>("details-logo");
-const detailsTitle = element<HTMLElement>("details-title");
-const detailsPlay = element<HTMLButtonElement>("details-play");
-const detailsTrailer = backgroundTrailer(element("details-hero-video"), element<HTMLButtonElement>("details-trailer-sound"));
-const detailsDescription = element<HTMLElement>("details-description");
-const detailsFacts = element<HTMLElement>("details-facts");
-const detailsCompatibility = element<HTMLElement>("details-compatibility");
+const detailsView = byId<HTMLElement>("details-view");
+const sidebarToggle = byId<HTMLButtonElement>("details-sidebar-toggle");
+const gridView = byId<HTMLElement>("grid-view");
+const detailsList = byId<HTMLElement>("details-list");
+const detailsCount = byId<HTMLElement>("details-count");
+const detailsHero = byId<HTMLElement>("details-hero");
+const detailsPlaceholder = byId<HTMLElement>("details-placeholder");
+const detailsBody = byId<HTMLElement>("details-body");
+const detailsBg = byId<HTMLImageElement>("details-bg");
+const detailsLogo = byId<HTMLImageElement>("details-logo");
+const detailsTitle = byId<HTMLElement>("details-title");
+const detailsPlay = byId<HTMLButtonElement>("details-play");
+const detailsUninstall = byId<HTMLButtonElement>("details-uninstall");
+const detailsTrailer = backgroundTrailer(byId("details-hero-video"), byId<HTMLButtonElement>("details-trailer-sound"));
+const detailsDescription = byId<HTMLElement>("details-description");
+const detailsFacts = byId<HTMLElement>("details-facts");
+const detailsCompatibility = byId<HTMLElement>("details-compatibility");
 
-const gameGrid = element<HTMLElement>("game-grid");
-const empty = element<HTMLElement>("empty");
-const emptyTitle = element<HTMLElement>("empty-title");
-const emptyText = element<HTMLElement>("empty-text");
-const emptyAction = element<HTMLButtonElement>("empty-action");
-const skeleton = element<HTMLElement>("skeleton");
-const sourceFilter = element<HTMLSelectElement>("source-filter");
-const sectionTitle = element<HTMLElement>("section-title");
-const gameCount = element<HTMLElement>("game-count");
-const gridZoom = element<HTMLInputElement>("grid-zoom");
+const gameGrid = byId<HTMLElement>("game-grid");
+const empty = byId<HTMLElement>("empty");
+const emptyTitle = byId<HTMLElement>("empty-title");
+const emptyText = byId<HTMLElement>("empty-text");
+const emptyAction = byId<HTMLButtonElement>("empty-action");
+const skeleton = byId<HTMLElement>("skeleton");
+const sourceFilter = byId<HTMLSelectElement>("source-filter");
+const sectionTitle = byId<HTMLElement>("section-title");
+const gameCount = byId<HTMLElement>("game-count");
+const gridZoom = byId<HTMLInputElement>("grid-zoom");
 
-const drawer = element<HTMLElement>("drawer");
+const drawer = byId<HTMLElement>("drawer");
 const drawerClose = document.querySelector<HTMLButtonElement>(".drawer-close");
-const drawerCover = element<HTMLImageElement>("drawer-cover");
-const drawerInitial = element<HTMLElement>("drawer-initial");
-const drawerSource = element<HTMLElement>("drawer-source");
-const drawerTitle = element<HTMLElement>("drawer-title");
-const drawerPlay = element<HTMLButtonElement>("drawer-play");
-const drawerInstalled = element<HTMLElement>("drawer-installed");
-const drawerDescription = element<HTMLElement>("drawer-description");
-const drawerFacts = element<HTMLElement>("drawer-facts");
-const drawerTrailer = backgroundTrailer(element("drawer-trailer-background"), element<HTMLButtonElement>("drawer-trailer-sound"));
-const drawerCompatibility = element<HTMLElement>("drawer-compatibility");
+const drawerCover = byId<HTMLImageElement>("drawer-cover");
+const drawerInitial = byId<HTMLElement>("drawer-initial");
+const drawerSource = byId<HTMLElement>("drawer-source");
+const drawerTitle = byId<HTMLElement>("drawer-title");
+const drawerPlay = byId<HTMLButtonElement>("drawer-play");
+const drawerUninstall = byId<HTMLButtonElement>("drawer-uninstall");
+const drawerInstalled = byId<HTMLElement>("drawer-installed");
+const drawerDescription = byId<HTMLElement>("drawer-description");
+const drawerFacts = byId<HTMLElement>("drawer-facts");
+const drawerTrailer = backgroundTrailer(byId("drawer-trailer-background"), byId<HTMLButtonElement>("drawer-trailer-sound"));
+const drawerCompatibility = byId<HTMLElement>("drawer-compatibility");
 
 
-const manualDialog = element<HTMLDialogElement>("manual-dialog");
-const manualForm = element<HTMLFormElement>("manual-form");
-const manualPath = element<HTMLInputElement>("manual-path");
-const manualName = element<HTMLInputElement>("manual-name");
-const manualPick = element<HTMLButtonElement>("manual-pick");
-const manualCancel = element<HTMLButtonElement>("manual-cancel");
-const manualSubmit = element<HTMLButtonElement>("manual-submit");
-const manualScanFolder = element<HTMLButtonElement>("manual-scan-folder");
-const manualError = element<HTMLElement>("manual-error");
+const manualDialog = byId<HTMLDialogElement>("manual-dialog");
+const manualForm = byId<HTMLFormElement>("manual-form");
+const manualPath = byId<HTMLInputElement>("manual-path");
+const manualName = byId<HTMLInputElement>("manual-name");
+const manualPick = byId<HTMLButtonElement>("manual-pick");
+const manualCancel = byId<HTMLButtonElement>("manual-cancel");
+const manualSubmit = byId<HTMLButtonElement>("manual-submit");
+const manualScanFolder = byId<HTMLButtonElement>("manual-scan-folder");
+const manualError = byId<HTMLElement>("manual-error");
 
-const appsSearch = element<HTMLInputElement>("apps-search");
-const appsRefresh = element<HTMLButtonElement>("apps-refresh");
-const appsList = element<HTMLElement>("apps-list");
-const appsAdd = element<HTMLButtonElement>("apps-add");
+const appsSearch = byId<HTMLInputElement>("apps-search");
+const appsRefresh = byId<HTMLButtonElement>("apps-refresh");
+const appsList = byId<HTMLElement>("apps-list");
+const appsAdd = byId<HTMLButtonElement>("apps-add");
 
-const bigPictureRoot = element<HTMLElement>("big-picture");
+const bigPictureRoot = byId<HTMLElement>("big-picture");
 const filterButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".top-filter-btn"));
-const toast = element<HTMLElement>("toast");
+const toast = byId<HTMLElement>("toast");
 
 let allGames: Game[] = [];
 let visibleGames: Game[] = [];
@@ -129,8 +134,23 @@ let searchQuery = "";
 let selectedGame: Game | null = null;
 let detailsGame: Game | null = null;
 let emptyMode: EmptyMode = "refresh";
-let emptyStoreID = "";
+let libraryLoading = true;
 let launching = false;
+let installing = false;
+let uninstallingGameID = "";
+const pluginCapabilities = new Map<string, Set<string>>();
+
+// Capabilities come from the plugin manifest; the UI only shows Install and
+// Uninstall when the provider declared that it runs those commands.
+function pluginSupports(game: Game, capability: "install" | "uninstall"): boolean {
+  return pluginCapabilities.get(game.plugin_id)?.has(capability) ?? false;
+}
+
+function setUninstallButton(control: HTMLButtonElement, game: Game | null): void {
+  control.hidden = !game || !game.is_installed || !pluginSupports(game, "uninstall");
+  control.disabled = launching || installing;
+  control.textContent = game && uninstallingGameID === game.id ? t("Uninstalling…") : t("Uninstall");
+}
 let manualBusy = false;
 let localApps: LocalApp[] = [];
 let selectedApps = new Set<string>();
@@ -151,6 +171,7 @@ let uiSettings: UISettingsLike = { ...DEFAULT_UI_SETTINGS, view_mode: viewMode }
 
 const bigPicture = createBigPicture({
   root: bigPictureRoot,
+  nativeFullscreen: import.meta.env.MODE !== "dev-view",
   trailersEnabled: () => uiSettings.big_picture_trailer,
   onExit: refreshBackgroundTrailers,
   onError: (error) => showToast(t("Could not restore the window. {0}", messageOf(error)), true),
@@ -232,7 +253,17 @@ function updateFilterButtons(): void {
 }
 
 function updateEmpty(games: Game[]): void {
-  if (games.length > 0) {
+  const inDetails = viewMode === "details";
+  const placeholderCopy = byId("details-placeholder-copy");
+  const show = !libraryLoading && games.length === 0;
+  if (inDetails) {
+    if (empty.parentElement !== detailsPlaceholder) detailsPlaceholder.append(empty);
+    placeholderCopy.hidden = show;
+  } else if (empty.parentElement !== gridView) {
+    gridView.insertBefore(empty, skeleton);
+  }
+  byId("empty-start-actions").hidden = true;
+  if (!show) {
     empty.hidden = true;
     return;
   }
@@ -251,27 +282,18 @@ function updateEmpty(games: Game[]): void {
     emptyAction.textContent = t("View all games");
     return;
   }
-  const disconnected = stores.find((store) => !store.connected && store.id !== "xbox");
-  if (disconnected && allGames.length === 0) {
-    emptyMode = "login";
-    emptyStoreID = disconnected.id;
-    emptyTitle.textContent = t("Connect your first store");
-    emptyText.textContent = t("Sign in to {0} or import installed games without signing in.", disconnected.name);
-    emptyAction.textContent = t("Connect {0}", disconnected.name);
-    return;
-  }
   emptyMode = "manual";
-  emptyTitle.textContent = t("Your library is empty");
-  emptyText.textContent = t("Add an executable, scan a folder, or connect a store.");
-  emptyAction.textContent = t("＋ Add game");
+  emptyTitle.textContent = t("Your library starts here");
+  emptyText.textContent = t("Add a game or connect a source to bring your libraries together.");
+  emptyAction.textContent = t("Add game");
+  byId("empty-start-actions").hidden = false;
 }
 
 function setLoading(value: boolean): void {
+  libraryLoading = value;
   gameGrid.setAttribute("aria-busy", String(value));
   skeleton.style.display = value && viewMode === "grid" && visibleGames.length === 0 ? "grid" : "none";
-  if (value) {
-    empty.hidden = true;
-  }
+  updateEmpty(visibleGames);
 }
 
 function renderView(): void {
@@ -288,11 +310,10 @@ function renderView(): void {
   if (!isDetails && gridDirty) {
     renderGrid();
   }
+  updateEmpty(visibleGames);
   if (isDetails) {
     renderDetailsList();
-    if (detailsGame) {
-      renderDetails();
-    }
+    renderDetails();
   }
 }
 
@@ -321,7 +342,6 @@ function renderGrid(): void {
   }
   gameGrid.hidden = visibleGames.length === 0;
   gameCount.textContent = visibleGames.length === 1 ? t("1 game") : t("{0} games", visibleGames.length);
-  updateEmpty(visibleGames);
   gridDirty = false;
 }
 
@@ -474,7 +494,7 @@ async function reloadAll(notify: boolean, discoverNew = false): Promise<void> {
     }
     allGames = cleanGames(all);
     stores = storeState || [];
-    integrations.refreshStores();
+    settingsDialog.refreshStores();
     renderOrigins();
 
     const query = searchQuery.trim();
@@ -486,7 +506,7 @@ async function reloadAll(notify: boolean, discoverNew = false): Promise<void> {
     visibleGames = filterByOrigin(result);
     renderLibrary();
     if (known) {
-      integrations.downloadNew(allGames.filter((game) => !known.has(game.id)).map((game) => game.id));
+      settingsDialog.downloadNew(allGames.filter((game) => !known.has(game.id)).map((game) => game.id));
     }
     if (notify) {
       showToast(t("Library updated with {0} games.", allGames.length));
@@ -547,7 +567,7 @@ async function selectDetails(game: Game, fetch = true): Promise<void> {
       renderDetailsList();
     }
   } catch {
-    // O resumo já contém o suficiente para o painel.
+    // The summary already has enough for the panel.
   }
 }
 
@@ -567,7 +587,7 @@ function renderDetails(): void {
     detailsBody.hidden = true;
     detailsBg.removeAttribute("src");
     detailsTrailer.stop();
-    renderCompatibility(detailsCompatibility, null);
+    renderCompatibility(detailsCompatibility, null, detailsDescription);
     return;
   }
 
@@ -597,24 +617,27 @@ function renderDetails(): void {
   }
 
   const launchable = canLaunch(game);
-  detailsPlay.disabled = launching;
+  detailsPlay.disabled = launching || installing;
   if (!game.is_installed) {
-    detailsPlay.textContent = t("INSTALL");
-    detailsPlay.title = t("Install {0} through its client or add an executable", game.name);
+    detailsPlay.textContent = installing ? t("INSTALLING…") : t("INSTALL");
+    detailsPlay.title = pluginSupports(game, "install")
+      ? t("Install {0}", game.name)
+      : t("Install {0} through its client or add an executable", game.name);
     detailsPlay.classList.add("is-install");
-    detailsPlay.classList.remove("is-disabled");
+    detailsPlay.classList.toggle("is-disabled", !pluginSupports(game, "install"));
   } else {
     detailsPlay.textContent = launching ? t("STARTING…") : launchable ? t("▶ PLAY") : t("UNAVAILABLE");
     detailsPlay.title = launchable ? t("Play {0}", game.name) : launchBlockReason(game);
     detailsPlay.classList.remove("is-install");
     detailsPlay.classList.toggle("is-disabled", !launchable);
   }
+  setUninstallButton(detailsUninstall, game);
 
-  renderGameInformation(game, detailsDescription, detailsFacts, element("details-tags"));
+  renderGameInformation(game, detailsDescription, detailsFacts, byId("details-tags"));
 
   refreshBackgroundTrailers();
 
-  renderCompatibility(detailsCompatibility, game);
+  renderCompatibility(detailsCompatibility, game, detailsDescription);
 
   // Restart the subtle hero fade when switching games without rebuilding the
   // whole panel (keeps scrolling and focus stable).
@@ -631,10 +654,13 @@ function renderDetails(): void {
 
 function setDrawerPlayButton(game: Game): void {
   const launchable = canLaunch(game);
-  drawerPlay.disabled = launching;
+  drawerPlay.disabled = launching || installing;
+  setUninstallButton(drawerUninstall, game);
   if (!game.is_installed) {
-    drawerPlay.textContent = t("Install");
-    drawerPlay.title = t("Install {0}", game.name);
+    drawerPlay.textContent = installing ? t("Installing…") : t("Install");
+    drawerPlay.title = pluginSupports(game, "install")
+      ? t("Install {0}", game.name)
+      : t("Install {0} through its client or add an executable", game.name);
     drawerPlay.classList.add("secondary");
     return;
   }
@@ -677,11 +703,11 @@ function renderDrawer(game: Game): void {
     drawerInstalled.textContent = t("Not installed");
   }
 
-  renderGameInformation(game, drawerDescription, drawerFacts, element("drawer-tags"));
+  renderGameInformation(game, drawerDescription, drawerFacts, byId("drawer-tags"));
 
   refreshBackgroundTrailers();
   setDrawerPlayButton(game);
-  renderCompatibility(drawerCompatibility, game);
+  renderCompatibility(drawerCompatibility, game, drawerDescription);
 }
 
 async function openDrawer(game: Game): Promise<void> {
@@ -698,7 +724,7 @@ async function openDrawer(game: Game): Promise<void> {
       renderDrawer(full);
     }
   } catch {
-    // O resumo já permite abrir o drawer.
+    // The summary already has enough to open the drawer.
   }
   if (!drawer.classList.contains("is-open")) {
     return;
@@ -722,6 +748,51 @@ function closeDrawer(): void {
     lastFocused.focus({ preventScroll: true });
   }
   lastFocused = null;
+}
+
+async function installGame(game: Game): Promise<void> {
+  if (installing || launching) return;
+  if (!pluginSupports(game, "install")) {
+    showToast(t("Install {0} through its client or add an executable", game.name), true);
+    return;
+  }
+  installing = true;
+  if (detailsGame?.id === game.id) renderDetails();
+  if (selectedGame?.id === game.id) setDrawerPlayButton(game);
+  try {
+    await HostService.InstallGame(game.id);
+    showToast(t("Installer for {0} finished. Sync the store to refresh the library.", game.name));
+  } catch (error) {
+    const message = messageOf(error);
+    recordGameError(game.name, t("Install"), message);
+    showToast(message, true);
+  } finally {
+    installing = false;
+    if (detailsGame?.id === game.id) renderDetails();
+    if (selectedGame?.id === game.id) setDrawerPlayButton(selectedGame);
+  }
+}
+
+async function uninstallGame(game: Game): Promise<void> {
+  if (installing || launching || uninstallingGameID) return;
+  if (!window.confirm(t("Uninstall {0}? This runs the store's uninstall command.", game.name))) {
+    return;
+  }
+  uninstallingGameID = game.id;
+  if (detailsGame?.id === game.id) renderDetails();
+  if (selectedGame?.id === game.id) setDrawerPlayButton(game);
+  try {
+    await HostService.UninstallGame(game.id);
+    showToast(t("{0} uninstall command finished. Sync the store to refresh the library.", game.name));
+  } catch (error) {
+    const message = messageOf(error);
+    recordGameError(game.name, t("Uninstall"), message);
+    showToast(message, true);
+  } finally {
+    uninstallingGameID = "";
+    if (detailsGame?.id === game.id) renderDetails();
+    if (selectedGame?.id === game.id) setDrawerPlayButton(selectedGame);
+  }
 }
 
 async function launchGame(game: Game, origin: "details" | "drawer" | "big" = "details"): Promise<void> {
@@ -768,7 +839,7 @@ async function launchGame(game: Game, origin: "details" | "drawer" | "big" = "de
   }
 }
 
-// ── Manual / pastas ──────────────────────────────────────────────────────────
+// ── Manual / folders ────────────────────────────────────────────────────────
 
 function setManualBusy(value: boolean): void {
   manualBusy = value;
@@ -869,6 +940,8 @@ async function addSelectedApps(): Promise<void> {
     selectedApps.clear();
     await reloadAll(false, true);
     await loadLocalApps();
+    manualDialog.close();
+    if (settingsDialog.isOpen()) settingsDialog.close();
     showToast(t("{0} apps added to the library.", ids.length));
   } catch (error) {
     manualErrorText(messageOf(error));
@@ -942,7 +1015,7 @@ function setViewMode(mode: ViewMode, persist = true): void {
   localStorage.setItem("playnux:view", mode);
   renderView();
   if (persist) {
-    uiSettings = { ...uiSettings, view_mode: mode };
+    uiSettings = { ...uiSettings, view_mode: mode, language: uiSettings.language ?? language };
     void HostService.SaveUISettings(uiSettings).catch(() => undefined);
   }
 }
@@ -965,15 +1038,21 @@ function setupEventListeners(): void {
   });
 
   detailsPlay.addEventListener("click", () => {
-    if (detailsGame) {
-      void launchGame(detailsGame, "details");
-    }
+    if (!detailsGame) return;
+    if (detailsGame.is_installed) void launchGame(detailsGame, "details");
+    else void installGame(detailsGame);
+  });
+  detailsUninstall.addEventListener("click", () => {
+    if (detailsGame) void uninstallGame(detailsGame);
   });
 
   drawerPlay.addEventListener("click", () => {
-    if (selectedGame) {
-      void launchGame(selectedGame, "drawer");
-    }
+    if (!selectedGame) return;
+    if (selectedGame.is_installed) void launchGame(selectedGame, "drawer");
+    else void installGame(selectedGame);
+  });
+  drawerUninstall.addEventListener("click", () => {
+    if (selectedGame) void uninstallGame(selectedGame);
   });
   document.addEventListener("visibilitychange", refreshBackgroundTrailers);
   document.addEventListener("playnux:media-visibility", refreshBackgroundTrailers);
@@ -998,8 +1077,8 @@ function setupEventListeners(): void {
   gridZoom.addEventListener("input", applyZoom);
 
   // System Menu Dropdown
-  const systemMenuTrigger = element<HTMLButtonElement>("system-menu-trigger");
-  const systemMenuPopover = element<HTMLElement>("system-menu-popover");
+  const systemMenuTrigger = byId<HTMLButtonElement>("system-menu-trigger");
+  const systemMenuPopover = byId<HTMLElement>("system-menu-popover");
 
   const toggleSystemMenu = (open?: boolean) => {
     const isExpanded = systemMenuTrigger.getAttribute("aria-expanded") === "true";
@@ -1019,31 +1098,32 @@ function setupEventListeners(): void {
     }
   });
 
-  element("menu-add-game").addEventListener("click", () => {
+  byId("menu-add-game").addEventListener("click", () => {
     toggleSystemMenu(false);
     openManualDialog();
   });
-  element("menu-scan-local").addEventListener("click", () => {
+  byId("menu-scan-local").addEventListener("click", () => {
     toggleSystemMenu(false);
-    integrations.open("stores", "linux");
+    settingsDialog.open("stores", "linux");
   });
-  element("menu-scan-roms").addEventListener("click", () => {
+  byId("menu-scan-roms").addEventListener("click", () => {
     toggleSystemMenu(false);
-    integrations.open("stores", "emulation");
+    settingsDialog.open("stores", "emulation");
   });
-  element("menu-metadata").addEventListener("click", () => {
+  byId("menu-metadata").addEventListener("click", () => {
     toggleSystemMenu(false);
-    integrations.openMetadata();
+    settingsDialog.openMetadata();
   });
-  element("menu-plugins").addEventListener("click", () => {
+  byId("menu-plugins").addEventListener("click", () => {
     toggleSystemMenu(false);
-    integrations.open("stores");
+    // Stores and metadata are plugins too, so one tab holds them all.
+    settingsDialog.open("plugins");
   });
-  element("menu-settings").addEventListener("click", () => {
+  byId("menu-settings").addEventListener("click", () => {
     toggleSystemMenu(false);
-    integrations.open("appearance");
+    settingsDialog.open("appearance");
   });
-  element("menu-big-picture").addEventListener("click", () => {
+  byId("menu-big-picture").addEventListener("click", () => {
     toggleSystemMenu(false);
     openBigPicture();
   });
@@ -1055,13 +1135,27 @@ function setupEventListeners(): void {
   });
   appsSearch.addEventListener("input", renderApps);
   appsAdd.addEventListener("click", () => void addSelectedApps());
+  document.getElementById("apps-cancel")?.addEventListener("click", () => manualDialog.close());
+  for (const tab of document.querySelectorAll<HTMLButtonElement>("[data-manual-tab]")) {
+    tab.addEventListener("click", () => {
+      const target = tab.dataset.manualTab;
+      for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-manual-tab]")) {
+        const active = btn.dataset.manualTab === target;
+        btn.classList.toggle("is-active", active);
+        btn.setAttribute("aria-selected", String(active));
+      }
+      for (const panel of document.querySelectorAll<HTMLElement>("[data-manual-panel]")) {
+        panel.hidden = panel.dataset.manualPanel !== target;
+      }
+    });
+  }
   manualForm.addEventListener("submit", (event) => {
     event.preventDefault();
     void addManualGame();
   });
   manualScanFolder.addEventListener("click", () => {
     manualDialog.close();
-    integrations.open("stores", "linux");
+    settingsDialog.open("stores", "linux");
   });
   manualDialog.addEventListener("close", () => {
     setManualBusy(false);
@@ -1069,6 +1163,8 @@ function setupEventListeners(): void {
   });
 
 
+  byId("empty-source").addEventListener("click", () => settingsDialog.open("stores", "linux"));
+  byId("empty-plugins").addEventListener("click", () => settingsDialog.open("catalog"));
   emptyAction.addEventListener("click", () => {
     switch (emptyMode) {
       case "clear":
@@ -1084,13 +1180,6 @@ function setupEventListeners(): void {
         updateSectionTitle();
         void loadGames("all", "");
         break;
-      case "login": {
-        const store = stores.find((item) => item.id === emptyStoreID);
-        if (store) {
-          integrations.open("stores", store.id);
-        }
-        break;
-      }
       case "manual":
         openManualDialog();
         break;
@@ -1195,7 +1284,18 @@ function applyDownloadedGames(games: Game[]): void {
   renderLibrary();
 }
 
-const integrations = setupIntegrations({
+// refreshThemes reloads the theme packages and applies the current one, so a
+// theme installed while the app is open works without a restart.
+async function refreshThemes(): Promise<void> {
+  try {
+    setThemes(((await HostService.GetThemes()) ?? []) as ThemeInfo[]);
+  } catch {
+    setThemes([]);
+  }
+  applyThemeStylesheets(uiSettings);
+}
+
+const settingsDialog = setupSettings({
   stores: () => stores,
   games: () => allGames,
   filteredGames: () => visibleGames,
@@ -1208,9 +1308,9 @@ const integrations = setupIntegrations({
   report: showToast,
   applyAppearance: (settings) => {
     uiSettings = applyUISettings(settings);
+    void refreshThemes();
     refreshBackgroundTrailers();
   },
-  setViewMode: (mode) => setViewMode(mode, false),
 });
 
 function applyUpdatedGame(updated: Game): void {
@@ -1227,6 +1327,11 @@ function applyUpdatedGame(updated: Game): void {
   renderLibrary();
 }
 
+byId("appearance-replay-tutorial").addEventListener("click", () => {
+  settingsDialog.close();
+  replayOnboarding();
+});
+
 const properties = setupGameProperties({
   error: messageOf,
   recordGameError,
@@ -1234,10 +1339,10 @@ const properties = setupGameProperties({
   onGameUpdated: applyUpdatedGame,
 });
 
-element("details-launch-options").addEventListener("click", () => {
+byId("details-launch-options").addEventListener("click", () => {
   if (detailsGame) properties.open(detailsGame, "general");
 });
-element("drawer-launch-options").addEventListener("click", () => {
+byId("drawer-launch-options").addEventListener("click", () => {
   if (selectedGame) properties.open(selectedGame, "general");
 });
 
@@ -1266,24 +1371,71 @@ Events.On("library:game-menu", (event) => {
 });
 
 async function start(): Promise<void> {
-  void HostService.SetInterfaceLanguage(language).catch(() => undefined);
+  // Capabilities of loaded plugins decide whether Install/Uninstall appears.
+  try {
+    const manifests: Manifest[] = (await HostService.GetPlugins()) ?? [];
+    pluginCapabilities.clear();
+    for (const manifest of manifests) {
+      pluginCapabilities.set(manifest.id, new Set(manifest.capabilities ?? []));
+    }
+  } catch {
+    // Without manifests, lifecycle buttons stay hidden.
+  }
   // Local scanning is manual; startup only restores saved appearance and the
-  // already imported library.
+  // already imported library. The theme list decides which stylesheet loads.
+  await refreshThemes();
   try {
     uiSettings = applyUISettings(await HostService.GetUISettings());
+    applyThemeStylesheets(uiSettings);
+    const storedLanguage = uiSettings.language ?? "";
+    if (storedLanguage && storedLanguage !== language) {
+      if (sessionStorage.getItem("playnux:language-synced") !== storedLanguage) {
+        localStorage.setItem("playnux:language", storedLanguage);
+        sessionStorage.setItem("playnux:language-synced", storedLanguage);
+        location.reload();
+        return;
+      }
+    }
+    if (storedLanguage) void HostService.SetInterfaceLanguage(storedLanguage).catch(() => undefined);
     if (uiSettings.view_mode === "grid" || uiSettings.view_mode === "details") {
       setViewMode(uiSettings.view_mode, false);
     }
   } catch {
     applyUISettings(uiSettings);
+    applyThemeStylesheets(uiSettings);
   }
   await reloadAll(false);
+  if (import.meta.env.MODE === "dev-view") {
+    const screen = new URLSearchParams(location.search).get("screen");
+    switch (screen) {
+      case "plugins": settingsDialog.open("catalog"); break;
+      case "settings": settingsDialog.open("appearance"); break;
+      case "installed": settingsDialog.open("installed"); break;
+      case "downloads": settingsDialog.open("downloads"); break;
+      case "library": settingsDialog.open("library"); break;
+      case "properties": if (visibleGames[0]) properties.open(visibleGames[0], "general"); break;
+      case "grid": setViewMode("grid", false); break;
+      case "big-picture": await bigPicture.open(visibleGames); break;
+      case "notifications": {
+        const trigger = byId("notifications-open");
+        if (byId("notifications-count").hidden && visibleGames[0]) {
+          recordGameError(visibleGames[0].name, t("Launch"), t("Example notification from the browser preview."));
+          if (visibleGames[1]) recordGameError(visibleGames[1].name, t("Metadata"), t("The source is temporarily unavailable."));
+          if (visibleGames[2]) recordGameError(visibleGames[2].name, t("Install"), t("The download was interrupted."));
+        }
+        trigger.click();
+        break;
+      }
+    }
+  }
+  // The spotlight only finds real targets after the library loads.
+  void setupOnboarding();
 }
 
 void start();
 const openUpdates = setupUpdates(showToast);
-element("menu-updates").addEventListener("click", () => {
-  const trigger = element("system-menu-trigger");
+byId("menu-updates").addEventListener("click", () => {
+  const trigger = byId("system-menu-trigger");
   if (trigger.getAttribute("aria-expanded") === "true") trigger.click();
   openUpdates();
 });

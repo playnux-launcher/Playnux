@@ -1,0 +1,78 @@
+/* Motion: the keyframes, when a screen enters, and the two switches the user
+   controls in Appearance. */
+@keyframes view-fade {
+  from { opacity: 0; transform: translateY(7px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes hero-fade {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes card-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes dialog-in {
+  from { opacity: 0; transform: translateY(10px) scale(.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes big-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes shimmer {
+  to { background-position: -220% 0; }
+}
+@keyframes cover-loading {
+  from { opacity: .2; }
+  to { opacity: .8; }
+}
+@keyframes pulse {
+  70% { box-shadow: 0 0 0 16px color-mix(in srgb, var(--status-active) 0%, transparent); }
+  100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--status-active) 0%, transparent); }
+}
+
+.shell, .topbar, .details-list-panel, .game-card,
+.dialog, .drawer-panel, .source-badge, .ghost-button,
+.primary-button, .play-button, .big-item {
+  transition: background-color .22s ease, border-color .22s ease, color .18s ease,
+    box-shadow .2s ease, transform .18s ease;
+}
+
+#details-view:not([hidden]) { animation: view-fade .3s cubic-bezier(.22, .8, .3, 1) both; }
+.details-hero:not(.is-empty) .hero-body,
+.hero-body.is-entering,
+.big-content.is-entering { animation: hero-fade .34s cubic-bezier(.22, .8, .3, 1) backwards; }
+.integrations-content > section:not([hidden]) { animation: view-fade .22s ease backwards; }
+.game-grid playnux-game-card { animation: card-in .34s cubic-bezier(.22, .8, .3, 1) backwards; }
+.game-grid playnux-game-card:nth-child(2n) { animation-delay: .018s; }
+.game-grid playnux-game-card:nth-child(3n) { animation-delay: .036s; }
+.game-grid playnux-game-card:nth-child(5n) { animation-delay: .054s; }
+.dialog[open] { animation: dialog-in .22s cubic-bezier(.22, .8, .3, 1) both; }
+.dialog[open]::backdrop { animation: backdrop-in .2s ease both; }
+.big-picture.is-open { animation: big-in .28s ease both; }
+.big-bg { transition: opacity .35s ease, transform .5s ease; }
+.big-content, .big-bottom { animation: hero-fade .4s cubic-bezier(.22, .8, .3, 1) both; }
+.toast { transition: opacity .2s ease, transform .2s cubic-bezier(.22, .8, .3, 1); }
+
+/* Turn off every animation when the user disables transitions. */
+body.no-transitions *,
+body.no-transitions *::before,
+body.no-transitions *::after {
+  transition: none !important;
+  animation: none !important;
+  scroll-behavior: auto !important;
+}
+body.no-gpu .hero-media img,
+body.no-gpu .big-bg,
+body.no-gpu .big-logo,
+body.no-gpu .hero-art img { filter: none !important; }
+body.no-transitions :is(.hero-art img, .big-logo) { filter: none; }
+
+/* Deep Sleep pauses the app animations but keeps its own pulse running. */
+html[data-deep-sleep] * { animation-play-state: paused !important; transition: none !important; }
+html[data-deep-sleep] .sleep-pulse { animation-play-state: running !important; }

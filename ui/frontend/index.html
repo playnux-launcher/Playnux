@@ -1,44 +1,43 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-plugin-slots="compatibility">
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
   <meta name="color-scheme" content="dark"/>
   <title>Playnux</title>
-  <link rel="stylesheet" href="/style.css"/>
 </head>
 <body>
   <div class="shell">
     <header class="topbar">
-      <!-- 1. Menu Dropdown Vertical de Sistema com Logo -->
+      <!-- 1. Vertical system menu with the logo -->
       <div class="system-menu-dropdown">
-        <button id="system-menu-trigger" class="system-menu-button" type="button" aria-haspopup="true" aria-expanded="false">
+        <button id="system-menu-trigger" class="system-menu-button" type="button" aria-haspopup="true" aria-expanded="false" data-tour="menu">
           <span class="system-logo-mark" aria-hidden="true">P</span>
           <strong>Playnux</strong>
           <span class="system-caret" aria-hidden="true">▾</span>
         </button>
         <div id="system-menu-popover" class="system-menu-popover" hidden>
-          <button id="menu-add-game" class="menu-item" type="button">＋ Add game…</button>
+          <button id="menu-add-game" class="menu-item" type="button" data-tour="add-game">＋ Add game…</button>
           <button id="menu-scan-local" class="menu-item" type="button">📁 Scan local folder…</button>
           <button id="menu-scan-roms" class="menu-item" type="button">🎮 Scan ROM folder…</button>
           <div class="menu-separator"></div>
           <button id="menu-metadata" class="menu-item" type="button">📥 Download metadata…</button>
-          <button id="menu-plugins" class="menu-item" type="button">🔌 Plugins and stores…</button>
-          <button id="menu-settings" class="menu-item" type="button">⚙ Settings…</button>
+          <button id="menu-plugins" class="menu-item" type="button" data-tour="plugins">🔌 Plugins and stores…</button>
+          <button id="menu-settings" class="menu-item" type="button" data-tour="settings">⚙ Settings…</button>
           <button id="menu-updates" class="menu-item" type="button">Check for updates…</button>
           <div class="menu-separator"></div>
           <button id="menu-big-picture" class="menu-item" type="button">⛶ Big Picture mode</button>
         </div>
       </div>
 
-      <!-- 2. Barra de Pesquisa -->
+      <!-- 2. Search bar -->
       <label class="search" for="search">
         <span aria-hidden="true">⌕</span>
         <input id="search" type="search" placeholder="Search library…" autocomplete="off" spellcheck="false"/>
         <kbd>/</kbd>
       </label>
 
-      <!-- 3. Filtros Rápidos (Todos, Instalados, Favoritos, Recentes, Origem) -->
+      <!-- 3. Quick filters (All, Installed, Favorites, Recent, Source) -->
       <nav class="top-filters" aria-label="Library filters">
         <button class="top-filter-btn is-active" data-filter="all" type="button">All <span class="filter-count" data-count="all"></span></button>
         <button class="top-filter-btn" data-filter="installed" type="button">Installed games <span class="filter-count" data-count="installed"></span></button>
@@ -48,7 +47,7 @@
         </select>
       </nav>
 
-      <!-- 4. Alternador de Visualização (Lista / Grade) e Big Picture -->
+      <!-- 4. View switcher (List / Grid) and Big Picture -->
       <div class="toolbar">
         <div class="view-switch" role="group" aria-label="View mode">
           <button class="view-mode is-active" data-view-mode="details" type="button" title="List and details view">List</button>
@@ -63,7 +62,7 @@
         </button>
       </div>
 
-      <!-- Notificação de downloads em segundo plano -->
+      <!-- Background download notification -->
       <div id="background-downloads" class="background-downloads" hidden>
         <span role="status"></span>
         <progress aria-label="Download progress"></progress>
@@ -90,9 +89,10 @@
             <div class="hero-shade"></div>
           </div>
           <div class="hero-placeholder" id="details-placeholder">
-            <span class="hero-placeholder-mark">P</span>
-            <h1>Select a game</h1>
-            <p>Choose a game on the left to see its artwork, trailer, and details.</p>
+            <div id="details-placeholder-copy">
+              <h1>Select a game</h1>
+              <p>Choose a game on the left to see its artwork, trailer, and details.</p>
+            </div>
           </div>
           <div class="hero-body" id="details-body">
             <div class="hero-header">
@@ -102,10 +102,11 @@
               </div>
               <div class="hero-actions">
                 <button id="details-play" class="play-button" type="button">▶ PLAY</button>
+                <button id="details-uninstall" class="ghost-button compact danger-button" type="button" hidden>Uninstall</button>
                 <button id="details-launch-options" class="ghost-button compact" type="button">Properties</button>
                 <button id="details-trailer-sound" class="ghost-button compact" type="button" hidden>Trailer sound</button>
               </div>
-              <div id="details-compatibility" class="compatibility-banners" aria-live="polite" hidden></div>
+              <div id="details-compatibility" class="compatibility-banners" data-plugin-slot="compatibility" aria-live="polite" hidden></div>
             </div>
             <div class="game-information">
               <section class="game-about" aria-labelledby="details-about-title">
@@ -154,10 +155,15 @@
         <section id="game-grid" class="game-grid" aria-live="polite" aria-busy="false"></section>
 
         <section id="empty" class="empty" hidden>
-          <div class="empty-mark" aria-hidden="true">P</div>
           <h2 id="empty-title">Your library is empty</h2>
           <p id="empty-text">Add a game or connect a store to get started.</p>
-          <button id="empty-action" class="primary-button" type="button">Add game</button>
+          <div class="empty-actions">
+            <button id="empty-action" class="primary-button" type="button">Add game</button>
+            <div id="empty-start-actions" class="empty-actions" hidden>
+              <button id="empty-source" class="ghost-button" type="button">Configure a source</button>
+              <button id="empty-plugins" class="ghost-button" type="button">Explore plugins</button>
+            </div>
+          </div>
         </section>
 
         <div id="skeleton" class="skeleton-grid" aria-hidden="true"></div>
@@ -179,11 +185,12 @@
         <h2 id="drawer-title">—</h2>
         <div class="drawer-actions">
           <button id="drawer-play" class="play-button" type="button"><span aria-hidden="true">▶</span> Play</button>
+          <button id="drawer-uninstall" class="ghost-button compact danger-button" type="button" hidden>Uninstall</button>
           <button id="drawer-launch-options" class="ghost-button compact" type="button">Properties…</button>
           <button id="drawer-trailer-sound" class="ghost-button compact" type="button" hidden>Trailer sound</button>
           <span id="drawer-installed" class="installed-note"></span>
         </div>
-        <div id="drawer-compatibility" class="compatibility-banners" aria-live="polite" hidden></div>
+        <div id="drawer-compatibility" class="compatibility-banners" data-plugin-slot="compatibility" aria-live="polite" hidden></div>
         <div class="game-information">
           <section class="game-about" aria-labelledby="drawer-about-title">
             <h3 id="drawer-about-title">About the game</h3>
@@ -226,20 +233,17 @@
       <h2 id="integrations-title">Settings</h2>
       <button type="button" class="desktop-close" id="integrations-close" aria-label="Close">×</button>
     </header>
-    <div class="integrations-layout">
-      <nav class="integration-tree" aria-label="Playnux settings">
-        <h3>General</h3>
-        <button type="button" data-integration-panel-link="appearance">Appearance and performance</button>
-        <button type="button" data-integration-panel-link="library">Library and merging</button>
-        <h3 id="integration-general-label">Game sources</h3>
-        <div id="integration-stores" role="group" aria-labelledby="integration-general-label"></div>
-        <h3 id="integration-providers-label">Metadata</h3>
-        <button type="button" id="integration-metadata-settings">Priority and downloads</button>
-        <div id="integration-providers" role="group" aria-labelledby="integration-providers-label"></div>
-      </nav>
-      <div class="integrations-content" id="integration-content">
+    <div class="settings-shell">
+      <div class="integrations-layout">
+        <nav id="settings-rail" class="integration-tree" aria-label="Settings sections"></nav>
+        <div class="integrations-content" id="integration-content">
         <section data-integration-panel="appearance" hidden>
-          <h3>Appearance and performance</h3>
+          <div class="settings-panel-header">
+            <div>
+              <h3>Appearance and performance</h3>
+              <p>Language, theme, text size, and visual effects.</p>
+            </div>
+          </div>
           <form id="appearance-form" class="settings-appearance-form">
             <fieldset class="desktop-group">
               <legend>Interface</legend>
@@ -253,15 +257,21 @@
                 <label class="field" for="appearance-theme">Theme
                   <select id="appearance-theme">
                     <option value="theme-playnite-dark">Playnite Dark</option>
-                    <option value="theme-steam">Steam Dark</option>
                   </select>
                 </label>
-                <label class="field" for="appearance-view">Default view
-                  <select id="appearance-view">
-                    <option value="details">Details</option>
-                    <option value="grid">Grid</option>
-                  </select>
+                <label class="field" for="appearance-big-picture-theme">Big Picture theme
+                  <select id="appearance-big-picture-theme"></select>
                 </label>
+              </div>
+            </fieldset>
+            <fieldset class="desktop-group settings-toggle-group">
+              <legend>Personalization</legend>
+              <div class="settings-replay-tour">
+                <div>
+                  <strong>Welcome tour</strong>
+                  <small>Replay the first-run tour at any time.</small>
+                </div>
+                <button id="appearance-replay-tutorial" class="ghost-button" type="button">Replay tutorial</button>
               </div>
               <div class="settings-scale">
                 <div>
@@ -274,10 +284,12 @@
                     <input id="appearance-font-size" type="number" min="80" max="160" value="100" step="1" required aria-describedby="appearance-scale-limits">
                     <span aria-hidden="true">%</span>
                   </div>
-                  <button id="appearance-font-reset" type="button" class="ghost-button">Reset</button>
                 </div>
                 <small id="appearance-scale-limits" class="settings-scale-limits">80% to 160%</small>
               </div>
+              <label class="settings-toggle">
+                <span>Reduce visual effects</span><input id="appearance-transitions" type="checkbox" role="switch">
+              </label>
             </fieldset>
             <fieldset class="desktop-group settings-toggle-group">
               <legend>Background trailers</legend>
@@ -291,28 +303,37 @@
             <fieldset class="desktop-group settings-toggle-group">
               <legend>Performance</legend>
               <label class="settings-toggle">
-                <span>Reduce visual effects</span><input id="appearance-transitions" type="checkbox" role="switch">
-              </label>
-              <label class="settings-toggle">
                 <span>GPU acceleration <small>Applies after restarting Playnux.</small></span>
                 <input id="appearance-gpu" type="checkbox" role="switch">
               </label>
             </fieldset>
+            <p id="appearance-status" class="properties-status" role="status"></p>
+            <div class="desktop-actions">
+              <button type="submit" class="primary-button" id="appearance-save">Save appearance</button>
+            </div>
           </form>
         </section>
         <section data-integration-panel="library" hidden>
-          <h3>Library</h3>
-          <fieldset class="desktop-group">
+          <div class="settings-panel-header">
+            <div>
+              <h3>Library and merging</h3>
+              <p>Choose which stores share one card and how imported games are handled.</p>
+            </div>
+          </div>
+          <fieldset class="desktop-group settings-section">
             <legend>Merge games</legend>
-            <label class="plugin-checkbox"><input id="library-unify" type="checkbox"> Merge games with the same title</label>
+            <label class="settings-toggle"><span>Merge games with the same title</span><input id="library-unify" type="checkbox" role="switch"></label>
             <p>PC games with the same title (Steam, GOG, Epic, and Linux) share one card. The first store in the list provides the artwork and launch options. You can change the artwork in Properties → Images.</p>
-            <ol id="library-priority" class="metadata-sources" aria-label="Store priority"></ol>
+          </fieldset>
+          <fieldset class="desktop-group settings-section" id="library-priority-group">
+            <legend>Store priority</legend>
+            <ol id="library-priority" class="metadata-sources library-priority" aria-label="Store priority"></ol>
             <p id="library-status" class="properties-status" role="status"></p>
             <div class="desktop-actions">
-              <button type="button" class="ghost-button" id="library-save">Save preferences</button>
+              <button type="button" class="primary-button" id="library-save">Save preferences</button>
             </div>
           </fieldset>
-          <fieldset class="desktop-group">
+          <fieldset class="desktop-group settings-section">
             <legend>Add and remove</legend>
             <p>Add detected apps, an executable, or a folder. Clearing the library removes all games and local sources.</p>
             <div class="desktop-actions">
@@ -335,14 +356,38 @@
           </div>
           <div id="integration-store-config"></div>
         </section>
+        <section data-integration-panel="catalog" hidden>
+          <div class="settings-panel-header">
+            <div>
+              <h3>Plugin store</h3>
+              <p>Explore extensions for your library, artwork, and Playnux interface.</p>
+            </div>
+            <button id="plugin-catalog-install-file" class="ghost-button" type="button">Install from file…</button>
+          </div>
+          <p id="plugin-catalog-status" class="properties-status" role="status"></p>
+          <div id="plugin-catalog" class="plugin-catalog"></div>
+        </section>
+        <section data-integration-panel="downloads" hidden>
+          <div class="settings-panel-header"><div><h3>Priority and downloads</h3></div></div>
+          <div id="settings-downloads"></div>
+        </section>
+        <section data-integration-panel="installed" hidden>
+          <div class="settings-panel-header">
+            <div>
+              <h3>Installed plugins</h3>
+              <p>Manage installed plugins and open their settings.</p>
+            </div>
+          </div>
+          <p id="plugin-installed-status" class="settings-note" role="status"></p>
+          <div id="plugin-installed" class="plugin-catalog"></div>
+        </section>
+      </div>
       </div>
     </div>
     <footer class="desktop-footer">
       <p id="integrations-status" role="status"></p>
-      <p id="appearance-status" class="properties-status" role="status" hidden></p>
-      <button type="submit" class="primary-button" id="appearance-save" form="appearance-form" hidden>Save appearance</button>
       <button type="button" class="ghost-button" id="sync-libraries">Sync all</button>
-      <button type="button" class="ghost-button" id="integrations-done">Close</button>
+      <button type="button" class="primary-button" id="integrations-restart" hidden>Restart Playnux</button>
     </footer>
   </dialog>
 
@@ -370,7 +415,7 @@
           <label><input type="radio" name="metadata-mode" value="replace"> Replace all</label>
           <p>Fields without a value in the selected sources keep their current values.</p>
         </fieldset>
-        <label class="metadata-auto"><input id="metadata-auto" type="checkbox"> Buscar metadados automaticamente ao importar jogos novos</label>
+        <label class="metadata-auto"><input id="metadata-auto" type="checkbox"> Fetch metadata automatically when importing new games</label>
       </div>
       <footer class="desktop-footer">
         <p id="metadata-status" role="status"></p>
@@ -397,6 +442,7 @@
       </div>
       <nav class="properties-tabs" role="tablist" aria-label="Property sections">
         <button type="button" role="tab" data-properties-tab="general" aria-current="page">General</button>
+        <button type="button" role="tab" data-properties-tab="details">Details</button>
         <button type="button" role="tab" data-properties-tab="artwork">Images</button>
         <button type="button" role="tab" data-properties-tab="launch">Launch</button>
       </nav>
@@ -407,10 +453,10 @@
               <label class="field field-wide" for="general-name">Name
                 <input id="general-name" type="text" maxlength="300" required>
               </label>
-              <label class="field" for="general-release">Release
+              <label class="field property-half" for="general-release">Release
                 <input id="general-release" type="date">
               </label>
-              <label class="field" for="general-version">Version
+              <label class="field property-half" for="general-version">Version
                 <input id="general-version" type="text" maxlength="100">
               </label>
               <label class="field" for="general-critic">Critic score
@@ -463,6 +509,13 @@
             </div>
             <p id="general-status" class="properties-status" role="status"></p>
           </form>
+        </section>
+
+        <section class="properties-panel" data-properties-panel="details" role="tabpanel" hidden>
+          <div class="properties-form">
+            <dl id="properties-details-facts" class="desktop-properties"></dl>
+            <p class="properties-note">These values come from the store and Playnux. Play time and last played update when the game closes.</p>
+          </div>
         </section>
 
         <section class="properties-panel" data-properties-panel="artwork" role="tabpanel" hidden>
@@ -574,36 +627,44 @@
     <form id="manual-form" method="dialog">
       <span class="eyebrow">ADD GAME</span>
       <h2 id="manual-title">Add to library</h2>
-      <fieldset class="desktop-group apps-fieldset">
-        <legend>Apps detected on this system</legend>
-        <p class="dialog-hint">Select the apps you want to add to the library.</p>
-        <div class="apps-toolbar">
-          <input id="apps-search" type="search" placeholder="Filter apps…" autocomplete="off"/>
-          <button id="apps-refresh" class="ghost-button" type="button">Refresh</button>
-        </div>
-        <div id="apps-list" class="apps-list" aria-live="polite"></div>
-        <div class="dialog-actions">
-          <button id="apps-add" class="primary-button" type="button" disabled>Add selected</button>
-        </div>
-      </fieldset>
-      <h3 class="manual-divider">Or add manually</h3>
-      <p class="dialog-hint">Choose a local executable (.sh, .x86_64, .AppImage, or .exe via Wine) to add the game.</p>
-      <label class="field" for="manual-path">
-        <span>Executable</span>
-        <div class="path-row">
-          <input id="manual-path" type="text" placeholder="/home/you/Games/game/game.sh" autocomplete="off" spellcheck="false"/>
-          <button id="manual-pick" class="ghost-button" type="button">Browse…</button>
-        </div>
-      </label>
-      <label class="field" for="manual-name">
-        <span>Name (optional)</span>
-        <input id="manual-name" type="text" placeholder="Display name in the library" autocomplete="off"/>
-      </label>
-      <p id="manual-error" class="form-error" hidden></p>
-      <div class="dialog-actions">
-        <button id="manual-cancel" class="ghost-button" type="button">Cancel</button>
-        <button id="manual-submit" class="primary-button" type="submit">Add game</button>
+      <div class="dialog-tabs" role="tablist" aria-label="Add game mode">
+        <button class="dialog-tab is-active" type="button" role="tab" aria-selected="true" data-manual-tab="apps">Select app</button>
+        <button class="dialog-tab" type="button" role="tab" aria-selected="false" data-manual-tab="manual">Add manually</button>
       </div>
+      <div data-manual-panel="apps">
+        <fieldset class="desktop-group apps-fieldset">
+          <legend>Apps detected on this system</legend>
+          <p class="dialog-hint">Select the apps you want to add to the library.</p>
+          <div class="apps-toolbar">
+            <input id="apps-search" type="search" placeholder="Filter apps…" autocomplete="off"/>
+            <button id="apps-refresh" class="ghost-button" type="button">Refresh</button>
+          </div>
+          <div id="apps-list" class="apps-list" aria-live="polite"></div>
+          <div class="dialog-actions">
+            <button id="apps-cancel" class="ghost-button" type="button">Cancel</button>
+            <button id="apps-add" class="primary-button" type="button" disabled>Add selected</button>
+          </div>
+        </fieldset>
+      </div>
+      <div data-manual-panel="manual" hidden>
+        <p class="dialog-hint">Choose a local executable (.sh, .x86_64, .AppImage, or .exe via Wine) to add the game.</p>
+        <label class="field" for="manual-path">
+          <span>Executable</span>
+          <div class="path-row">
+            <input id="manual-path" type="text" placeholder="/home/you/Games/game/game.sh" autocomplete="off" spellcheck="false"/>
+            <button id="manual-pick" class="ghost-button" type="button">Browse…</button>
+          </div>
+        </label>
+        <label class="field" for="manual-name">
+          <span>Name (optional)</span>
+          <input id="manual-name" type="text" placeholder="Display name in the library" autocomplete="off"/>
+        </label>
+        <div class="dialog-actions">
+          <button id="manual-cancel" class="ghost-button" type="button">Cancel</button>
+          <button id="manual-submit" class="primary-button" type="submit">Add game</button>
+        </div>
+      </div>
+      <p id="manual-error" class="form-error" hidden></p>
       <button id="manual-scan-folder" class="link-button" type="button">Or scan a folder for games</button>
     </form>
   </dialog>

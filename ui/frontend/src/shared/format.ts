@@ -11,7 +11,6 @@ const SOURCE_LABELS: Record<string, string> = {
   flatpak: "Flatpak",
   manual: "Manual",
   emulation: t("Emulation"),
-  "emulação": t("Emulation"),
 };
 
 const SOURCE_CLASSES: Record<string, string> = {
@@ -24,7 +23,6 @@ const SOURCE_CLASSES: Record<string, string> = {
   flatpak: "flatpak",
   manual: "manual",
   emulation: "emulation",
-  "emulação": "emulation",
 };
 
 type GameSource = Pick<Game, "source" | "plugin_id">;
@@ -138,8 +136,8 @@ export function lastPlayedLabel(value: string | null | undefined): string {
   return t("Played on {0}", date.toLocaleDateString(language, { day: "2-digit", month: "short", year: "numeric" }));
 }
 
-// Descrições das lojas podem vir em HTML. A UI mostra texto puro (sem
-// interpretar marcação vinda da rede).
+// Store descriptions may arrive as HTML. The UI shows plain text without
+// interpreting markup that came from the network.
 export function plainText(value: string): string {
   if (!value) {
     return "";
@@ -163,7 +161,7 @@ export function canLaunch(game: Game): boolean {
   if (key === "xbox") {
     return false;
   }
-  if ((key === "emulation" || key === "emulação" || game.plugin_id === "emulation") && !game.executable) {
+  if ((key === "emulation" || game.plugin_id === "emulation") && !game.executable) {
     return false;
   }
   return true;
@@ -177,7 +175,7 @@ export function launchBlockReason(game: Game): string {
   if (key === "xbox") {
     return t("Xbox games cannot launch natively on Linux");
   }
-  if ((key === "emulation" || key === "emulação" || game.plugin_id === "emulation") && !game.executable) {
+  if ((key === "emulation" || game.plugin_id === "emulation") && !game.executable) {
     return t("No compatible emulator was found for this ROM");
   }
   return "";

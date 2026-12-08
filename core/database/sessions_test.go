@@ -36,7 +36,7 @@ func TestSessionRoundTripIsEncrypted(t *testing.T) {
 		t.Fatal(err)
 	}
 	if loaded.AccessToken != session.AccessToken || loaded.RefreshToken != session.RefreshToken {
-		t.Fatalf("sessão carregada incorreta: %+v", loaded)
+		t.Fatalf("wrong loaded session: %+v", loaded)
 	}
 
 	var payload []byte
@@ -45,7 +45,7 @@ func TestSessionRoundTripIsEncrypted(t *testing.T) {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(payload), "super-secret") {
-		t.Fatal("o payload salvo contém tokens em texto puro")
+		t.Fatal("the saved payload contains plain-text tokens")
 	}
 
 	info, err := os.Stat(path)
@@ -53,13 +53,13 @@ func TestSessionRoundTripIsEncrypted(t *testing.T) {
 		t.Fatal(err)
 	}
 	if info.Mode().Perm() != 0o600 {
-		t.Fatalf("permissões do banco = %o, esperava 600", info.Mode().Perm())
+		t.Fatalf("database permissions = %o, expected 600", info.Mode().Perm())
 	}
 
 	if err := db.DeleteSession(ctx, "epic"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.LoadSession(ctx, "epic"); !errors.Is(err, ErrSessionNotFound) {
-		t.Fatalf("esperava ErrSessionNotFound, obtive %v", err)
+		t.Fatalf("expected ErrSessionNotFound, got %v", err)
 	}
 }

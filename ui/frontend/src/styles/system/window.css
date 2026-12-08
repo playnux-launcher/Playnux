@@ -1,0 +1,121 @@
+/* The dialog frame every system screen uses: title, scrollable body, and the
+   action row. The layout is fixed; a theme changes the color and the text font
+   only, through the --system-* tokens. */
+.dialog {
+  width: min(540px, 93vw);
+  padding: 0;
+  border: 1px solid var(--system-border);
+  border-radius: var(--radius-sm);
+  background: var(--system-surface-raised);
+  color: var(--system-text);
+  font-family: var(--system-font);
+  font-size: var(--system-font-size);
+  box-shadow: var(--shadow);
+}
+.dialog::backdrop { background: var(--overlay); }
+.dialog form { padding: 1.4rem; margin: 0; }
+.dialog h2 { margin: .4rem 0 .3rem; color: var(--system-text-strong); font-size: 1.19rem; font-weight: 400; }
+.dialog-hint { margin: 0 0 1rem; color: var(--system-muted); font-size: var(--font-xs); line-height: 1.6; }
+
+.form-error {
+  margin: .4rem 0 0;
+  padding: .5rem .65rem;
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  color: var(--danger-text);
+  font-size: var(--font-xs);
+  line-height: 1.55;
+  white-space: pre-line;
+}
+.dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .45rem; margin-top: 1.05rem; }
+
+.desktop-dialog {
+  border-radius: var(--radius-sm);
+  background: var(--system-surface-raised);
+  color: var(--system-text);
+  font: var(--system-font-size)/1.45 var(--system-font);
+}
+.desktop-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.desktop-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 2.25rem;
+  padding-left: .9rem;
+  background: var(--system-surface);
+  border-bottom: 1px solid var(--system-border);
+}
+.desktop-title h2 { margin: 0; font-size: .8125rem; font-weight: 650; }
+.desktop-close {
+  width: 2.75rem;
+  min-height: 2.25rem;
+  border: 0;
+  background: transparent;
+  color: var(--system-text);
+  font-size: 1.25rem;
+  line-height: 1;
+}
+.desktop-close:hover { background: var(--system-surface-soft); }
+
+.desktop-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: .5rem;
+  min-height: 3rem;
+  padding: .5rem .75rem;
+  border-top: 1px solid var(--system-border);
+  background: var(--system-surface);
+}
+.desktop-footer p {
+  flex: 1 1 175px;
+  margin: 0;
+  max-height: 5em;
+  overflow: auto;
+  color: var(--system-muted);
+  font-size: .75rem;
+  white-space: pre-line;
+}
+.desktop-footer > p:empty { visibility: hidden; min-height: 0; }
+
+.desktop-group {
+  min-inline-size: 0;
+  margin: 0;
+  padding: .75rem;
+  border: 1px solid var(--system-border);
+  border-radius: var(--radius-sm);
+  background: var(--system-surface);
+}
+.desktop-group legend {
+  padding-inline: .3rem;
+  color: var(--system-text-strong);
+  font-weight: var(--system-label-weight);
+}
+.desktop-group p { margin: 0 0 .75rem; color: var(--system-muted); }
+.desktop-group p:last-child { margin-bottom: 0; }
+
+.desktop-actions { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .85rem; }
+.desktop-actions:empty { display: none; }
+
+/* A folder row: list of paths in Settings. */
+.folder-list { display: flex; flex-direction: column; gap: 5px; margin-top: 10px; max-height: 150px; overflow-y: auto; }
+.folder-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: .38rem .5rem;
+  border: 1px solid var(--system-border);
+  border-radius: var(--radius-sm);
+  background: var(--system-surface-raised);
+}
+.folder-row span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--system-muted);
+  font-size: .6rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

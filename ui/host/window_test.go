@@ -12,10 +12,10 @@ func TestFitWindowToWorkAreaClampsSizeAndMinimums(t *testing.T) {
 		1280, 800, 960, 620,
 	)
 	if width != 1000 || height != 576 {
-		t.Fatalf("tamanho = %dx%d, quer 1000x576", width, height)
+		t.Fatalf("size = %dx%d, want 1000x576", width, height)
 	}
 	if minWidth != 960 || minHeight != 576 {
-		t.Fatalf("mínimo = %dx%d, quer 960x576", minWidth, minHeight)
+		t.Fatalf("minimum = %dx%d, want 960x576", minWidth, minHeight)
 	}
 }
 
@@ -25,6 +25,6 @@ func TestFitWindowToWorkAreaKeepsNormalWindow(t *testing.T) {
 		1280, 800, 960, 620,
 	)
 	if width != 1280 || height != 800 || minWidth != 960 || minHeight != 620 {
-		t.Fatalf("tamanho = %dx%d mínimo = %dx%d", width, height, minWidth, minHeight)
+		t.Fatalf("size = %dx%d minimum = %dx%d", width, height, minWidth, minHeight)
 	}
 }

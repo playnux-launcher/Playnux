@@ -1,4 +1,4 @@
-// Package emulators persiste os emuladores personalizados definidos pelo usuário.
+// Package emulators persists the custom emulators defined by the user.
 package emulators
 
 import (
@@ -21,18 +21,18 @@ type Repo struct {
 	conn *sql.DB
 }
 
-// New cria o repositório sobre a conexão já migrada.
+// New creates the repository on the already migrated connection.
 func New(conn *sql.DB) *Repo {
 	return &Repo{conn: conn}
 }
 
-// List retorna os emuladores definidos pelo usuário ordenados por nome.
+// List returns the user-defined emulators ordered by name.
 func (r *Repo) List(ctx context.Context) ([]Record, error) {
 	rows, err := r.conn.QueryContext(ctx, `
 SELECT id, name, executable, flatpak_id, profiles_json
 FROM emulators ORDER BY name COLLATE NOCASE ASC;`)
 	if err != nil {
-		return nil, fmt.Errorf("listar emuladores: %w", err)
+		return nil, fmt.Errorf("list emulators: %w", err)
 	}
 	defer rows.Close()
 
@@ -47,7 +47,7 @@ FROM emulators ORDER BY name COLLATE NOCASE ASC;`)
 	return result, rows.Err()
 }
 
-// Save insere ou atualiza a definição de um emulador personalizado.
+// Save inserts or updates a custom emulator definition.
 func (r *Repo) Save(ctx context.Context, record Record) error {
 	_, err := r.conn.ExecContext(ctx, `
 INSERT INTO emulators (id, name, executable, flatpak_id, profiles_json, updated_at)
@@ -60,15 +60,15 @@ ON CONFLICT(id) DO UPDATE SET
     updated_at = CURRENT_TIMESTAMP;`,
 		record.ID, record.Name, record.Executable, record.FlatpakID, record.ProfilesJSON)
 	if err != nil {
-		return fmt.Errorf("salvar emulador %s: %w", record.ID, err)
+		return fmt.Errorf("save emulator %s: %w", record.ID, err)
 	}
 	return nil
 }
 
-// Delete remove um emulador personalizado.
+// Delete removes a custom emulator.
 func (r *Repo) Delete(ctx context.Context, id string) error {
 	if _, err := r.conn.ExecContext(ctx, `DELETE FROM emulators WHERE id = ?;`, id); err != nil {
-		return fmt.Errorf("remover emulador %s: %w", id, err)
+		return fmt.Errorf("remove emulator %s: %w", id, err)
 	}
 	return nil
 }

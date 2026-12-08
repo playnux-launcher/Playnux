@@ -2,71 +2,71 @@ package models
 
 import "time"
 
-// Game representa a entidade de um jogo no Playnux, espelhando todos os campos
-// ricos do Playnite (Game.cs e GameField enum) adaptados para Go e SQLite.
+// Game represents a game entity in Playnux, mirroring every rich field from
+// Playnite (Game.cs and the GameField enum) adapted for Go and SQLite.
 type Game struct {
 	ID          string `json:"id"`           // UUID
-	GameID      string `json:"game_id"`      // ID único na loja (ex: AppID na Steam, slug no GOG)
-	PluginID    string `json:"plugin_id"`    // ID do plugin/provedor da loja
+	GameID      string `json:"game_id"`      // Unique ID in the store (e.g. AppID on Steam, slug on GOG)
+	PluginID    string `json:"plugin_id"`    // ID of the store plugin/provider
 	Source      string `json:"source"`       // Steam, GOG, Epic, Ubisoft, EA, etc.
-	Name        string `json:"name"`         // Nome oficial do jogo
-	SortingName string `json:"sorting_name"` // Nome para ordenação alfabética
+	Name        string `json:"name"`         // Official game name
+	SortingName string `json:"sorting_name"` // Name used for alphabetical sorting
 
-	// Imagens e Mídia
-	Icon            string `json:"icon"`             // URL ou Path local do ícone
-	CoverImage      string `json:"cover_image"`      // URL ou Path da capa vertical (WebP)
-	BackgroundImage string `json:"background_image"` // URL ou Path do background horizontal
-	LogoImage       string `json:"logo_image"`       // Logo transparente (SteamGridDB)
-	TrailerURL      string `json:"trailer_url"`      // URL do trailer oficial (YouTube)
+	// Images and Media
+	Icon            string `json:"icon"`             // URL or local path to the icon
+	CoverImage      string `json:"cover_image"`      // URL or path to the vertical cover (WebP)
+	BackgroundImage string `json:"background_image"` // URL or path to the horizontal background
+	LogoImage       string `json:"logo_image"`       // Transparent logo (SteamGridDB)
+	TrailerURL      string `json:"trailer_url"`      // URL to the official trailer (YouTube)
 
-	// Estado de Instalação e Execução
-	IsInstalled      bool     `json:"is_installed"`      // true se está no disco, false se está apenas na conta digital
-	InstallDirectory string   `json:"install_directory"` // Caminho no disco (se instalado)
-	InstallSize      uint64   `json:"install_size"`      // Tamanho em bytes
-	Executable       string   `json:"executable"`        // Binário/comando local (Linux, Flatpak e emuladores)
-	Arguments        []string `json:"arguments"`         // Argumentos usados junto do Executable
+	// Installation and Execution State
+	IsInstalled      bool     `json:"is_installed"`      // true when on disk, false when only in the digital account
+	InstallDirectory string   `json:"install_directory"` // Path on disk (when installed)
+	InstallSize      uint64   `json:"install_size"`      // Size in bytes
+	Executable       string   `json:"executable"`        // Local binary/command (Linux, Flatpak, and emulators)
+	Arguments        []string `json:"arguments"`         // Arguments used together with Executable
 
-	// Estatísticas de Gameplay
-	Playtime     uint64     `json:"playtime"`      // Tempo jogado em segundos
-	PlayCount    int        `json:"play_count"`    // Quantidade de vezes iniciado
-	LastActivity *time.Time `json:"last_activity"` // Última vez que jogou
+	// Gameplay Statistics
+	Playtime     uint64     `json:"playtime"`      // Time played in seconds
+	PlayCount    int        `json:"play_count"`    // Number of times launched
+	LastActivity *time.Time `json:"last_activity"` // Last time it was played
 
-	// Metadados Ricos
-	Description string     `json:"description"`  // Descrição completa (HTML ou Markdown)
-	ReleaseDate *time.Time `json:"release_date"` // Data de lançamento oficial
-	ReleaseYear int        `json:"release_year"` // Ano de lançamento
-	Version     string     `json:"version"`      // Versão do jogo
+	// Rich Metadata
+	Description string     `json:"description"`  // Full description (HTML or Markdown)
+	ReleaseDate *time.Time `json:"release_date"` // Official release date
+	ReleaseYear int        `json:"release_year"` // Release year
+	Version     string     `json:"version"`      // Game version
 
-	// Avaliações
-	UserScore      *int `json:"user_score"`      // Avaliação do usuário (0 a 100)
-	CriticScore    *int `json:"critic_score"`    // Avaliação da crítica (Metacritic/OpenCritic)
-	CommunityScore *int `json:"community_score"` // Avaliação da comunidade da loja
+	// Ratings
+	UserScore      *int `json:"user_score"`      // User rating (0 to 100)
+	CriticScore    *int `json:"critic_score"`    // Critic rating (Metacritic/OpenCritic)
+	CommunityScore *int `json:"community_score"` // Store community rating
 
-	// Flags de Organização
-	Hidden       bool `json:"hidden"`         // Ocultar da visualização padrão
-	Favorite     bool `json:"favorite"`       // Marcado como favorito
-	IsCustomGame bool `json:"is_custom_game"` // Jogo adicionado manualmente
+	// Organization Flags
+	Hidden       bool `json:"hidden"`         // Hide from the default view
+	Favorite     bool `json:"favorite"`       // Marked as favorite
+	IsCustomGame bool `json:"is_custom_game"` // Game added manually
 
-	// Relacionamentos N:N (Armazenados como JSON ou tabelas de junção)
-	Genres     []string `json:"genres"`     // Ação, RPG, Aventura, etc.
-	Developers []string `json:"developers"` // Empresas desenvolvedoras
-	Publishers []string `json:"publishers"` // Editoras / Publishers
-	Tags       []string `json:"tags"`       // Tags comunitárias
-	Categories []string `json:"categories"` // Categorias do usuário
-	Features   []string `json:"features"`   // Single-player, Co-op, Suporte a Controle, etc.
+	// N:N Relationships (stored as JSON or join tables)
+	Genres     []string `json:"genres"`     // Action, RPG, Adventure, etc.
+	Developers []string `json:"developers"` // Development companies
+	Publishers []string `json:"publishers"` // Publishers
+	Tags       []string `json:"tags"`       // Community tags
+	Categories []string `json:"categories"` // User categories
+	Features   []string `json:"features"`   // Single-player, Co-op, Controller support, etc.
 	Platforms  []string `json:"platforms"`  // PC (Linux), PC (Windows), etc.
 
-	// Timestamps do Banco
-	Added    time.Time `json:"added"`    // Data em que entrou na biblioteca
-	Modified time.Time `json:"modified"` // Última alteração de metadados
+	// Database Timestamps
+	Added    time.Time `json:"added"`    // Date it entered the library
+	Modified time.Time `json:"modified"` // Last metadata change
 
-	// Variants lista as outras cópias do mesmo jogo quando a opção de unificar
-	// títulos está ativa. Não é persistido: é montado pelo Core ao listar.
+	// Variants lists the other copies of the same game when the unify titles
+	// option is enabled. It is not persisted: the Core builds it when listing.
 	Variants []GameVariant `json:"variants,omitempty"`
 }
 
-// GameVariant descreve uma cópia do jogo em outra loja/fonte. A UI usa os IDs
-// para escolher de qual origem vêm as imagens em destaque.
+// GameVariant describes a copy of the game in another store/source. The UI uses
+// the IDs to choose which origin the featured images come from.
 type GameVariant struct {
 	ID              string `json:"id"`
 	Name            string `json:"name"`

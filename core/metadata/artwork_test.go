@@ -51,7 +51,7 @@ func TestArtworkCacheServesWebP(t *testing.T) {
 	response := httptest.NewRecorder()
 	manager.ServeArtwork(http.NotFoundHandler()).ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
 	if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "image/webp" || !bytes.Equal(response.Body.Bytes(), data) {
-		t.Fatalf("resposta da imagem WebP: %d %s", response.Code, response.Header().Get("Content-Type"))
+		t.Fatalf("WebP image response: %d %s", response.Code, response.Header().Get("Content-Type"))
 	}
 }
 
@@ -81,13 +81,13 @@ func TestLogoThumbnailFitsVisibleArtwork(t *testing.T) {
 		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
 		config, _, err := image.DecodeConfig(response.Body)
 		if response.Code != http.StatusOK || err != nil || image.Pt(config.Width, config.Height) != check.size {
-			t.Fatalf("%s: status %d, imagem %dx%d, erro %v", check.role, response.Code, config.Width, config.Height, err)
+			t.Fatalf("%s: status %d, image %dx%d, error %v", check.role, response.Code, config.Width, config.Height, err)
 		}
 	}
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, source, nil))
 	if !bytes.Equal(response.Body.Bytes(), original.Bytes()) {
-		t.Fatal("o logo original foi alterado")
+		t.Fatal("the original logo was changed")
 	}
 }
 
@@ -118,7 +118,7 @@ func TestThumbnailPreservesOriginalAndUsesSeparateAppropriateSize(t *testing.T) 
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, source, nil))
 	if !bytes.Equal(response.Body.Bytes(), buf.Bytes()) {
-		t.Fatal("a imagem original foi alterada")
+		t.Fatal("the original image was changed")
 	}
 }
 

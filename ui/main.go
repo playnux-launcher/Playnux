@@ -14,7 +14,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
-// O frontend compilado pelo Vite é embutido no binário.
+// The frontend compiled by Vite is embedded in the binary.
 //
 //go:embed all:frontend/dist
 var assets embed.FS
@@ -29,13 +29,15 @@ func main() {
 	}
 	dbPath, err := coreapp.DefaultDBPath()
 	if err != nil {
-		log.Fatalf("descobrir diretório de dados: %v", err)
+		log.Fatalf("resolve data directory: %v", err)
 	}
 
 	service := host.New(nil)
-	core, err := coreapp.New(dbPath, service, service)
+	externalProviders, plugins := loadExternalPlugins()
+	providers := append(defaultProviders(), externalProviders...)
+	core, err := coreapp.New(dbPath, service, service, providers, plugins)
 	if err != nil {
-		log.Fatalf("abrir banco do Playnux em %s: %v", dbPath, err)
+		log.Fatalf("open Playnux database at %s: %v", dbPath, err)
 	}
 	host.SetCore(service, core)
 
@@ -54,7 +56,7 @@ func main() {
 			application.NewService(service),
 		},
 		Assets: application.AssetOptions{
-			Handler: core.ServeArtwork(application.AssetFileServerFS(assets)),
+			Handler: core.ServeAssets(application.AssetFileServerFS(assets)),
 		},
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
@@ -63,7 +65,7 @@ func main() {
 
 	uiSettings, err := core.UISettings(context.Background())
 	if err != nil {
-		log.Printf("ler preferências de aparência: %v", err)
+		log.Printf("read appearance preferences: %v", err)
 		uiSettings = coreapp.DefaultUISettings()
 	}
 	gpuPolicy := application.WebviewGpuPolicyAlways
@@ -96,8 +98,8 @@ func main() {
 	host.Attach(service, app, window)
 	host.RegisterGameMenu(app)
 
-	// A tela só é conhecida depois que o loop GTK inicia. Reaplica o limite no
-	// primeiro carregamento para o caso de a janela ter sido criada antes disso.
+	// The screen is only known after the GTK loop starts. Reapply the limit on
+	// first load in case the window was created before that.
 	window.OnWindowEvent(events.Linux.WindowLoadFinished, func(*application.WindowEvent) {
 		width, height, minWidth, minHeight := host.FitWindowToScreen(app, 1280, 800, 960, 620)
 		window.SetSize(width, height)
@@ -109,6 +111,6 @@ func main() {
 		log.Fatal(err)
 	}
 	if err := host.RelaunchAfterShutdown(service); err != nil {
-		log.Printf("could not restart Playnux after updating: %v", err)
+		log.Printf("could not restart Playnux: %v", err)
 	}
 }

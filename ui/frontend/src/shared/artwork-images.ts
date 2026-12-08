@@ -21,7 +21,7 @@ export function setArtworkImage(image: HTMLImageElement, raw: string | null | un
     return;
   }
   const variant = (role === "cover" || role === "banner") && devicePixelRatio > 1.25 ? role + "-hd" : role;
-  image.src = /^(https:\/\/|\/artwork\/)/i.test(source)
+  image.src = import.meta.env.MODE !== "dev-view" && /^(https:\/\/|\/artwork\/)/i.test(source)
     ? `/artwork/thumb/${variant}?src=${encodeURIComponent(source)}` : source;
 }
 

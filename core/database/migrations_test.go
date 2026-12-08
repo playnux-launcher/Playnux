@@ -34,14 +34,21 @@ func TestMigrationBacksUpAnExistingLibraryAndKeepsItsGames(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer backup.Close()
-	for version, database := range []*sql.DB{backup, library.conn} {
-		var actualVersion int
+	for index, database := range []*sql.DB{backup, library.conn} {
+		expectedVersion := 0
+		if index == 1 {
+			expectedVersion = 3
+		}
+		var actualVersion, pluginDataRows int
 		var title string
-		if err := database.QueryRow(`PRAGMA user_version`).Scan(&actualVersion); err != nil || actualVersion != version {
-			t.Fatalf("schema version %d: %d (%v)", version, actualVersion, err)
+		if err := database.QueryRow(`PRAGMA user_version`).Scan(&actualVersion); err != nil || actualVersion != expectedVersion {
+			t.Fatalf("schema version %d: %d (%v)", expectedVersion, actualVersion, err)
 		}
 		if err := database.QueryRow(`SELECT name FROM games WHERE id = 'fixture'`).Scan(&title); err != nil || title != "Test Game" {
 			t.Fatalf("library title: %q (%v)", title, err)
+		}
+		if err := database.QueryRow(`SELECT count(*) FROM plugin_data`).Scan(&pluginDataRows); err != nil {
+			t.Fatalf("plugin_data ausente: %v", err)
 		}
 	}
 }

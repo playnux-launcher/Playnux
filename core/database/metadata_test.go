@@ -21,7 +21,7 @@ func TestLocalLaunchFieldsAndTrailerRoundTrip(t *testing.T) {
 	game := &models.Game{
 		GameID:      "rom:/games/ps2/game.iso",
 		PluginID:    "emulation",
-		Source:      "Emulação",
+		Source:      "Emulation",
 		Name:        "Game",
 		Executable:  "/usr/bin/pcsx2",
 		Arguments:   []string{"/games/ps2/game.iso"},
@@ -39,10 +39,10 @@ func TestLocalLaunchFieldsAndTrailerRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	if loaded.Executable != game.Executable || len(loaded.Arguments) != 1 {
-		t.Fatalf("comando = %q %v", loaded.Executable, loaded.Arguments)
+		t.Fatalf("command = %q %v", loaded.Executable, loaded.Arguments)
 	}
 	if loaded.TrailerURL != game.TrailerURL || loaded.LogoImage != game.LogoImage {
-		t.Fatalf("mídia = %+v", loaded)
+		t.Fatalf("media = %+v", loaded)
 	}
 }
 
@@ -121,7 +121,7 @@ WHERE id = ?;`, game.ID); err != nil {
 		t.Fatal(err)
 	}
 	if loaded.Name != "Old" || loaded.TrailerURL != "" || loaded.Executable != "" {
-		t.Fatalf("jogo migrado = %+v", loaded)
+		t.Fatalf("migrated game = %+v", loaded)
 	}
 }
 
@@ -148,7 +148,7 @@ func TestUpdateGameMetadataPreservesLibraryState(t *testing.T) {
 
 	release := time.Date(2020, 9, 17, 0, 0, 0, 0, time.UTC)
 	score := 92
-	game.Description = "Sinopse rica"
+	game.Description = "Rich synopsis"
 	game.ReleaseDate = &release
 	game.ReleaseYear = 2020
 	game.CriticScore = &score
@@ -167,18 +167,18 @@ func TestUpdateGameMetadataPreservesLibraryState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.Description != "Sinopse rica" || loaded.ReleaseYear != 2020 ||
+	if loaded.Description != "Rich synopsis" || loaded.ReleaseYear != 2020 ||
 		loaded.CriticScore == nil || *loaded.CriticScore != 92 {
-		t.Fatalf("metadados = %+v", loaded)
+		t.Fatalf("metadata = %+v", loaded)
 	}
 	if loaded.TrailerURL != game.TrailerURL || loaded.CoverImage != game.CoverImage || loaded.Icon != game.Icon {
-		t.Fatalf("mídia = %+v", loaded)
+		t.Fatalf("media = %+v", loaded)
 	}
 	if len(loaded.Features) != 1 || len(loaded.Platforms) != 1 || loaded.CommunityScore == nil || *loaded.CommunityScore != score {
-		t.Fatalf("ficha técnica = %+v", loaded)
+		t.Fatalf("details = %+v", loaded)
 	}
 	if !loaded.IsInstalled || !loaded.Favorite || loaded.Playtime != 120 {
-		t.Fatalf("estado da biblioteca foi perdido: %+v", loaded)
+		t.Fatalf("library state was lost: %+v", loaded)
 	}
 }
 
@@ -191,14 +191,14 @@ func TestSettingsRoundTrip(t *testing.T) {
 
 	ctx := context.Background()
 	if _, err := db.GetSetting(ctx, "local.folders"); err != ErrSettingNotFound {
-		t.Fatalf("esperava ErrSettingNotFound, obtive %v", err)
+		t.Fatalf("expected ErrSettingNotFound, got %v", err)
 	}
 	if err := db.SetSetting(ctx, "local.folders", `["/games"]`); err != nil {
 		t.Fatal(err)
 	}
 	value, err := db.GetSetting(ctx, "local.folders")
 	if err != nil || value != `["/games"]` {
-		t.Fatalf("valor = %q, erro = %v", value, err)
+		t.Fatalf("value = %q, error = %v", value, err)
 	}
 }
 
@@ -229,10 +229,10 @@ func TestStoreMetadataKeepsOriginalValuesSeparate(t *testing.T) {
 	official, err := db.StoreMetadata(ctx, "steam", "10")
 	if err != nil || official == nil || official.Description != "Original synopsis" ||
 		official.Icon != "original icon" || official.CoverImage != "official cover" {
-		t.Fatalf("snapshot original: %+v, %v", official, err)
+		t.Fatalf("original snapshot: %+v, %v", official, err)
 	}
 	visible, err := db.GetGame(ctx, game.ID)
 	if err != nil || visible.Icon != "chosen icon" {
-		t.Fatalf("jogo visível: %+v, %v", visible, err)
+		t.Fatalf("visible game: %+v, %v", visible, err)
 	}
 }

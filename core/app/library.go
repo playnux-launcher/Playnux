@@ -9,6 +9,7 @@ import (
 
 	"github.com/playnux/core/database"
 	"github.com/playnux/core/models"
+	"github.com/playnux/core/store"
 )
 
 const (
@@ -17,17 +18,13 @@ const (
 	settingLibraryOrder   = "library.priority"
 )
 
-// defaultStorePriority é a ordem usada para escolher qual cópia representa um
-// título unificado. O usuário pode reordenar isso nas configurações.
-var defaultStorePriority = []string{"steam", "gog", "epic", "linux", "manual"}
-
-// LibrarySettings são as preferências de exibição da biblioteca.
+// LibrarySettings are the library display preferences.
 type LibrarySettings struct {
 	Unify    bool     `json:"unify"`
 	Priority []string `json:"priority"`
 }
 
-// LocalApp é um aplicativo instalado no sistema que o usuário pode adicionar.
+// LocalApp is an application installed on the system that the user can add.
 type LocalApp struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
@@ -37,9 +34,10 @@ type LocalApp struct {
 	Running bool   `json:"running"`
 }
 
-// LocalApps lista os apps de jogos detectados no sistema (desktop/Flatpak).
+// LocalApps lists the game apps detected on the system (desktop/Flatpak).
 func (c *App) LocalApps(ctx context.Context) []LocalApp {
-	if c.linux == nil {
+	local, _ := c.localLibrary()
+	if local == nil {
 		return nil
 	}
 	existing := make(map[string]bool)
@@ -49,7 +47,7 @@ func (c *App) LocalApps(ctx context.Context) []LocalApp {
 		}
 	}
 	apps := make([]LocalApp, 0)
-	for _, game := range c.linux.Candidates() {
+	for _, game := range local.Candidates() {
 		apps = append(apps, LocalApp{
 			ID:     game.GameID,
 			Name:   game.Name,
@@ -61,12 +59,13 @@ func (c *App) LocalApps(ctx context.Context) []LocalApp {
 	return apps
 }
 
-// AddLocalApps adiciona à biblioteca somente os aplicativos escolhidos.
+// AddLocalApps adds only the selected applications to the library.
 func (c *App) AddLocalApps(ctx context.Context, ids []string) ([]*models.Game, error) {
-	if c.linux == nil {
-		return nil, errors.New("fonte de jogos Linux não registrada")
+	local, storeID := c.localLibrary()
+	if local == nil {
+		return nil, errors.New("system game source is not registered")
 	}
-	selection := append([]string(nil), c.linux.Selection()...)
+	selection := append([]string(nil), local.Selection()...)
 	seen := make(map[string]bool, len(selection))
 	for _, id := range selection {
 		seen[id] = true
@@ -82,8 +81,8 @@ func (c *App) AddLocalApps(ctx context.Context, ids []string) ([]*models.Game, e
 	if err := c.saveSelection(ctx, selection); err != nil {
 		return nil, err
 	}
-	c.linux.SetSelection(selection)
-	return c.manager.Sync(ctx, "linux")
+	local.SetSelection(selection)
+	return c.manager.Sync(ctx, storeID)
 }
 
 func (c *App) saveSelection(ctx context.Context, selection []string) error {
@@ -95,7 +94,8 @@ func (c *App) saveSelection(ctx context.Context, selection []string) error {
 }
 
 func (c *App) loadSelection(ctx context.Context) error {
-	if c.linux == nil {
+	local, storeID := c.localLibrary()
+	if local == nil {
 		return nil
 	}
 	raw, err := c.db.GetSetting(ctx, settingLocalSelection)
@@ -104,7 +104,7 @@ func (c *App) loadSelection(ctx context.Context) error {
 	}
 	var selection []string
 	if err == nil && json.Unmarshal([]byte(raw), &selection) == nil {
-		c.linux.SetSelection(selection)
+		local.SetSelection(selection)
 	}
 
 	// Older builds registered desktop shortcuts without the installed flag.
@@ -112,18 +112,18 @@ func (c *App) loadSelection(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	legacy := make(map[[2]string]*models.Game)
+	legacy := make(map[string]*models.Game)
 	for _, game := range games {
-		if game.PluginID == "linux" && !game.IsInstalled && (game.Source == "Flatpak" || game.Source == "Linux") {
-			legacy[[2]string{game.Source, game.GameID}] = game
+		if game.PluginID == storeID && !game.IsInstalled {
+			legacy[game.GameID] = game
 		}
 	}
 	if len(legacy) == 0 {
 		return nil
 	}
 	var repaired []*models.Game
-	for _, candidate := range c.linux.Candidates() {
-		if game := legacy[[2]string{candidate.Source, candidate.GameID}]; game != nil {
+	for _, candidate := range local.Candidates() {
+		if game := legacy[candidate.GameID]; game != nil {
 			game.IsInstalled = true
 			game.Executable, game.Arguments = candidate.Executable, candidate.Arguments
 			repaired = append(repaired, game)
@@ -132,45 +132,45 @@ func (c *App) loadSelection(ctx context.Context) error {
 	return c.db.UpsertGames(ctx, repaired)
 }
 
-// ClearLibrary apaga todos os jogos importados, as pastas configuradas e a
-// seleção de apps. Sessões e chaves de loja continuam salvas.
+// ClearLibrary deletes every imported game, the configured folders, and the
+// app selection. Sessions and store keys stay saved.
 func (c *App) ClearLibrary(ctx context.Context) error {
 	if err := c.db.ClearLibrary(ctx); err != nil {
 		return err
 	}
-	if c.linux != nil {
+	if local, _ := c.localLibrary(); local != nil {
 		if err := c.saveFolders(ctx, settingLocalFolders, nil); err != nil {
 			return err
 		}
-		c.linux.SetFolders(nil)
+		local.SetFolders(nil)
 		if err := c.saveSelection(ctx, nil); err != nil {
 			return err
 		}
-		c.linux.SetSelection(nil)
+		local.SetSelection(nil)
 	}
-	if c.emulation != nil {
+	if emulation, _ := c.emulationLibrary(); emulation != nil {
 		if err := c.saveFolders(ctx, settingROMFolders, nil); err != nil {
 			return err
 		}
-		c.emulation.SetFolders(nil)
+		emulation.SetFolders(nil)
 		if err := c.saveEmulationFolderProfiles(ctx, nil); err != nil {
 			return err
 		}
-		c.emulation.SetFolderProfiles(nil)
+		emulation.SetFolderProfiles(nil)
 	}
 	return nil
 }
 
-// LibrarySettings lê as preferências de unificação.
+// LibrarySettings reads the unification preferences.
 func (c *App) LibrarySettings(context.Context) (LibrarySettings, error) {
 	c.libraryMu.RLock()
 	defer c.libraryMu.RUnlock()
 	return LibrarySettings{Unify: c.library.Unify, Priority: append([]string(nil), c.library.Priority...)}, nil
 }
 
-// SaveLibrarySettings persiste a opção de unificar e a ordem de prioridade.
+// SaveLibrarySettings persists the unify option and the priority order.
 func (c *App) SaveLibrarySettings(ctx context.Context, settings LibrarySettings) error {
-	priority := cleanPriority(settings.Priority)
+	priority := cleanPriority(settings.Priority, c.storePriority())
 	rawOrder, err := json.Marshal(priority)
 	if err != nil {
 		return err
@@ -191,9 +191,9 @@ func (c *App) SaveLibrarySettings(ctx context.Context, settings LibrarySettings)
 	return nil
 }
 
-func cleanPriority(priority []string) []string {
+func cleanPriority(priority, defaults []string) []string {
 	seen := make(map[string]bool)
-	result := make([]string, 0, len(priority))
+	result := make([]string, 0, len(priority)+len(defaults))
 	for _, id := range priority {
 		id = strings.TrimSpace(strings.ToLower(id))
 		if id == "" || seen[id] {
@@ -202,7 +202,7 @@ func cleanPriority(priority []string) []string {
 		seen[id] = true
 		result = append(result, id)
 	}
-	for _, id := range defaultStorePriority {
+	for _, id := range defaults {
 		if !seen[id] {
 			result = append(result, id)
 		}
@@ -210,15 +210,22 @@ func cleanPriority(priority []string) []string {
 	return result
 }
 
+// storePriority builds the initial order from the registered plugins. The user
+// stays free to reorder it in the settings.
+func (c *App) storePriority() []string {
+	ids := append([]string{manualPluginID}, c.providerIDs()...)
+	return ids
+}
+
 func (c *App) loadLibrarySettings(ctx context.Context) error {
-	settings := LibrarySettings{Priority: append([]string(nil), defaultStorePriority...)}
+	settings := LibrarySettings{Priority: c.storePriority()}
 	if raw, err := c.db.GetSetting(ctx, settingLibraryUnify); err == nil {
 		_ = json.Unmarshal([]byte(raw), &settings.Unify)
 	}
 	if raw, err := c.db.GetSetting(ctx, settingLibraryOrder); err == nil {
 		var priority []string
 		if json.Unmarshal([]byte(raw), &priority) == nil && len(priority) > 0 {
-			settings.Priority = cleanPriority(priority)
+			settings.Priority = cleanPriority(priority, c.storePriority())
 		}
 	}
 	c.libraryMu.Lock()
@@ -227,8 +234,9 @@ func (c *App) loadLibrarySettings(ctx context.Context) error {
 	return nil
 }
 
-// CopyGameArtwork traz as imagens de outra cópia do jogo (outra loja) para a
-// entrada exibida. É o "qual fica em destaque" das propriedades.
+// CopyGameArtwork brings the images from another copy of the game (another
+// store) to the displayed entry. It is the "which one is featured" of the
+// properties.
 func (c *App) CopyGameArtwork(ctx context.Context, targetID, sourceID string) (*models.Game, error) {
 	if targetID == sourceID {
 		return c.GetGame(ctx, targetID)
@@ -254,7 +262,7 @@ func (c *App) CopyGameArtwork(ctx context.Context, targetID, sourceID string) (*
 	return c.GetGame(ctx, targetID)
 }
 
-// ── Unificação de títulos ───────────────────────────────────────────────────
+// ── Title unification ──────────────────────────────────────────────────────
 
 func normalizedTitle(name string) string {
 	name = strings.ToLower(strings.TrimSpace(name))
@@ -266,7 +274,7 @@ func normalizedTitle(name string) string {
 			builder.WriteRune(char)
 			space = false
 		case char >= 'à' && char <= 'ÿ':
-			// Mantém letras acentuadas comuns em títulos em português.
+			// Keeps accented letters common in titles.
 			builder.WriteRune(char)
 			space = false
 		default:
@@ -279,12 +287,16 @@ func normalizedTitle(name string) string {
 	return strings.TrimSpace(builder.String())
 }
 
-func unifiablePlugin(id string) bool {
-	switch strings.ToLower(strings.TrimSpace(id)) {
-	case "steam", "gog", "epic", "linux", "manual":
+func (c *App) unifiablePlugin(id string) bool {
+	if id == manualPluginID {
 		return true
 	}
-	return false
+	provider, ok := c.providers[id]
+	if !ok {
+		return false
+	}
+	unifiable, ok := provider.(store.UnifiableProvider)
+	return ok && unifiable.Unifiable()
 }
 
 func (c *App) applyLibraryView(games []*models.Game) []*models.Game {
@@ -294,7 +306,7 @@ func (c *App) applyLibraryView(games []*models.Game) []*models.Game {
 	groups := make(map[string][]*models.Game)
 	order := make([]string, 0, len(games))
 	for _, game := range games {
-		if !unifiablePlugin(game.PluginID) {
+		if !c.unifiablePlugin(game.PluginID) {
 			continue
 		}
 		key := normalizedTitle(game.Name)
@@ -302,9 +314,6 @@ func (c *App) applyLibraryView(games []*models.Game) []*models.Game {
 			continue
 		}
 		if !settings.Unify {
-			if game.PluginID != "epic" && game.PluginID != "gog" {
-				continue
-			}
 			key = game.PluginID + ":" + key
 		}
 		if _, ok := groups[key]; !ok {
@@ -428,7 +437,7 @@ func (c *App) withVariants(ctx context.Context, game *models.Game) *models.Game 
 	c.libraryMu.RLock()
 	unify := c.library.Unify
 	c.libraryMu.RUnlock()
-	if (!unify && game.PluginID != "epic" && game.PluginID != "gog") || !unifiablePlugin(game.PluginID) {
+	if !c.unifiablePlugin(game.PluginID) {
 		return game
 	}
 	games, err := c.db.ListGames(ctx, "all", 5000)
@@ -438,7 +447,7 @@ func (c *App) withVariants(ctx context.Context, game *models.Game) *models.Game 
 	key := normalizedTitle(game.Name)
 	var group []*models.Game
 	for _, candidate := range c.filterLibraryImports(ctx, games) {
-		if (unify || candidate.PluginID == game.PluginID) && unifiablePlugin(candidate.PluginID) && normalizedTitle(candidate.Name) == key {
+		if (unify || candidate.PluginID == game.PluginID) && c.unifiablePlugin(candidate.PluginID) && normalizedTitle(candidate.Name) == key {
 			group = append(group, candidate)
 		}
 	}

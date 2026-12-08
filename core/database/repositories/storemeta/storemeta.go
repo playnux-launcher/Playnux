@@ -1,6 +1,6 @@
-// Package storemeta persiste o último estado original informado pelas lojas.
-// Ele é mantido separado dos jogos para que uma nova importação não sobrescreva
-// escolhas do usuário (arte, descrição, etc.).
+// Package storemeta persists the last original state reported by the stores.
+// It is kept separate from the games so a new import does not overwrite the
+// user's choices (artwork, description, etc.).
 package storemeta
 
 import (
@@ -12,10 +12,10 @@ import (
 	"github.com/playnux/core/models"
 )
 
-// Fields monta o payload apenas com os campos preenchidos pela loja.
+// Fields builds the payload with only the fields the store filled in.
 func Fields(game *models.Game) map[string]any {
 	fields := make(map[string]any)
-	if game.PluginID == "epic" && game.Name != "" {
+	if game.Name != "" {
 		fields["name"] = game.Name
 	}
 	for key, value := range map[string]string{
@@ -49,11 +49,9 @@ func Fields(game *models.Game) map[string]any {
 	return fields
 }
 
-// Save grava o snapshot da loja dentro da transação de importação.
+// Save writes the store snapshot inside the import transaction.
 func Save(ctx context.Context, tx *sql.Tx, game *models.Game) error {
-	switch game.PluginID {
-	case "steam", "gog", "epic", "xbox":
-	default:
+	if game == nil || game.PluginID == "" {
 		return nil
 	}
 	fields := Fields(game)
@@ -71,7 +69,7 @@ func Save(ctx context.Context, tx *sql.Tx, game *models.Game) error {
 	return err
 }
 
-// Get devolve o último snapshot original da loja, ou nil quando não existe.
+// Get returns the store's last original snapshot, or nil when there is none.
 func Get(ctx context.Context, conn *sql.DB, pluginID, gameID string) (*models.Game, error) {
 	var payload string
 	err := conn.QueryRowContext(ctx, "SELECT payload FROM store_game_metadata WHERE plugin_id = ? AND game_id = ?", pluginID, gameID).Scan(&payload)

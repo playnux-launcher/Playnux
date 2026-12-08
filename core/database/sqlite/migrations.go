@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 )
 
-var migrations = []func(*sql.Tx) error{initializeLibrary}
+var migrations = []func(*sql.Tx) error{initializeLibrary, addPluginData, adoptManualGames}
 
 func migrateDatabase(db *sql.DB, path string) error {
 	ctx := context.Background()
@@ -71,8 +71,32 @@ func initializeLibrary(tx *sql.Tx) error {
 	return err
 }
 
-// migrateGames adiciona colunas introduzidas depois da primeira versão do
-// schema. Bancos novos já nascem completos; ALTER TABLE mantém os antigos.
+// addPluginData creates the generic space for plugin extra fields. New databases
+// already get the table from SchemaSQL; the migration covers older ones.
+func addPluginData(tx *sql.Tx) error {
+	_, err := tx.Exec(`
+CREATE TABLE IF NOT EXISTS plugin_data (
+    plugin_id  TEXT NOT NULL,
+    entity     TEXT NOT NULL,
+    entity_id  TEXT NOT NULL,
+    key        TEXT NOT NULL,
+    value      TEXT NOT NULL,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (plugin_id, entity, entity_id, key)
+);
+CREATE INDEX IF NOT EXISTS idx_plugin_data_entity ON plugin_data(entity, entity_id);`)
+	return err
+}
+
+// adoptManualGames moves manually added games from the old "linux" plugin to
+// the Core's "manual" domain, which does not depend on any plugin.
+func adoptManualGames(tx *sql.Tx) error {
+	_, err := tx.Exec(`UPDATE games SET plugin_id = 'manual' WHERE plugin_id = 'linux' AND game_id LIKE 'manual:%'`)
+	return err
+}
+
+// migrateGames adds columns introduced after the first schema version. New
+// databases are already complete; ALTER TABLE keeps older ones working.
 func migrateGames(conn *sql.Tx) error {
 	columns := []struct {
 		name string
@@ -87,13 +111,13 @@ func migrateGames(conn *sql.Tx) error {
 		var count int
 		err := conn.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('games') WHERE name = ?`, column.name).Scan(&count)
 		if err != nil {
-			return fmt.Errorf("verificar coluna %s: %w", column.name, err)
+			return fmt.Errorf("check column %s: %w", column.name, err)
 		}
 		if count > 0 {
 			continue
 		}
 		if _, err := conn.Exec(column.ddl); err != nil {
-			return fmt.Errorf("migrar coluna %s: %w", column.name, err)
+			return fmt.Errorf("migrate column %s: %w", column.name, err)
 		}
 	}
 	return nil

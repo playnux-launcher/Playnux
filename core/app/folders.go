@@ -12,56 +12,63 @@ import (
 
 	"github.com/playnux/core/database"
 	"github.com/playnux/core/models"
+	"github.com/playnux/core/store"
 )
 
-// ── Pastas locais ───────────────────────────────────────────────────────────
+// ── Local folders ─────────────────────────────────────────────────────────
 
-// LocalFolders devolve as pastas DRM-free configuradas.
+// LocalFolders returns the configured DRM-free folders.
 func (c *App) LocalFolders() []string {
-	if c.linux == nil {
+	local, _ := c.localLibrary()
+	if local == nil {
 		return nil
 	}
-	return c.linux.Folders()
+	return local.Folders()
 }
 
-// RomFolders devolve as pastas extras de ROMs (além das padrão do EmuDeck).
+// RomFolders returns the extra ROM folders (beyond EmuDeck's defaults).
 func (c *App) RomFolders() []string {
-	if c.emulation == nil {
+	emulation, _ := c.emulationLibrary()
+	if emulation == nil {
 		return nil
 	}
-	return c.emulation.Folders()
+	return emulation.Folders()
 }
 
-// AddLocalFolder salva uma pasta DRM-free e sincroniza a fonte local.
+// AddLocalFolder saves a DRM-free folder and syncs the local source.
 func (c *App) AddLocalFolder(ctx context.Context, path string) ([]*models.Game, error) {
-	if c.linux == nil {
-		return nil, fmt.Errorf("fonte de jogos Linux não registrada")
+	local, storeID := c.localLibrary()
+	if local == nil {
+		return nil, fmt.Errorf("system game source is not registered")
 	}
-	return c.addFolder(ctx, settingLocalFolders, path, c.linux.Folders(), c.linux.SetFolders, "linux")
+	return c.addFolder(ctx, settingLocalFolders, path, local.Folders(), local.SetFolders, storeID)
 }
 
-// RemoveLocalFolder deixa de escanear uma pasta DRM-free.
+// RemoveLocalFolder stops scanning a DRM-free folder.
 func (c *App) RemoveLocalFolder(ctx context.Context, path string) ([]*models.Game, error) {
-	if c.linux == nil {
-		return nil, fmt.Errorf("fonte de jogos Linux não registrada")
+	local, storeID := c.localLibrary()
+	if local == nil {
+		return nil, fmt.Errorf("system game source is not registered")
 	}
-	return c.removeFolder(ctx, settingLocalFolders, path, c.linux.Folders(), c.linux.SetFolders, "linux")
+	return c.removeFolder(ctx, settingLocalFolders, path, local.Folders(), local.SetFolders, storeID)
 }
 
-// AddRomFolder salva uma pasta extra de ROMs e sincroniza a emulação.
+// AddRomFolder saves an extra ROM folder and syncs emulation.
 func (c *App) AddRomFolder(ctx context.Context, path string) ([]*models.Game, error) {
-	if c.emulation == nil {
-		return nil, fmt.Errorf("fonte de emulação não registrada")
+	emulation, storeID := c.emulationLibrary()
+	if emulation == nil {
+		return nil, fmt.Errorf("emulation source is not registered")
 	}
-	return c.addFolder(ctx, settingROMFolders, path, c.emulation.Folders(), c.emulation.SetFolders, "emulation")
+	return c.addFolder(ctx, settingROMFolders, path, emulation.Folders(), emulation.SetFolders, storeID)
 }
 
-// RemoveRomFolder deixa de escanear uma pasta extra de ROMs.
+// RemoveRomFolder stops scanning an extra ROM folder.
 func (c *App) RemoveRomFolder(ctx context.Context, path string) ([]*models.Game, error) {
-	if c.emulation == nil {
-		return nil, fmt.Errorf("fonte de emulação não registrada")
+	emulation, storeID := c.emulationLibrary()
+	if emulation == nil {
+		return nil, fmt.Errorf("emulation source is not registered")
 	}
-	return c.removeFolder(ctx, settingROMFolders, path, c.emulation.Folders(), c.emulation.SetFolders, "emulation")
+	return c.removeFolder(ctx, settingROMFolders, path, emulation.Folders(), emulation.SetFolders, storeID)
 }
 
 func (c *App) addFolder(ctx context.Context, setting, path string, current []string, apply func([]string), storeID string) ([]*models.Game, error) {
@@ -98,7 +105,7 @@ func (c *App) removeFolder(ctx context.Context, setting, path string, current []
 		return nil, err
 	}
 	apply(folders)
-	if storeID == "emulation" && c.emulation != nil {
+	if emulation, emulationID := c.emulationLibrary(); emulation != nil && storeID == emulationID {
 		mapping, mapErr := c.emulationFolderProfiles(ctx)
 		if mapErr != nil {
 			return nil, mapErr
@@ -108,21 +115,19 @@ func (c *App) removeFolder(ctx context.Context, setting, path string, current []
 			if err := c.saveEmulationFolderProfiles(ctx, mapping); err != nil {
 				return nil, err
 			}
-			c.emulation.SetFolderProfiles(mapping)
+			emulation.SetFolderProfiles(mapping)
 		}
 	}
 
-	// Remove os cartões que pertenciam à pasta antes de sincronizar novamente.
-	source, prefix := "", ""
-	switch storeID {
-	case "linux":
-		source, prefix = "Local", "local:"+folder+"/"
-	case "emulation":
-		source, prefix = "Emulação", "rom:"+folder+"/"
-	}
-	if prefix != "" {
-		if _, err := c.db.DeleteGamesByGameIDPrefix(ctx, source, prefix); err != nil {
-			return nil, err
+	// Removes the cards that belonged to the folder before syncing again.
+	if provider, ok := c.providers[storeID]; ok {
+		if scoped, ok := provider.(store.FolderSourceProvider); ok {
+			scope := scoped.FolderScope(folder)
+			if scope.GameIDPrefix != "" {
+				if _, err := c.db.DeleteGamesByGameIDPrefix(ctx, scope.Source, scope.GameIDPrefix); err != nil {
+					return nil, err
+				}
+			}
 		}
 	}
 	return c.manager.Sync(ctx, storeID)
@@ -137,19 +142,19 @@ func (c *App) saveFolders(ctx context.Context, key string, folders []string) err
 }
 
 func (c *App) loadFolders(ctx context.Context) error {
-	if c.linux != nil {
+	if local, _ := c.localLibrary(); local != nil {
 		folders, err := c.settingFolders(ctx, settingLocalFolders)
 		if err != nil {
 			return err
 		}
-		c.linux.SetFolders(folders)
+		local.SetFolders(folders)
 	}
-	if c.emulation != nil {
+	if emulation, _ := c.emulationLibrary(); emulation != nil {
 		folders, err := c.settingFolders(ctx, settingROMFolders)
 		if err != nil {
 			return err
 		}
-		c.emulation.SetFolders(folders)
+		emulation.SetFolders(folders)
 	}
 	return nil
 }
@@ -164,7 +169,7 @@ func (c *App) settingFolders(ctx context.Context, key string) ([]string, error) 
 	}
 	var folders []string
 	if err := json.Unmarshal([]byte(raw), &folders); err != nil {
-		// Preferência corrompida não deve impedir o app de abrir.
+		// A corrupted preference must not stop the app from opening.
 		return nil, nil
 	}
 	return folders, nil
@@ -177,10 +182,10 @@ func normalizeFolder(path string) (string, error) {
 	}
 	info, err := os.Stat(absolute)
 	if err != nil {
-		return "", fmt.Errorf("pasta não encontrada: %s", absolute)
+		return "", fmt.Errorf("folder not found: %s", absolute)
 	}
 	if !info.IsDir() {
-		return "", fmt.Errorf("%s não é uma pasta", absolute)
+		return "", fmt.Errorf("%s is not a folder", absolute)
 	}
 	return absolute, nil
 }
@@ -188,7 +193,7 @@ func normalizeFolder(path string) (string, error) {
 func normalizeFolderPath(path string) (string, error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
-		return "", fmt.Errorf("informe o caminho de uma pasta")
+		return "", fmt.Errorf("provide a folder path")
 	}
 	if path == "~" || strings.HasPrefix(path, "~/") {
 		home, err := os.UserHomeDir()

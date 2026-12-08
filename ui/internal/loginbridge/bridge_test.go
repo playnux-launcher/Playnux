@@ -28,7 +28,7 @@ func TestReportScriptEmbedsLoginState(t *testing.T) {
 		"followPopup",
 	} {
 		if !strings.Contains(script, want) {
-			t.Errorf("script não contém %q", want)
+			t.Errorf("script does not contain %q", want)
 		}
 	}
 }
@@ -50,10 +50,10 @@ func TestDecodeReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	if decoded.URL != report.URL || decoded.Cookies["code"] != "abc" || decoded.Body != report.Body {
-		t.Fatalf("payload decodificado = %+v", decoded)
+		t.Fatalf("decoded payload = %+v", decoded)
 	}
 
-	if _, err := DecodeReport("não-base64"); err == nil {
-		t.Fatal("esperava erro para base64 inválido")
+	if _, err := DecodeReport("not-base64"); err == nil {
+		t.Fatal("expected an error for invalid base64")
 	}
 }

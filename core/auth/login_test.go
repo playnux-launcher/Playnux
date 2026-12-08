@@ -2,10 +2,12 @@ package auth
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/playnux/core/database"
 	"github.com/playnux/core/models"
@@ -13,15 +15,13 @@ import (
 )
 
 type fakeProvider struct {
-	id           string
-	name         string
-	spec         store.WebLoginSpec
-	games        []*models.Game
-	auth         store.StoreAuth
-	exchangeAuth store.StoreAuth
-	exchangeCode string
-	cookieAuth   store.StoreAuth
-	seenCookies  map[string]string
+	id          string
+	name        string
+	spec        store.WebLoginSpec
+	games       []*models.Game
+	auth        store.StoreAuth
+	cookieAuth  store.StoreAuth
+	seenCookies map[string]string
 }
 
 func (f *fakeProvider) ID() string   { return f.id }
@@ -44,6 +44,10 @@ func (f *fakeProvider) LaunchCommand(*models.Game) (string, []string, error) {
 	return "", nil, nil
 }
 
+func (f *fakeProvider) InstallCommand(*models.Game) (string, []string, error) {
+	return "", nil, nil
+}
+
 func (f *fakeProvider) UninstallCommand(*models.Game) (string, []string, error) {
 	return "", nil, nil
 }
@@ -57,12 +61,12 @@ func (p *cookieProvider) AuthFromCookies(cookies map[string]string) (store.Store
 	return p.cookieAuth, nil
 }
 
-type codeProvider struct{ *fakeProvider }
-
-func (p *codeProvider) ExchangeCode(_ context.Context, code string) (store.StoreAuth, error) {
-	p.exchangeCode = code
-	return p.exchangeAuth, nil
+type codeProvider struct {
+	*fakeProvider
+	spec store.CodeExchangeSpec
 }
+
+func (p *codeProvider) CodeExchangeSpec() store.CodeExchangeSpec { return p.spec }
 
 type fakeView struct {
 	req    LoginRequest
@@ -120,19 +124,19 @@ func TestLoginWithCookieSessionPersistsAndSyncs(t *testing.T) {
 	}
 
 	if view.req.PluginID != "steam" || view.req.URL != provider.spec.URL {
-		t.Fatalf("request enviado à WebView incorreto: %+v", view.req)
+		t.Fatalf("wrong request sent to the WebView: %+v", view.req)
 	}
 	if provider.seenCookies["steamLoginSecure"] == "" {
-		t.Fatal("cookies não chegaram ao provedor")
+		t.Fatal("cookies did not reach the provider")
 	}
 	if session.AccountID != "76561198000000000" {
 		t.Fatalf("account id = %q", session.AccountID)
 	}
 	if provider.auth.AccountID != session.AccountID {
-		t.Fatalf("Authenticate não recebeu a sessão: %+v", provider.auth)
+		t.Fatalf("Authenticate did not receive the session: %+v", provider.auth)
 	}
 	if len(games) != 1 {
-		t.Fatalf("esperava 1 jogo sincronizado, obtive %d", len(games))
+		t.Fatalf("expected 1 synced game, got %d", len(games))
 	}
 
 	loaded, err := db.LoadSession(ctx, "steam")
@@ -140,7 +144,7 @@ func TestLoginWithCookieSessionPersistsAndSyncs(t *testing.T) {
 		t.Fatal(err)
 	}
 	if loaded.Cookies != session.Cookies || loaded.UpdatedAt.IsZero() {
-		t.Fatalf("sessão persistida incorreta: %+v", loaded)
+		t.Fatalf("wrong persisted session: %+v", loaded)
 	}
 
 	found, err := db.SearchGames(ctx, "cyberpunk", 10)
@@ -148,7 +152,7 @@ func TestLoginWithCookieSessionPersistsAndSyncs(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(found) != 1 || found[0].Name != "Cyberpunk 2077" {
-		t.Fatalf("biblioteca não foi gravada no SQLite: %+v", found)
+		t.Fatalf("the library was not written to SQLite: %+v", found)
 	}
 }
 
@@ -156,27 +160,42 @@ func TestLoginWithCodeExchange(t *testing.T) {
 	db := newTestDB(t)
 	ctx := context.Background()
 
-	provider := &codeProvider{&fakeProvider{
-		id:   "epic",
-		name: "Epic Games Store",
-		spec: store.WebLoginSpec{
-			URL:               "https://www.epicgames.com/id/login",
-			CookieNames:       []string{"EPIC_BEARER_TOKEN"},
-			RedirectURLPrefix: "https://www.epicgames.com/id/api/redirect",
+	var seenCode string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			t.Errorf("form: %v", err)
+		}
+		seenCode = r.Form.Get("code")
+		if r.Form.Get("grant_type") != "authorization_code" {
+			t.Errorf("grant_type = %q", r.Form.Get("grant_type"))
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"access_token":  "epic-token",
+			"refresh_token": "epic-refresh",
+			"expires_in":    3600,
+		})
+	}))
+	defer server.Close()
+
+	provider := &codeProvider{
+		fakeProvider: &fakeProvider{
+			id:   "epic",
+			name: "Epic Games Store",
+			spec: store.WebLoginSpec{
+				URL:               "https://www.epicgames.com/id/login",
+				CookieNames:       []string{"EPIC_BEARER_TOKEN"},
+				RedirectURLPrefix: "https://www.epicgames.com/id/api/redirect",
+			},
+			games: []*models.Game{{
+				GameID:    "Sugar",
+				PluginID:  "epic",
+				Source:    "Epic",
+				Name:      "Sugar",
+				Platforms: []string{"PC (Windows)"},
+			}},
 		},
-		exchangeAuth: store.StoreAuth{
-			AccessToken:  "epic-token",
-			RefreshToken: "epic-refresh",
-			ExpiresAt:    time.Now().Add(time.Hour),
-		},
-		games: []*models.Game{{
-			GameID:    "Sugar",
-			PluginID:  "epic",
-			Source:    "Epic",
-			Name:      "Sugar",
-			Platforms: []string{"PC (Windows)"},
-		}},
-	}}
+		spec: store.CodeExchangeSpec{URL: server.URL, HTTPMethod: http.MethodPost},
+	}
 	view := &fakeView{result: LoginResult{
 		RedirectURL: "https://www.epicgames.com/id/api/redirect?code=epic%2Bcode",
 		Cookies:     map[string]string{"EPIC_BEARER_TOKEN": "cookie-token"},
@@ -187,17 +206,20 @@ func TestLoginWithCodeExchange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if provider.exchangeCode != "epic+code" {
-		t.Fatalf("código trocado = %q", provider.exchangeCode)
+	if seenCode != "epic+code" {
+		t.Fatalf("exchanged code = %q", seenCode)
 	}
-	if provider.auth.AccessToken != "epic-token" || provider.auth.RefreshToken != "epic-refresh" {
-		t.Fatalf("tokens não aplicados ao provedor: %+v", provider.auth)
+	if provider.auth.AccessToken != "epic-token" {
+		t.Fatalf("access token not applied to the provider: %+v", provider.auth)
+	}
+	if provider.auth.RefreshToken != "" {
+		t.Fatalf("refresh token leaked to the plugin: %q", provider.auth.RefreshToken)
 	}
 	if provider.auth.Cookies == "" {
-		t.Fatal("cookies da WebView deveriam ser preservados na sessão")
+		t.Fatal("WebView cookies should be preserved in the session")
 	}
 	if len(games) != 1 {
-		t.Fatalf("esperava 1 jogo, obtive %d", len(games))
+		t.Fatalf("expected 1 game, got %d", len(games))
 	}
 
 	loaded, err := db.LoadSession(ctx, "epic")
@@ -205,7 +227,7 @@ func TestLoginWithCodeExchange(t *testing.T) {
 		t.Fatal(err)
 	}
 	if loaded.AccessToken != "epic-token" || loaded.ExpiresAt.IsZero() {
-		t.Fatalf("sessão Epic persistida incorreta: %+v", loaded)
+		t.Fatalf("wrong persisted Epic session: %+v", loaded)
 	}
 }
 
@@ -240,7 +262,7 @@ func TestExtractAuthorizationCode(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := extractAuthorizationCode(tc.result); got != tc.want {
-				t.Fatalf("code = %q, esperava %q", got, tc.want)
+				t.Fatalf("code = %q, expected %q", got, tc.want)
 			}
 		})
 	}
@@ -255,12 +277,12 @@ func TestLoginWebViewErrorSavesNothing(t *testing.T) {
 		name: "Steam",
 		spec: store.WebLoginSpec{URL: "https://steamcommunity.com/login"},
 	}}
-	manager := NewManager(db, &fakeView{err: errors.New("janela fechada")}, provider)
+	manager := NewManager(db, &fakeView{err: errors.New("window closed")}, provider)
 
 	if _, _, err := manager.Login(ctx, "steam"); err == nil {
-		t.Fatal("esperava erro quando a WebView falha")
+		t.Fatal("expected an error when the WebView fails")
 	}
 	if _, err := db.LoadSession(ctx, "steam"); !errors.Is(err, database.ErrSessionNotFound) {
-		t.Fatalf("nenhuma sessão deveria ter sido salva, obtive %v", err)
+		t.Fatalf("no session should have been saved, got %v", err)
 	}
 }

@@ -1,0 +1,121 @@
+/* The details view hero: background artwork or trailer, logo, title, and the
+   action row. A theme may rewrite this file, including the hero height and the
+   position of every element, because the view belongs to the theme. */
+.details-hero {
+  container-type: inline-size;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--bg);
+}
+.hero-media { position: absolute; inset: 0 0 auto; height: var(--hero-height); overflow: hidden; }
+.hero-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: .88;
+  transition: opacity .45s ease, transform .8s ease;
+}
+.hero-media img[src=""] { opacity: 0; }
+
+.background-trailer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.background-trailer > :is(video, iframe) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.background-trailer.trailer-playing > :is(video, iframe) { opacity: 1; transition: opacity .25s ease; }
+.background-trailer > video { object-fit: cover; }
+
+.hero-shade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--bg) 20%, transparent) 35%, color-mix(in srgb, var(--bg) 85%, transparent) 75%, var(--bg) 100%),
+    linear-gradient(90deg, color-mix(in srgb, var(--bg) 65%, transparent) 0%, color-mix(in srgb, var(--bg) 20%, transparent) 40%, transparent 70%);
+}
+.hero-body { position: relative; z-index: 1; max-width: 1240px; min-height: 100%; padding: 0 42px 50px; }
+.hero-header {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: calc(var(--hero-height) - 2.25rem);
+  padding-top: 2rem;
+}
+.hero-art { display: flex; align-items: flex-end; min-height: 86px; }
+.hero-art img {
+  width: min(400px, 82%);
+  height: clamp(80px, 15vh, 124px);
+  object-fit: contain;
+  object-position: left bottom;
+  filter: drop-shadow(0 8px 22px var(--shadow-color));
+}
+.hero-art h1 {
+  margin: 0;
+  color: var(--bright);
+  font-size: clamp(1.875rem, calc(4.2vw * var(--ui-text-scale, 1)), 3.25rem);
+  font-weight: 300;
+  letter-spacing: -.035em;
+  line-height: 1.05;
+  text-shadow: var(--text-shadow);
+}
+.hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-top: 1.4rem; }
+
+.play-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 150px;
+  padding: .7rem 1.5rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--primary-text);
+  font-size: .8125rem;
+  font-weight: 700;
+  letter-spacing: .05em;
+  cursor: pointer;
+  transition: background-color .15s ease, transform .1s ease;
+}
+.play-button:hover { background: color-mix(in srgb, var(--accent) 82%, white); }
+.play-button.is-install {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--bright);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.play-button.is-install:hover { border-color: var(--bright); background: var(--tint); }
+.play-button:disabled, .play-button.is-disabled { background: var(--panel-soft); color: var(--muted); box-shadow: none; cursor: not-allowed; }
+
+.hero-placeholder {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  min-height: 100%;
+  padding: 45px;
+}
+.hero-placeholder h1 { margin: 0 0 8px; color: var(--bright); font-size: 1.75rem; font-weight: 300; }
+.hero-placeholder > div > p { margin: 0; max-width: 420px; color: var(--muted); font-size: .72rem; line-height: 1.6; }
+
+@media (max-width: 1120px) {
+  .hero-body { padding-left: 30px; padding-right: 30px; }
+}
+@media (max-width: 1120px) {
+  .hero-body { padding-left: 30px; padding-right: 30px; }
+}
+@media (max-width: 720px) {
+  .hero-body { padding: 0 20px 40px; }
+  .details-hero { --hero-height: 380px; }
+  .hero-art h1 { font-size: 1.875rem; }
+}
+
+.hero-placeholder .empty { margin: 0; }

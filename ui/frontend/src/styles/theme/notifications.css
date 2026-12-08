@@ -1,0 +1,39 @@
+/* Notification history shares the dialog controls and accepts library themes. */
+#notifications-open { display: inline-flex; align-items: center; gap: .3rem; }
+#notifications-count { color: var(--warning-text); font-variant-numeric: tabular-nums; }
+.dialog.notifications-dialog {
+  width: min(38rem, calc(100vw - 2rem));
+  max-height: min(34rem, calc(100vh - 2rem));
+  border-radius: var(--radius-lg);
+}
+.notifications-dialog .desktop-title { min-height: 2.7rem; }
+.notifications-list {
+  overflow: auto;
+  margin: 0;
+  padding: .25rem .9rem;
+  list-style: none;
+}
+.notifications-list li { padding: .7rem .15rem; }
+.notifications-list li + li { border-top: 1px solid var(--system-border); }
+.notifications-list li div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .2rem .7rem;
+}
+.notifications-list time, .notification-stage { color: var(--system-muted); font-size: var(--font-sm); }
+.notifications-list p { margin: .35rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+
+.dialog.notifications-dialog { min-height: min(16rem, calc(100vh - 2rem)); }
+.notifications-list li div { margin-bottom: .25rem; }
+.notifications-list li strong { color: var(--system-text-strong); overflow-wrap: anywhere; }
+.notification-stage {
+  display: inline-flex;
+  padding: .08rem .4rem;
+  border-radius: var(--radius-pill);
+  color: var(--warning-text);
+  background: var(--warning-soft);
+}
+.notifications-list li p { line-height: 1.5; }
+.notifications-list .notification-empty { padding: 1rem .15rem; color: var(--system-muted); }

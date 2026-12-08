@@ -1,0 +1,81 @@
+/* The library sidebar: the game list and the resize handle. A theme may
+   rewrite this file to move the list, resize it, or replace its rows. */
+.details-sidebar-resize { cursor: col-resize; background: var(--panel-strong); touch-action: none; }
+.details-sidebar-resize:hover, .details-sidebar-resize:focus-visible { background: var(--border); outline: 0; }
+
+.details-list-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--panel-strong);
+  border-right: 1px solid var(--border-soft);
+}
+.details-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: .8rem .9rem .6rem;
+  border-bottom: 1px solid var(--border-soft);
+  color: var(--muted);
+  font-size: var(--font-xs);
+  font-weight: 700;
+  letter-spacing: .15em;
+}
+.details-list-head .count { color: var(--muted-strong); letter-spacing: 0; }
+.details-list { flex: 1; min-height: 0; overflow-y: auto; padding: .3rem 0 1rem; }
+
+.details-row {
+  --custom-contextmenu: playnux-game;
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  width: 100%;
+  padding: .38rem .75rem;
+  border: 0;
+  border-left: 2px solid transparent;
+  background: transparent;
+  color: var(--muted-strong);
+  text-align: left;
+  transition: background-color .16s ease, color .16s ease;
+}
+.details-row.is-uninstalled { opacity: .55; }
+.details-row:hover { background: var(--tint); color: var(--bright); }
+.details-row.is-uninstalled:hover { opacity: .9; }
+.details-row.is-selected {
+  background: var(--panel-soft);
+  border-left-color: var(--muted);
+  color: var(--bright);
+}
+.details-row-thumb {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  flex: none;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--panel-soft);
+  color: var(--muted-strong);
+  font-size: var(--font-xs);
+  font-weight: 700;
+}
+.details-row-thumb img { width: 100%; height: 100%; object-fit: contain; }
+.details-row-thumb:has(img) { background: transparent; }
+.details-row-copy { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.details-row-copy strong {
+  overflow: hidden;
+  font-size: var(--font-xs);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.details-row-copy span { color: var(--muted); font-size: var(--font-2xs); }
+.details-list-empty { padding: 1.25rem .9rem; color: var(--muted); font-size: var(--font-xs); }
+
+/* Narrow screens: the list becomes a short strip above the details. */
+@media (max-width: 720px) {
+  .details-sidebar-resize { display: none; }
+  .details-list-panel { max-height: 190px; border-right: 0; border-bottom: 1px solid var(--border-soft); }
+  .details-list { padding-bottom: 5px; }
+  .details-row { padding-top: 4px; padding-bottom: 4px; }
+}

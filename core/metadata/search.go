@@ -76,7 +76,7 @@ func ParseGoogleImages(page string) []WebImage {
 func GoogleImageSearchURL(query string, transparent bool) (string, error) {
 	query = strings.TrimSpace(query)
 	if query == "" || len(query) > 400 {
-		return "", fmt.Errorf("informe uma busca de até 400 bytes")
+		return "", fmt.Errorf("provide a search of at most 400 bytes")
 	}
 	params := url.Values{"udm": {"2"}, "q": {query}, "safe": {"active"}, "hl": {"pt-BR"}}
 	if transparent {
@@ -87,7 +87,7 @@ func GoogleImageSearchURL(query string, transparent bool) (string, error) {
 
 func (m *ArtworkManager) ApplyWebImage(ctx context.Context, id, field string, result WebImage) error {
 	if !publicImageURL(result.URL) || (result.Thumbnail != "" && !googleThumbnail(result.Thumbnail)) {
-		return fmt.Errorf("resultado de imagem inválido")
+		return fmt.Errorf("invalid image result")
 	}
 	for _, source := range []string{result.URL, result.Thumbnail} {
 		path, err := m.DownloadWebImage(ctx, source)
@@ -99,9 +99,9 @@ func (m *ArtworkManager) ApplyWebImage(ctx context.Context, id, field string, re
 		}
 	}
 	if result.Thumbnail == "" {
-		return fmt.Errorf("não foi possível baixar a imagem desse endereço")
+		return fmt.Errorf("could not download the image from that address")
 	}
-	return fmt.Errorf("não foi possível salvar a imagem original nem a miniatura")
+	return fmt.Errorf("could not save the original image or the thumbnail")
 }
 
 func (m *ArtworkManager) DownloadWebImage(ctx context.Context, source string) (string, error) {
@@ -115,11 +115,11 @@ func (m *ArtworkManager) DownloadWebImage(ctx context.Context, source string) (s
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("imagem indisponível")
+		return "", fmt.Errorf("image unavailable")
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxArtworkBytes+1))
 	if err != nil || len(data) > maxArtworkBytes {
-		return "", fmt.Errorf("imagem ilegível ou maior que 3 MB")
+		return "", fmt.Errorf("unreadable image or larger than 3 MB")
 	}
 	return m.StoreArtwork(data, "manual")
 }
@@ -170,7 +170,7 @@ var webImageClient = &http.Client{
 					return conn, nil
 				}
 			}
-			return nil, fmt.Errorf("endereço de imagem indisponível")
+			return nil, fmt.Errorf("image address unavailable")
 		},
 	},
 }

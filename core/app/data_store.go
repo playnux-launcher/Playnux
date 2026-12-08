@@ -7,9 +7,9 @@ import (
 	"github.com/playnux/core/models"
 )
 
-// dataStore descreve apenas o que o App consome da persistência. *database.DB
-// satisfaz a interface, mas o App passa a depender do contrato e não mais do
-// pacote concreto.
+// dataStore describes only what the App consumes from persistence. *database.DB
+// satisfies the interface, but the App depends on the contract rather than on
+// the concrete package.
 type dataStore interface {
 	gameStore
 	sessionStore

@@ -9,7 +9,6 @@ import (
 
 	"github.com/playnux/core/database"
 	"github.com/playnux/core/models"
-	"github.com/playnux/core/store/builtins/emulation"
 )
 
 const (
@@ -19,20 +18,21 @@ const (
 // loadEmulation loads custom emulators and folder-to-profile mappings into the
 // provider. Detection itself stays lazy so startup is not blocked by Flatpak.
 func (c *App) loadEmulation(ctx context.Context) error {
-	if c.emulation == nil {
+	emulation, _ := c.emulationLibrary()
+	if emulation == nil {
 		return nil
 	}
 	records, err := c.db.ListCustomEmulators(ctx)
 	if err != nil {
 		return err
 	}
-	definitions := make([]emulation.EmulatorDefinition, 0, len(records))
+	definitions := make([]models.EmulatorDefinition, 0, len(records))
 	for _, record := range records {
-		var profiles []emulation.EmulatorProfile
+		var profiles []models.EmulatorProfile
 		if record.ProfilesJSON != "" {
 			_ = json.Unmarshal([]byte(record.ProfilesJSON), &profiles)
 		}
-		definitions = append(definitions, emulation.EmulatorDefinition{
+		definitions = append(definitions, models.EmulatorDefinition{
 			ID:         record.ID,
 			Name:       record.Name,
 			Executable: record.Executable,
@@ -41,32 +41,34 @@ func (c *App) loadEmulation(ctx context.Context) error {
 			Custom:     true,
 		})
 	}
-	c.emulation.SetCustom(definitions)
+	emulation.SetCustom(definitions)
 	mapping, err := c.emulationFolderProfiles(ctx)
 	if err != nil {
 		return err
 	}
-	c.emulation.SetFolderProfiles(mapping)
+	emulation.SetFolderProfiles(mapping)
 	return nil
 }
 
 // Emulators lists detected emulators plus the user-defined catalog.
-func (c *App) Emulators(context.Context) []emulation.EmulatorDefinition {
-	if c.emulation == nil {
+func (c *App) Emulators(context.Context) []models.EmulatorDefinition {
+	emulation, _ := c.emulationLibrary()
+	if emulation == nil {
 		return nil
 	}
-	return c.emulation.Catalog()
+	return emulation.Catalog()
 }
 
 // SaveEmulator validates and persists a custom emulator definition.
-func (c *App) SaveEmulator(ctx context.Context, input emulation.CustomEmulator) error {
-	if c.emulation == nil {
+func (c *App) SaveEmulator(ctx context.Context, input models.CustomEmulator) error {
+	emulation, _ := c.emulationLibrary()
+	if emulation == nil {
 		return fmt.Errorf("emulation provider is not registered")
 	}
-	if emulation.IsBuiltinEmulator(input.ID) {
+	if emulation.IsBuiltIn(input.ID) {
 		return fmt.Errorf("this emulator is built in and cannot be overwritten")
 	}
-	normalized, err := emulation.NormalizeCustom(emulation.EmulatorDefinition{
+	normalized, err := emulation.Normalize(models.EmulatorDefinition{
 		ID:         input.ID,
 		Name:       input.Name,
 		Executable: input.Executable,
@@ -94,11 +96,12 @@ func (c *App) SaveEmulator(ctx context.Context, input emulation.CustomEmulator) 
 
 // RemoveEmulator deletes a custom emulator and its folder mappings.
 func (c *App) RemoveEmulator(ctx context.Context, id string) error {
-	if c.emulation == nil {
+	emulation, _ := c.emulationLibrary()
+	if emulation == nil {
 		return fmt.Errorf("emulation provider is not registered")
 	}
 	id = strings.TrimSpace(id)
-	if id == "" || emulation.IsBuiltinEmulator(id) {
+	if id == "" || emulation.IsBuiltIn(id) {
 		return fmt.Errorf("only custom emulators can be removed")
 	}
 	if err := c.db.DeleteCustomEmulator(ctx, id); err != nil {
@@ -116,22 +119,24 @@ func (c *App) RemoveEmulator(ctx context.Context, id string) error {
 	if err := c.saveEmulationFolderProfiles(ctx, mapping); err != nil {
 		return err
 	}
-	c.emulation.SetFolderProfiles(mapping)
+	emulation.SetFolderProfiles(mapping)
 	return c.loadEmulation(ctx)
 }
 
 // EmulationFolderProfiles exposes the folder-to-profile mapping for Settings.
 func (c *App) EmulationFolderProfiles() map[string]string {
-	if c.emulation == nil {
+	emulation, _ := c.emulationLibrary()
+	if emulation == nil {
 		return nil
 	}
-	return c.emulation.FolderProfiles()
+	return emulation.FolderProfiles()
 }
 
 // AddEmulationFolder scans a ROM folder with a chosen profile and remembers the
 // choice for future synchronisations.
 func (c *App) AddEmulationFolder(ctx context.Context, path, profileID string) ([]*models.Game, error) {
-	if c.emulation == nil {
+	emulation, storeID := c.emulationLibrary()
+	if emulation == nil {
 		return nil, fmt.Errorf("emulation provider is not registered")
 	}
 	folder, err := normalizeFolder(path)
@@ -139,7 +144,7 @@ func (c *App) AddEmulationFolder(ctx context.Context, path, profileID string) ([
 		return nil, err
 	}
 	if profileID != "" {
-		profile, found := emulation.FindProfile(c.emulation.Catalog(), profileID)
+		profile, found := emulation.FindEmulatorProfile(profileID)
 		if !found {
 			return nil, fmt.Errorf("emulator profile not found")
 		}
@@ -160,9 +165,9 @@ func (c *App) AddEmulationFolder(ctx context.Context, path, profileID string) ([
 	if err := c.saveEmulationFolderProfiles(ctx, mapping); err != nil {
 		return nil, err
 	}
-	c.emulation.SetFolderProfiles(mapping)
+	emulation.SetFolderProfiles(mapping)
 
-	folders := c.emulation.Folders()
+	folders := emulation.Folders()
 	found := false
 	for _, existing := range folders {
 		if existing == folder {
@@ -176,9 +181,9 @@ func (c *App) AddEmulationFolder(ctx context.Context, path, profileID string) ([
 		if err := c.saveFolders(ctx, settingROMFolders, folders); err != nil {
 			return nil, err
 		}
-		c.emulation.SetFolders(folders)
+		emulation.SetFolders(folders)
 	}
-	return c.manager.Sync(ctx, "emulation")
+	return c.manager.Sync(ctx, storeID)
 }
 
 func (c *App) emulationFolderProfiles(ctx context.Context) (map[string]string, error) {
@@ -208,7 +213,7 @@ func (c *App) saveEmulationFolderProfiles(ctx context.Context, mapping map[strin
 }
 
 // ValidateEmulationProfile checks a profile without persisting anything.
-func ValidateEmulationProfile(profile emulation.EmulatorProfile) error {
+func ValidateEmulationProfile(profile models.EmulatorProfile) error {
 	if strings.TrimSpace(profile.Executable) == "" && strings.TrimSpace(profile.FlatpakID) == "" {
 		return fmt.Errorf("inform an emulator executable or Flatpak ID")
 	}

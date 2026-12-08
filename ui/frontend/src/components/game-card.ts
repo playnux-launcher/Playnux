@@ -3,8 +3,8 @@ import type { Game } from "../../bindings/github.com/playnux/core/models/models"
 import { setArtworkImage } from "../shared/artwork-images";
 import { canLaunch, formatPlaytime, initials, launchBlockReason, sourceClass, sourceLabel } from "../shared/format";
 
-// Cartão da grade. Usa light DOM de propósito: o CSS global já estiliza a
-// biblioteca e o card continua acessível para os testes de layout.
+// Grid card. It uses light DOM on purpose: global CSS already styles the
+// library and the card stays accessible to layout tests.
 export class PlaynuxGameCardElement extends HTMLElement {
   static get observedAttributes(): string[] {
     return [];

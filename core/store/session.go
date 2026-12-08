@@ -7,7 +7,7 @@ import (
 	"github.com/playnux/core/models"
 )
 
-// SessionFromAuth converte credenciais em uma sessão persistível.
+// SessionFromAuth converts credentials into a persistable session.
 func SessionFromAuth(pluginID string, auth StoreAuth) *models.Session {
 	return &models.Session{
 		PluginID:     pluginID,
@@ -20,7 +20,7 @@ func SessionFromAuth(pluginID string, auth StoreAuth) *models.Session {
 	}
 }
 
-// AuthFromSession reconstrói as credenciais a partir de uma sessão salva.
+// AuthFromSession rebuilds the credentials from a saved session.
 func AuthFromSession(s *models.Session) StoreAuth {
 	return StoreAuth{
 		AccountID:    s.AccountID,
@@ -32,7 +32,7 @@ func AuthFromSession(s *models.Session) StoreAuth {
 	}
 }
 
-// FormatCookies serializa cookies de forma determinística ("a=1; b=2").
+// FormatCookies serializes cookies deterministically ("a=1; b=2").
 func FormatCookies(cookies map[string]string) string {
 	if len(cookies) == 0 {
 		return ""

@@ -1,0 +1,219 @@
+/* Plugin UI: one stylesheet for every plugin, because a plugin never ships its
+   own CSS. A plugin only adds markup with these classes; the store, the installed
+   list, and the settings forms below already fit it. A plugin-specific identity
+   belongs to the theme, not here. */
+.plugin-catalog { display: grid; gap: .65rem; margin-top: .75rem; container-type: inline-size; }
+#plugin-catalog-status:empty { display: none; }
+.plugin-catalog-empty {
+  display: grid;
+  gap: .75rem;
+  justify-items: start;
+  padding: .9rem 1rem;
+  border: 1px dashed var(--system-border);
+  border-radius: var(--radius-sm);
+  background: var(--system-surface);
+}
+.plugin-catalog-empty p { margin: 0; color: var(--system-muted); line-height: 1.55; }
+/* The catalog reflows based on the settings pane, including at large text sizes. */
+.plugin-store-toolbar { display: grid; gap: .65rem; }
+.plugin-store-search {
+  width: min(100%, 24rem);
+  min-height: var(--control-height);
+  padding: var(--control-padding);
+  border: 1px solid var(--field-border);
+  border-radius: var(--control-radius);
+  background: var(--field-bg);
+}
+.plugin-store-filters { display: flex; flex-wrap: wrap; gap: .3rem; }
+.plugin-store-filters button {
+  min-height: var(--button-height);
+  padding: .3rem .65rem;
+  border: 0;
+  border-radius: var(--control-radius);
+  background: transparent;
+  color: var(--system-muted);
+}
+.plugin-store-filters button:hover,
+.plugin-store-filters button[aria-pressed="true"] {
+  background: var(--system-surface-soft);
+  color: var(--system-text-strong);
+}
+.plugin-store-count { margin: 0; color: var(--system-muted); font-size: var(--font-sm); }
+.plugin-store-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .65rem;
+}
+.plugin-store-grid > .plugin-catalog-empty { grid-column: 1 / -1; }
+@container (max-width: 31rem) {
+  .plugin-store-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+.plugin-catalog-item, .plugin-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem 1rem;
+  padding: .65rem .75rem;
+  border: 1px solid var(--system-border);
+  border-radius: var(--radius-sm);
+  background: var(--system-surface);
+}
+.plugin-card {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  align-items: stretch;
+  justify-content: stretch;
+  min-width: 0;
+  padding: .85rem;
+  border-radius: var(--radius);
+  background: var(--system-surface-raised);
+}
+.plugin-card:hover { border-color: var(--control-border-hover); }
+.plugin-card-header { display: flex; align-items: center; gap: .65rem; min-width: 0; }
+.plugin-card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .45rem;
+}
+.plugin-card-category { color: var(--system-muted); font-size: var(--font-sm); }
+.plugin-card-footer .plugin-catalog-actions { margin-inline-start: auto; }
+.plugin-card .plugin-catalog-description {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.plugin-card-text strong { color: var(--system-text-strong); font-size: .9375rem; overflow-wrap: anywhere; }
+.plugin-catalog-info { flex: 1 1 16rem; min-width: 0; }
+.plugin-catalog-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem; }
+.plugin-catalog-heading strong { color: var(--system-text-strong); }
+.plugin-catalog-version { color: var(--system-muted); font-size: .78rem; font-variant-numeric: tabular-nums; }
+.plugin-catalog-origin, .plugin-catalog-description { display: block; color: var(--system-muted); font-size: .78rem; }
+.plugin-catalog-info p { margin: .25rem 0 0; color: var(--system-muted); font-size: .85rem; }
+.plugin-catalog-actions { flex: 0 0 auto; margin: 0; }
+.plugin-card-open {
+  display: grid;
+  align-content: start;
+  gap: .55rem;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+button.plugin-card-open:hover strong { text-decoration: underline; }
+.plugin-card-text { display: grid; gap: .2rem; min-width: 0; }
+
+.plugin-card-icon, .plugin-details-icon {
+  flex: 0 0 auto;
+  width: 2.6rem;
+  height: 2.6rem;
+  border-radius: var(--radius);
+  background: var(--system-surface-soft);
+  object-fit: cover;
+}
+.plugin-icon-fallback {
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--system-border);
+  color: var(--system-muted);
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+.plugin-details-back { margin-bottom: .35rem; }
+.plugin-details-heading { display: flex; align-items: center; gap: .8rem; }
+.plugin-details-icon { width: 3.6rem; height: 3.6rem; }
+.plugin-details-title h4 { margin: 0; color: var(--system-text-strong); }
+.plugin-details-title p { margin: .2rem 0 0; color: var(--system-muted); font-size: .85rem; }
+.plugin-details-description { margin: .6rem 0 0; color: var(--system-text); line-height: 1.55; }
+.plugin-details-properties { margin-top: .8rem; }
+.plugin-details-properties a { color: inherit; }
+
+/* A plugin screen describes its fields; this builds the form. */
+.plugin-description {
+  margin: -.35rem 0 .85rem;
+  max-width: 72ch;
+  color: var(--system-muted);
+  font-size: .8125rem;
+  line-height: 1.6;
+}
+.plugin-settings-fields { display: grid; grid-template-columns: 1fr; gap: 14px; }
+.plugin-setting { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 6px 16px; }
+.plugin-setting > label { color: var(--system-text); font-size: .75rem; }
+.plugin-setting > .plugin-field-help { grid-column: 2; margin: 0; color: var(--system-muted); font-size: var(--font-xs); line-height: 1.45; }
+.plugin-setting > .ghost-button, .plugin-setting > output { grid-column: 2; justify-self: start; }
+.plugin-setting > output { color: var(--system-text-strong); font-size: .75rem; }
+.plugin-setting-toggle { grid-template-columns: 1fr; }
+.plugin-setting-toggle > label { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.plugin-setting-toggle input[type="checkbox"] { width: auto; accent-color: var(--system-accent); }
+.plugin-checkbox { display: flex; align-items: center; gap: 6px; margin-top: 10px; accent-color: var(--system-accent); }
+.plugin-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 10px;
+  color: var(--system-text);
+  font-size: .8125rem;
+}
+.plugin-field strong { color: var(--system-text-strong); font-weight: 600; }
+.plugin-field span { overflow-wrap: anywhere; }
+
+/* A plugin may add markup with no reserved slot; it falls to the end of the
+   game details panel. */
+.plugin-slot-fallback {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
+}
+
+/* Emulation: profiles, folders, and the emulator form. */
+.emulation-list { display: grid; gap: 7px; max-height: 260px; margin-bottom: 14px; padding-right: 3px; overflow: auto; }
+.emulation-card {
+  padding: .55rem .7rem;
+  border: 1px solid var(--system-border);
+  border-radius: var(--radius-sm);
+  background: var(--system-surface);
+}
+.emulation-card-head { display: flex; align-items: center; gap: 8px; }
+.emulation-card-head strong { margin-right: auto; color: var(--system-text-strong); font-size: .8125rem; }
+.emulation-badge {
+  padding: .1rem .38rem;
+  border: 1px solid var(--system-border);
+  border-radius: var(--radius-pill);
+  color: var(--system-accent);
+  font-size: var(--font-xs);
+  line-height: 1.35;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.emulation-card-head .ghost-button { min-height: 1.5rem; padding: .06rem .5rem; font-size: var(--font-xs); }
+.emulation-profiles { margin: 6px 0 0; color: var(--system-muted); font-size: var(--font-xs); line-height: 1.45; }
+.emulation-list h4 { margin: 8px 0 2px; color: var(--system-muted); font-size: .75rem; }
+.emulation-folder-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: .38rem .55rem;
+  border: 1px solid var(--system-border);
+  border-radius: var(--radius-sm);
+  background: var(--field-bg);
+}
+.emulation-folder-label { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.emulation-folder-label small { display: block; color: var(--system-muted); font-size: .72rem; }
+.emulation-folder-row .ghost-button { min-height: 1.45rem; padding: .06rem .5rem; font-size: var(--font-xs); }
+.emulator-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.emulator-grid .field { margin: 0; }
+
+@media (max-width: 640px) {
+  .emulator-grid { grid-template-columns: 1fr; }
+}

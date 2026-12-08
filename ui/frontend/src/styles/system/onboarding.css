@@ -1,0 +1,97 @@
+/* System screen: first-run tour and language prompt. Fixed layout; a theme
+   changes color and text font only. */
+.onboarding { position: fixed; inset: 0; z-index: 1200; pointer-events: none; }
+.onboarding[hidden] { display: none; }
+.onboarding-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  /* The tour must never block the app: the highlighted control stays clickable. */
+  pointer-events: none;
+}
+.onboarding:not(.is-centered) .onboarding-shade { background: transparent; }
+.onboarding-spotlight {
+  position: absolute;
+  z-index: 1;
+  border: 1px solid var(--system-accent);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 0 0 9999px color-mix(in srgb, var(--bg) 82%, transparent), 0 0 0 1px var(--shadow-color);
+  opacity: 0;
+  pointer-events: none;
+  transition: left .22s ease, top .22s ease, width .22s ease, height .22s ease, opacity .18s ease;
+}
+.onboarding-card {
+  position: absolute;
+  z-index: 3;
+  width: min(380px, calc(100vw - 28px));
+  padding: 1.2rem 1.25rem 1rem;
+  border: 1px solid var(--system-border);
+  border-radius: var(--radius);
+  background: var(--system-surface-raised);
+  color: var(--system-text);
+  font-family: var(--system-font);
+  box-shadow: var(--shadow-lg);
+  outline: none;
+  pointer-events: auto;
+  transition: left .22s ease, top .22s ease;
+}
+.onboarding-step {
+  display: block;
+  margin-bottom: 7px;
+  color: var(--system-muted);
+  font-size: var(--font-xs);
+  font-weight: 650;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+}
+.onboarding-card h2 { margin: 0 0 7px; color: var(--system-text-strong); font-size: 1.05rem; font-weight: 650; }
+.onboarding-card p { margin: 0; color: var(--system-muted); font-size: .79rem; line-height: 1.6; }
+.onboarding-card:focus-visible { box-shadow: 0 0 0 2px var(--system-accent), var(--shadow-lg); }
+.onboarding-arrow {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  background: var(--system-surface-raised);
+  border-left: 1px solid var(--system-border);
+  border-top: 1px solid var(--system-border);
+  transform: rotate(45deg);
+}
+.onboarding-card[data-placement="above"] .onboarding-arrow {
+  border-left: 0;
+  border-top: 0;
+  border-right: 1px solid var(--system-border);
+  border-bottom: 1px solid var(--system-border);
+}
+.onboarding-card[data-placement="right"] .onboarding-arrow {
+  border-left: 0;
+  border-top: 0;
+  border-right: 1px solid var(--system-border);
+  border-bottom: 1px solid var(--system-border);
+}
+.onboarding-card[data-placement="left"] .onboarding-arrow {
+  border-left: 1px solid var(--system-border);
+  border-top: 1px solid var(--system-border);
+  border-right: 0;
+  border-bottom: 0;
+}
+.onboarding-ctas { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 13px; }
+.onboarding-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 17px; }
+.onboarding-navigation { display: flex; gap: 7px; }
+.onboarding-navigation .primary-button { min-width: 82px; }
+
+/* First-run language choice. */
+.language-prompt {
+  width: min(430px, calc(100vw - 28px));
+  padding: 1.4rem;
+  border: 1px solid var(--system-border);
+  border-radius: var(--radius-lg);
+  background: var(--system-surface-raised);
+  color: var(--system-text);
+  font-family: var(--system-font);
+  box-shadow: var(--shadow-lg);
+}
+.language-prompt::backdrop { background: var(--overlay); }
+.language-prompt h2 { margin: 0 0 8px; color: var(--system-text-strong); font-size: 1.05rem; }
+.language-prompt p { margin: 0; color: var(--system-muted); line-height: 1.55; }
+.language-prompt-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }

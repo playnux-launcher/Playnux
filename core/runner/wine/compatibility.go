@@ -14,11 +14,10 @@ import (
 
 	"github.com/playnux/core/models"
 	"github.com/playnux/core/runner/launcher"
-	"github.com/playnux/core/store/builtins/heroic"
-	"github.com/playnux/core/store/builtins/steam"
+	"github.com/playnux/core/store"
 )
 
-// Runner é uma versão de Proton/Wine encontrada no sistema.
+// Runner is a Proton/Wine version found on the system.
 type Runner struct {
 	Name        string `json:"name"`
 	Path        string `json:"path"`
@@ -27,8 +26,9 @@ type Runner struct {
 	Recommended bool   `json:"recommended"`
 }
 
-// DiscoverRunners lista Proton (Steam/GE) e o Wine do sistema.
-func DiscoverRunners() []Runner {
+// DiscoverRunners lists Proton (Steam/GE) and the system Wine. The folders
+// come from the store plugins; the runner knows no specific client.
+func DiscoverRunners(toolDirectories []string, locations ...store.RuntimeLocations) []Runner {
 	seen := make(map[string]bool)
 	runners := make([]Runner, 0, 8)
 	addProton := func(path string) {
@@ -53,18 +53,18 @@ func DiscoverRunners() []Runner {
 	}
 
 	var bases []string
-	for _, root := range steam.Roots() {
-		bases = append(bases, filepath.Join(root, "compatibilitytools.d"))
+	for _, locations := range locations {
+		if locations == nil {
+			continue
+		}
+		for _, root := range locations.Roots() {
+			bases = append(bases, filepath.Join(root, "compatibilitytools.d"))
+		}
+		for _, library := range locations.LibraryDirectories() {
+			bases = append(bases, filepath.Join(library, "common"))
+		}
 	}
-	for _, library := range steam.LibraryDirectories() {
-		bases = append(bases, filepath.Join(library, "common"))
-	}
-	if config, err := os.UserConfigDir(); err == nil {
-		bases = append(bases, filepath.Join(config, "heroic/tools/proton"))
-	}
-	if home, err := os.UserHomeDir(); err == nil {
-		bases = append(bases, filepath.Join(home, ".var/app/com.heroicgameslauncher.hgl/config/heroic/tools/proton"))
-	}
+	bases = append(bases, toolDirectories...)
 	for _, base := range bases {
 		entries, err := os.ReadDir(base)
 		if err != nil {
@@ -79,7 +79,7 @@ func DiscoverRunners() []Runner {
 
 	if wine, lookupErr := exec.LookPath("wine"); lookupErr == nil {
 		runners = append(runners, Runner{
-			Name: "Wine do sistema",
+			Name: "System Wine",
 			Path: wine,
 			Kind: "wine",
 		})
@@ -127,26 +127,36 @@ func stableVersion(name string) int {
 	return 1 + major*100 + minor
 }
 
-// ManualWindowsExecutable returns the .exe added manually, when present.
+// ManualWindowsExecutable returns the .exe of a manually added game, when
+// present. Manual games store the path in GameID, in Executable, or in the
+// first argument, depending on the chosen file type.
 func ManualWindowsExecutable(game *models.Game) string {
-	if game == nil || game.PluginID != "linux" {
+	if game == nil {
 		return ""
 	}
-	path := strings.TrimPrefix(game.GameID, "manual:")
-	if path == game.GameID || !strings.EqualFold(filepath.Ext(path), ".exe") {
-		return ""
+	candidates := make([]string, 0, 2+len(game.Arguments))
+	if path := strings.TrimPrefix(game.GameID, "manual:"); path != game.GameID {
+		candidates = append(candidates, path)
 	}
-	info, err := os.Stat(path)
-	if err != nil || info.IsDir() {
-		return ""
+	candidates = append(candidates, game.Executable)
+	candidates = append(candidates, game.Arguments...)
+	for _, path := range candidates {
+		path = strings.TrimSpace(path)
+		if path == "" || !strings.EqualFold(filepath.Ext(path), ".exe") {
+			continue
+		}
+		if info, err := os.Stat(path); err != nil || info.IsDir() {
+			continue
+		}
+		return path
 	}
-	return path
+	return ""
 }
 
-// WindowsExecutable resolves the Windows .exe behind a manual, Steam, GOG or
-// Epic game. GOG/Epic use Heroic/Legendary metadata; Steam and manual games
-// fall back to a shallow scan of the install directory.
-func WindowsExecutable(game *models.Game) string {
+// WindowsExecutable resolves the Windows .exe behind a manual, Steam, GOG, or
+// Epic game. GOG/Epic ask the store plugin for the location; Steam and manual
+// games fall back to a shallow scan of the install folder.
+func WindowsExecutable(game *models.Game, locators ...store.InstallLocator) string {
 	if game == nil {
 		return ""
 	}
@@ -158,18 +168,18 @@ func WindowsExecutable(game *models.Game) string {
 			return game.Executable
 		}
 	}
-	if game.PluginID == "gog" || game.PluginID == "epic" {
-		if install := heroic.InstallFor(game.GameID); install != nil {
+	if len(locators) > 0 && locators[0] != nil {
+		if install, ok := locators[0].LocateInstall(game.GameID); ok {
 			if strings.EqualFold(install.Platform, "linux") {
 				return ""
 			}
-			if info, err := os.Stat(install.Path); err == nil && info.IsDir() {
+			if info, err := os.Stat(install.InstallDirectory); err == nil && info.IsDir() {
 				if exe := install.ExecutablePath(); exe != "" && strings.EqualFold(filepath.Ext(exe), ".exe") {
 					if info, err := os.Stat(exe); err == nil && !info.IsDir() {
 						return exe
 					}
 				}
-				if exe := findExecutable(install.Path, game.Name); exe != "" {
+				if exe := findExecutable(install.InstallDirectory, game.Name); exe != "" {
 					return exe
 				}
 			}
@@ -254,8 +264,16 @@ func is64BitPath(path string) bool {
 // Apply builds an isolated Proton/Wine invocation. Native store launchers stay
 // the default; a custom runner is only used when the user explicitly selects
 // it (manual games also honour the automatic Proton mode).
-func Apply(options *launcher.Options, game *models.Game, dataDir string) error {
-	if game == nil || game.PluginID == "emulation" {
+// Wiring connects Wine to the store plugin capabilities without coupling the
+// runner to a specific builtin.
+type Wiring struct {
+	InstallLocator  store.InstallLocator
+	Locations       []store.RuntimeLocations
+	ToolDirectories []string
+}
+
+func Apply(options *launcher.Options, game *models.Game, dataDir string, wiring ...Wiring) error {
+	if game == nil || options == nil {
 		return nil
 	}
 	runner := strings.TrimSpace(options.Runner)
@@ -264,17 +282,25 @@ func Apply(options *launcher.Options, game *models.Game, dataDir string) error {
 		runner = "auto"
 	}
 
-	if runner == "auto" && game.PluginID != "linux" {
+	if runner == "auto" && ManualWindowsExecutable(game) == "" {
 		return nil
 	}
-	exe := WindowsExecutable(game)
+	var locator store.InstallLocator
+	var locations []store.RuntimeLocations
+	var toolDirectories []string
+	if len(wiring) > 0 {
+		locator = wiring[0].InstallLocator
+		locations = wiring[0].Locations
+		toolDirectories = wiring[0].ToolDirectories
+	}
+	exe := WindowsExecutable(game, locator)
 	if runner == "wine" {
 		if exe == "" {
-			return fmt.Errorf("não foi possível localizar o executável Windows deste jogo")
+			return fmt.Errorf("could not locate this game's Windows executable")
 		}
 		wine, err := exec.LookPath("wine")
 		if err != nil {
-			return fmt.Errorf("o Wine do sistema não foi encontrado")
+			return fmt.Errorf("system Wine was not found")
 		}
 		options.Command = wine
 		options.CommandArgs = []string{exe}
@@ -285,10 +311,10 @@ func Apply(options *launcher.Options, game *models.Game, dataDir string) error {
 	}
 
 	if runner == "auto" {
-		if game.PluginID != "linux" || exe == "" {
+		if exe == "" {
 			return nil
 		}
-		for _, candidate := range DiscoverRunners() {
+		for _, candidate := range DiscoverRunners(toolDirectories, locations...) {
 			if candidate.Kind == "proton" {
 				protonPath = candidate.Path
 				break
@@ -300,25 +326,25 @@ func Apply(options *launcher.Options, game *models.Game, dataDir string) error {
 		runner = "proton"
 	}
 	if runner != "proton" {
-		return fmt.Errorf("runner de compatibilidade desconhecido")
+		return fmt.Errorf("unknown compatibility runner")
 	}
 	if exe == "" {
-		return fmt.Errorf("não foi possível localizar o executável Windows deste jogo")
+		return fmt.Errorf("could not locate this game's Windows executable")
 	}
 	info, err := os.Stat(protonPath)
 	if err != nil || info.IsDir() {
-		return fmt.Errorf("o Proton selecionado não está mais disponível")
+		return fmt.Errorf("the selected Proton is no longer available")
 	}
 
 	prefix := filepath.Join(dataDir, "compatdata", prefixID(game.ID))
 	if err := os.MkdirAll(prefix, 0o700); err != nil {
-		return fmt.Errorf("criar prefixo Proton: %w", err)
+		return fmt.Errorf("create Proton prefix: %w", err)
 	}
 	options.Command = protonPath
 	options.CommandArgs = []string{"run", exe}
 	options.Environment = map[string]string{
 		"STEAM_COMPAT_DATA_PATH":           prefix,
-		"STEAM_COMPAT_CLIENT_INSTALL_PATH": steamInstallRoot(protonPath),
+		"STEAM_COMPAT_CLIENT_INSTALL_PATH": steamInstallRoot(protonPath, locations),
 	}
 	if options.Directory == "" {
 		options.Directory = filepath.Dir(exe)
@@ -331,8 +357,13 @@ func prefixID(value string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-func steamInstallRoot(protonPath string) string {
-	roots := steam.Roots()
+func steamInstallRoot(protonPath string, locations []store.RuntimeLocations) string {
+	var roots []string
+	for _, location := range locations {
+		if location != nil {
+			roots = append(roots, location.Roots()...)
+		}
+	}
 	for _, root := range roots {
 		if strings.HasPrefix(protonPath, root+string(filepath.Separator)) {
 			return root
@@ -345,7 +376,7 @@ func steamInstallRoot(protonPath string) string {
 	return filepath.Join(home, ".steam/root")
 }
 
-// RunnerName devolve o nome legível de uma versão de Proton/Wine pelo caminho.
+// RunnerName returns the readable name of a Proton/Wine version from its path.
 func RunnerName(path string) string {
 	if strings.TrimSpace(path) == "" {
 		return ""

@@ -55,7 +55,7 @@ func TestListGamesAndGetGame(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(all) != 2 || all[0].Name != "Beta" || all[1].Name != "Zeta" {
-		t.Fatalf("lista = %+v", all)
+		t.Fatalf("list = %+v", all)
 	}
 
 	installed, err := db.ListGames(ctx, "installed", 10)
@@ -63,7 +63,7 @@ func TestListGamesAndGetGame(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(installed) != 1 || installed[0].Name != "Zeta" {
-		t.Fatalf("instalados = %+v", installed)
+		t.Fatalf("installed = %+v", installed)
 	}
 
 	favorites, err := db.ListGames(ctx, "favorites", 10)
@@ -71,10 +71,10 @@ func TestListGamesAndGetGame(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(favorites) != 1 || favorites[0].GameID != "1" {
-		t.Fatalf("favoritos = %+v", favorites)
+		t.Fatalf("favorites = %+v", favorites)
 	}
 	if got := favorites[0].Genres; len(got) != 1 || got[0] != "RPG" {
-		t.Fatalf("gêneros não decodificados: %v", got)
+		t.Fatalf("genres not decoded: %v", got)
 	}
 
 	recentGames, err := db.ListGames(ctx, "recent", 10)
@@ -82,7 +82,7 @@ func TestListGamesAndGetGame(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(recentGames) != 1 || recentGames[0].GameID != "1" {
-		t.Fatalf("recentes = %+v", recentGames)
+		t.Fatalf("recent = %+v", recentGames)
 	}
 
 	found, err := db.SearchGames(ctx, "Zeta", 10)
@@ -90,7 +90,7 @@ func TestListGamesAndGetGame(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(found) != 1 || found[0].Name != "Zeta" || !found[0].IsInstalled {
-		t.Fatalf("busca = %+v", found)
+		t.Fatalf("search = %+v", found)
 	}
 
 	game, err := db.GetGame(ctx, games[2].ID)
@@ -98,9 +98,9 @@ func TestListGamesAndGetGame(t *testing.T) {
 		t.Fatal(err)
 	}
 	if game.Name != "Beta" || game.PluginID != "epic" {
-		t.Fatalf("detalhe = %+v", game)
+		t.Fatalf("detail = %+v", game)
 	}
 	if _, err := db.GetGame(ctx, "missing"); !errors.Is(err, ErrGameNotFound) {
-		t.Fatalf("esperava ErrGameNotFound, obtive %v", err)
+		t.Fatalf("expected ErrGameNotFound, got %v", err)
 	}
 }

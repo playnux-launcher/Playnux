@@ -1,0 +1,133 @@
+/* System dialogs: metadata downloads, notifications, update, toast, and the Deep
+   Sleep overlay. Fixed layout; a theme changes color and text font only. */
+/* The Add game dialog: app search and the fieldset of detected apps. The rows
+   are built by the frontend, so these classes never appear in the page markup. */
+.apps-fieldset { margin-bottom: .9rem; }
+.apps-toolbar { display: flex; gap: .4rem; margin-bottom: .5rem; }
+.apps-list {
+  display: grid;
+  gap: .15rem;
+  max-height: 13.75rem;
+  overflow: auto;
+  padding: .2rem;
+  border: 1px solid var(--system-border);
+  border-radius: var(--radius-sm);
+  background: var(--system-surface);
+}
+.app-row {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  min-height: 2rem;
+  padding: .2rem .4rem;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.app-row:hover { background: var(--system-surface-soft); }
+.app-row input { flex: none; margin: 0; accent-color: var(--system-accent); }
+.app-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--system-muted);
+  font-size: var(--font-xs);
+  font-weight: 700;
+}
+.app-icon img { width: 100%; height: 100%; object-fit: contain; background: transparent; }
+.app-copy { display: flex; flex-direction: column; min-width: 0; }
+.app-copy strong {
+  overflow: hidden;
+  color: var(--system-text);
+  font-size: .75rem;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-copy span { color: var(--system-muted); font-size: var(--font-xs); }
+.apps-empty { margin: .5rem .25rem; color: var(--system-muted); font-size: .75rem; }
+
+/* A plugin settings form fills the panel without its own padding. */
+.desktop-dialog .integration-provider { padding: 0; }
+
+.metadata-dialog { width: min(760px, calc(100vw - 28px)); height: min(630px, calc(100vh - 28px)); }
+#metadata-policy { display: grid; grid-template-rows: minmax(0, 1fr) auto; padding: 0; min-height: 0; }
+.metadata-content {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: .75rem;
+  overflow: auto;
+}
+.metadata-scope { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.metadata-scope label, .metadata-auto { display: inline-flex; align-items: center; gap: 6px; }
+.metadata-scope input, .metadata-auto input { margin: 0; accent-color: var(--system-accent); }
+.metadata-scope > p { flex-basis: 100%; margin: 0; color: var(--system-muted); font-size: .75rem; }
+
+.metadata-sources { padding: 0; margin: 0; list-style: none; }
+.metadata-sources li { display: flex; align-items: center; gap: 6px; padding: 4px 0; }
+.metadata-sources li + li { border-top: 1px solid var(--border-soft); }
+.metadata-sources label { flex: 1; display: flex; align-items: center; gap: 8px; }
+.metadata-sources input { accent-color: var(--system-accent); }
+.metadata-sources button:disabled { opacity: .35; cursor: default; }
+
+/* Notifications */
+.update-dialog { width: min(460px, calc(100vw - 32px)); }
+.update-status { margin: 0; padding: 1.1rem; line-height: 1.55; }
+
+/* Toast: one message at the bottom of the window. */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 110;
+  max-width: min(560px, 91vw);
+  padding: .6rem .9rem;
+  border: 1px solid var(--system-border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-soft);
+  color: var(--system-text);
+  font-size: var(--font-xs);
+  line-height: 1.5;
+  box-shadow: var(--shadow);
+  transform: translate(-50%, 14px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .18s, transform .18s;
+}
+.toast.is-visible { opacity: 1; transform: translate(-50%, 0); }
+.toast.is-error { border-color: var(--danger-border); color: var(--danger-text); }
+
+/* Deep Sleep: the app dims to a single pulse. */
+.sleep-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(700px 480px at 50% 42%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 70%), var(--bg);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .3s;
+}
+html[data-deep-sleep] .sleep-overlay { opacity: 1; visibility: visible; }
+.sleep-content { text-align: center; }
+.sleep-content .eyebrow { display: block; margin-bottom: 10px; color: var(--system-accent); }
+.sleep-content h2 { margin: 0 0 7px; color: var(--bright); font-size: 1.5rem; font-weight: 300; }
+.sleep-content p { margin: 0; color: var(--muted); font-size: var(--font-xs); }
+.sleep-pulse {
+  display: block;
+  width: 8px;
+  height: 8px;
+  margin: 0 auto 22px;
+  border-radius: var(--radius-pill);
+  background: var(--status-active);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--status-active) 45%, transparent);
+  animation: pulse 2s infinite;
+}
+html[data-deep-sleep] .workspace { visibility: hidden; }

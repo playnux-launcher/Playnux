@@ -1,0 +1,40 @@
+/* The game drawer. A theme may rewrite this file. */
+.drawer { position: fixed; inset: 0; z-index: 30; visibility: hidden; pointer-events: none; }
+.drawer.is-open { visibility: visible; pointer-events: auto; }
+.drawer-backdrop { position: absolute; inset: 0; background: color-mix(in srgb, var(--bg) 68%, transparent); opacity: 0; transition: opacity .2s; }
+.drawer.is-open .drawer-backdrop { opacity: 1; }
+.drawer-panel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(460px, 94vw);
+  overflow-y: auto;
+  background: var(--panel);
+  border-left: 1px solid var(--border);
+  box-shadow: var(--shadow-lg);
+  transform: translateX(24px);
+  opacity: 0;
+  transition: transform .22s ease, opacity .18s;
+}
+.drawer.is-open .drawer-panel { transform: none; opacity: 1; }
+.drawer-close { position: absolute; top: 12px; right: 12px; z-index: 2; background: color-mix(in srgb, var(--bg) 72%, transparent); }
+.drawer-art { position: relative; height: 230px; overflow: hidden; background: var(--panel-strong); }
+.drawer-art img { width: 100%; height: 100%; object-fit: cover; }
+.drawer-art::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 35%, var(--panel)); }
+.drawer-art-fallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 4.375rem;
+  font-weight: 700;
+}
+.drawer-body { position: relative; margin-top: -30px; padding: 0 22px 32px; }
+.drawer-body h2 { margin: 9px 0 7px; color: var(--bright); font-size: 1.31rem; font-weight: 300; line-height: 1.22; }
+.drawer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 1.1rem 0; }
+.installed-note { color: var(--muted); font-size: .6rem; }
+.drawer-body .game-information { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 14px; }
+.drawer-body .game-facts { border-left: 0; border-top: 1px solid var(--border); padding: 14px 0 0; }
+.drawer .compatibility-banners { position: static; margin-bottom: 12px; }

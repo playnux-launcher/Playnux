@@ -1,6 +1,6 @@
-// Package games concentra o acesso à tabela games: importação, consultas,
-// busca FTS5 e edição de metadados. A fachada database.DB apenas delega para
-// cá, mantendo a API histórica usada pelo restante do Core.
+// Package games holds access to the games table: import, queries, FTS5 search,
+// and metadata editing. The database.DB facade only delegates here, keeping the
+// historical API used by the rest of the Core.
 package games
 
 import (
@@ -17,8 +17,8 @@ import (
 	"github.com/playnux/core/models"
 )
 
-// ErrNotFound é retornado quando nenhum registro corresponde ao ID.
-var ErrNotFound = errors.New("jogo não encontrado")
+// ErrNotFound is returned when no record matches the ID.
+var ErrNotFound = errors.New("game not found")
 
 const gameColumns = `
 	id, game_id, plugin_id, source, name, sorting_name,
@@ -41,13 +41,13 @@ type Repo struct {
 	conn *sql.DB
 }
 
-// New cria o repositório sobre a conexão já migrada.
+// New creates the repository on the already migrated connection.
 func New(conn *sql.DB) *Repo {
 	return &Repo{conn: conn}
 }
 
-// gameColumnsFor prefixa cada coluna com o alias da tabela. JOINs (busca FTS)
-// precisam disso para evitar ambiguidade entre games e games_fts.
+// gameColumnsFor prefixes each column with the table alias. JOINs (FTS search)
+// need it to avoid ambiguity between games and games_fts.
 func gameColumnsFor(alias string) string {
 	parts := strings.Split(gameColumns, ",")
 	for index, part := range parts {
@@ -58,9 +58,9 @@ func gameColumnsFor(alias string) string {
 
 func scanGame(row rowScanner) (*models.Game, error) {
 	var game models.Game
-	// Colunas de texto são anuláveis no SQLite. Bancos migrados de versões
-	// anteriores recebem NULL nas colunas novas, então usamos NullString em vez
-	// de deixar o scan falhar.
+	// Text columns are nullable in SQLite. Databases migrated from earlier
+	// versions get NULL in the new columns, so we use NullString instead of
+	// letting the scan fail.
 	var icon, cover, background, logo, trailer sql.NullString
 	var installDir, executable, arguments sql.NullString
 	var description, version sql.NullString
@@ -119,8 +119,8 @@ func decodeList(raw string) []string {
 	return values
 }
 
-// Upsert insere ou atualiza uma lista de jogos em uma única transação atômica.
-// recordStore também grava o snapshot original das lojas na mesma transação.
+// Upsert inserts or updates a list of games in a single atomic transaction.
+// recordStore also writes the store's original snapshot in the same transaction.
 func (r *Repo) Upsert(ctx context.Context, games []*models.Game, recordStore bool) error {
 	tx, err := r.conn.BeginTx(ctx, nil)
 	if err != nil {
@@ -173,7 +173,7 @@ func (r *Repo) Upsert(ctx context.Context, games []*models.Game, recordStore boo
 
 	stmt, err := tx.PrepareContext(ctx, query)
 	if err != nil {
-		return fmt.Errorf("erro ao preparar upsert: %w", err)
+		return fmt.Errorf("error preparing upsert: %w", err)
 	}
 	defer stmt.Close()
 
@@ -212,7 +212,7 @@ func (r *Repo) Upsert(ctx context.Context, games []*models.Game, recordStore boo
 			g.Added, g.Modified,
 		)
 		if err != nil {
-			return fmt.Errorf("erro ao inserir jogo %s: %w", g.Name, err)
+			return fmt.Errorf("error inserting game %s: %w", g.Name, err)
 		}
 		if recordStore {
 			if err := storemeta.Save(ctx, tx, g); err != nil {
@@ -224,7 +224,7 @@ func (r *Repo) Upsert(ctx context.Context, games []*models.Game, recordStore boo
 	return tx.Commit()
 }
 
-// Search realiza busca rápida usando a tabela virtual FTS5.
+// Search performs a fast search using the FTS5 virtual table.
 func (r *Repo) Search(ctx context.Context, term string, limit int) ([]*models.Game, error) {
 	if limit <= 0 {
 		limit = 100
@@ -241,7 +241,7 @@ func (r *Repo) Search(ctx context.Context, term string, limit int) ([]*models.Ga
 
 	rows, err := r.conn.QueryContext(ctx, query, term+"*", limit)
 	if err != nil {
-		return nil, fmt.Errorf("erro na busca FTS5: %w", err)
+		return nil, fmt.Errorf("FTS5 search error: %w", err)
 	}
 	defer rows.Close()
 
@@ -260,8 +260,8 @@ func (r *Repo) Search(ctx context.Context, term string, limit int) ([]*models.Ga
 	return result, nil
 }
 
-// List devolve a biblioteca visível para a UI. O filtro aceita "all",
-// "installed", "favorites" e "recent"; valores desconhecidos caem em "all".
+// List returns the library as shown by the UI. The filter accepts "all",
+// "installed", "favorites", and "recent"; unknown values fall back to "all".
 func (r *Repo) List(ctx context.Context, filter string, limit int) ([]*models.Game, error) {
 	if limit <= 0 {
 		limit = 1000
@@ -283,7 +283,7 @@ func (r *Repo) List(ctx context.Context, filter string, limit int) ([]*models.Ga
 		gameColumns, where, order)
 	rows, err := r.conn.QueryContext(ctx, query, limit)
 	if err != nil {
-		return nil, fmt.Errorf("erro ao listar jogos: %w", err)
+		return nil, fmt.Errorf("error listing games: %w", err)
 	}
 	defer rows.Close()
 
@@ -298,7 +298,7 @@ func (r *Repo) List(ctx context.Context, filter string, limit int) ([]*models.Ga
 	return games, rows.Err()
 }
 
-// Get carrega todos os metadados de um jogo pelo ID interno.
+// Get loads all of a game's metadata by its internal ID.
 func (r *Repo) Get(ctx context.Context, id string) (*models.Game, error) {
 	query := fmt.Sprintf(`SELECT %s FROM games WHERE id = ?;`, gameColumns)
 	game, err := scanGame(r.conn.QueryRowContext(ctx, query, id))
@@ -311,24 +311,24 @@ func (r *Repo) Get(ctx context.Context, id string) (*models.Game, error) {
 	return game, nil
 }
 
-// DeleteByGameIDPrefix remove jogos de uma fonte cujo GameID comece pelo
-// prefixo informado. É usado ao remover uma pasta local/ROM para não deixar
-// cartões órfãos na biblioteca.
+// DeleteByGameIDPrefix removes games from a source whose GameID starts with the
+// given prefix. It is used when removing a local folder/ROM so no orphaned cards
+// are left in the library.
 func (r *Repo) DeleteByGameIDPrefix(ctx context.Context, source, prefix string) (int64, error) {
 	result, err := r.conn.ExecContext(ctx, `
 DELETE FROM games
 WHERE source = ? AND substr(game_id, 1, length(?)) = ?;`, source, prefix, prefix)
 	if err != nil {
-		return 0, fmt.Errorf("remover jogos de %s: %w", source, err)
+		return 0, fmt.Errorf("remove games from %s: %w", source, err)
 	}
 	return result.RowsAffected()
 }
 
-// UpdateMetadata grava apenas os campos enriquecidos por provedores de
-// metadados, preservando estado de instalação, progresso e flags do usuário.
+// UpdateMetadata writes only the fields enriched by metadata providers,
+// preserving installation state, progress, and user flags.
 func (r *Repo) UpdateMetadata(ctx context.Context, game *models.Game) error {
 	if game == nil || game.ID == "" {
-		return fmt.Errorf("jogo inválido para atualizar metadados")
+		return fmt.Errorf("invalid game to update metadata")
 	}
 
 	genresJSON, _ := json.Marshal(game.Genres)
@@ -376,7 +376,7 @@ WHERE id = ?;`,
 		game.ID,
 	)
 	if err != nil {
-		return fmt.Errorf("atualizar metadados de %s: %w", game.Name, err)
+		return fmt.Errorf("update metadata for %s: %w", game.Name, err)
 	}
 	if affected, err := result.RowsAffected(); err == nil && affected == 0 {
 		return ErrNotFound
@@ -384,12 +384,12 @@ WHERE id = ?;`,
 	return nil
 }
 
-// UpdateDetails grava os campos editáveis na janela de propriedades.
-// Diferente de UpdateMetadata, campos vazios são limpos de propósito: o
-// usuário está confirmando o estado final do formulário.
+// UpdateDetails writes the editable fields from the properties window.
+// Unlike UpdateMetadata, empty fields are cleared on purpose: the user is
+// confirming the form's final state.
 func (r *Repo) UpdateDetails(ctx context.Context, game *models.Game) error {
 	if game == nil || game.ID == "" {
-		return fmt.Errorf("jogo inválido para atualizar")
+		return fmt.Errorf("invalid game to update")
 	}
 
 	genresJSON, _ := json.Marshal(game.Genres)
@@ -441,7 +441,7 @@ WHERE id = ?;`,
 		game.ID,
 	)
 	if err != nil {
-		return fmt.Errorf("atualizar propriedades de %s: %w", game.Name, err)
+		return fmt.Errorf("update properties for %s: %w", game.Name, err)
 	}
 	if affected, err := result.RowsAffected(); err == nil && affected == 0 {
 		return ErrNotFound
@@ -449,7 +449,7 @@ WHERE id = ?;`,
 	return nil
 }
 
-// SetArtwork atualiza um campo de arte escolhido explicitamente.
+// SetArtwork updates one explicitly selected artwork field.
 func (r *Repo) SetArtwork(ctx context.Context, id, field, image string) error {
 	var column string
 	switch field {
@@ -462,7 +462,7 @@ func (r *Repo) SetArtwork(ctx context.Context, id, field, image string) error {
 	case "logo":
 		column = "logo_image"
 	default:
-		return fmt.Errorf("campo de imagem desconhecido")
+		return fmt.Errorf("unknown image field")
 	}
 	result, err := r.conn.ExecContext(ctx, "UPDATE games SET "+column+" = ?, modified = CURRENT_TIMESTAMP WHERE id = ?", image, id)
 	if err != nil {

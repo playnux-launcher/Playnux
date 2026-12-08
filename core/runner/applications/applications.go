@@ -1,4 +1,4 @@
-// Package applications resolves the external clients approved by the Core.
+// Package applications resolves the external clients declared by plugins.
 package applications
 
 import (
@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/playnux/core/store"
@@ -19,22 +20,56 @@ type application struct {
 	scheme   string
 }
 
-var catalog = map[store.ApplicationID]application{
-	store.AppSteam:     {"Steam", []string{"steam"}, "com.valvesoftware.Steam", "steam"},
-	store.AppHeroic:    {"Heroic", []string{"heroic", "heroic-games-launcher"}, "com.heroicgameslauncher.hgl", "heroic"},
-	store.AppLegendary: {"Legendary", []string{"legendary"}, "", ""},
-	store.AppWine:      {"Wine", []string{"wine"}, "", ""},
+// Registry keeps the catalog built from the plugin manifests. The Core knows no
+// Steam, Heroic, or Legendary: it only resolves what was declared.
+type Registry struct {
+	mu      sync.RWMutex
+	catalog map[store.ApplicationID]application
 }
 
-func Name(id store.ApplicationID) string {
-	return catalog[id].name
+func NewRegistry() *Registry {
+	return &Registry{catalog: make(map[store.ApplicationID]application)}
 }
 
-func Command(id store.ApplicationID, args ...string) (string, []string, bool) {
-	app, ok := catalog[id]
+// Register adds a plugin's declarations. The first declaration of an ID wins,
+// so two plugins that use the same client do not duplicate the status in the
+// interface.
+func (r *Registry) Register(specs []store.ApplicationSpec) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, spec := range specs {
+		if spec.ID == "" {
+			continue
+		}
+		if _, exists := r.catalog[spec.ID]; exists {
+			continue
+		}
+		r.catalog[spec.ID] = application{
+			name:     spec.Name,
+			binaries: append([]string(nil), spec.Binaries...),
+			flatpak:  spec.Flatpak,
+			scheme:   spec.Scheme,
+		}
+	}
+}
+
+func (r *Registry) Name(id store.ApplicationID) string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.catalog[id].name
+}
+
+func (r *Registry) Command(id store.ApplicationID, args ...string) (string, []string, bool) {
+	r.mu.RLock()
+	app, ok := r.catalog[id]
+	r.mu.RUnlock()
 	if !ok {
 		return "", nil, false
 	}
+	return resolve(app, args...)
+}
+
+func resolve(app application, args ...string) (string, []string, bool) {
 	for _, binary := range app.binaries {
 		if command, err := exec.LookPath(binary); err == nil {
 			return command, args, true

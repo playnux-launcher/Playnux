@@ -1,0 +1,309 @@
+package app
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/playnux/core/catalog"
+	"github.com/playnux/core/pluginapi"
+)
+
+func pluginArchive(t *testing.T, manifest pluginapi.Manifest, so []byte) []byte {
+	t.Helper()
+	var buffer bytes.Buffer
+	writer := zip.NewWriter(&buffer)
+	manifestFile, err := writer.Create("plugin.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.NewEncoder(manifestFile).Encode(manifest); err != nil {
+		t.Fatal(err)
+	}
+	soFile, err := writer.Create("plugin.so")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := soFile.Write(so); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buffer.Bytes()
+}
+
+func testPluginManifest(id string) pluginapi.Manifest {
+	return pluginapi.Manifest{
+		APIVersion: pluginapi.SupportedAPIVersion,
+		ID:         id,
+		Name:       id,
+		Version:    "1.0.0",
+		Kind:       pluginapi.KindStore,
+	}
+}
+
+func catalogServer(t *testing.T, archive []byte, manifest pluginapi.Manifest) *httptest.Server {
+	t.Helper()
+	digest := sha256.Sum256(archive)
+	mux := http.NewServeMux()
+	var server *httptest.Server
+	mux.HandleFunc("/registry.json", func(w http.ResponseWriter, r *http.Request) {
+		registry := catalog.Registry{
+			SchemaVersion: 1,
+			Entries: []catalog.RegistryEntry{{
+				ID:          manifest.ID,
+				Name:        manifest.Name,
+				Category:    catalog.CategoryStore,
+				Version:     manifest.Version,
+				DownloadURL: server.URL + "/plugin.zip",
+				SHA256:      hex.EncodeToString(digest[:]),
+			}},
+		}
+		_ = json.NewEncoder(w).Encode(registry)
+	})
+	mux.HandleFunc("/plugin.zip", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(archive)
+	})
+	server = httptest.NewTLSServer(mux)
+	return server
+}
+
+func newCatalogApp(t *testing.T, pluginDir string) *App {
+	t.Helper()
+	if err := os.MkdirAll(pluginDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	core, err := NewWithProviders(":memory:", nil, nil)
+	if err != nil {
+		t.Fatalf("NewWithProviders: %v", err)
+	}
+	t.Cleanup(func() { _ = core.Close() })
+	return core
+}
+
+func TestPluginCatalogInstallsAndRemovesVerifiedPackage(t *testing.T) {
+	pluginDir := t.TempDir()
+	manifest := testPluginManifest("demo-store")
+	archive := pluginArchive(t, manifest, []byte("fake so"))
+	server := catalogServer(t, archive, manifest)
+	defer server.Close()
+
+	t.Setenv("PLAYNUX_PLUGIN_DIR", pluginDir)
+	t.Setenv("PLAYNUX_CATALOG_URL", server.URL+"/registry.json")
+	core := newCatalogApp(t, pluginDir)
+	core.catalogClient = server.Client()
+	ctx := context.Background()
+
+	list, err := core.PluginCatalog(ctx)
+	if err != nil {
+		t.Fatalf("PluginCatalog: %v", err)
+	}
+	if list.Warning != "" || len(list.Items) != 1 || list.Items[0].Installed {
+		t.Fatalf("initial catalog = %+v", list)
+	}
+
+	if err := core.InstallPlugin(ctx, "demo-store"); err != nil {
+		t.Fatalf("InstallPlugin: %v", err)
+	}
+	installed, err := os.ReadFile(filepath.Join(pluginDir, "demo-store", "plugin.json"))
+	if err != nil {
+		t.Fatalf("plugin.json was not installed: %v", err)
+	}
+	if !strings.Contains(string(installed), `"demo-store"`) {
+		t.Fatalf("unexpected plugin.json: %s", installed)
+	}
+
+	list, err = core.PluginCatalog(ctx)
+	if err != nil {
+		t.Fatalf("PluginCatalog after install: %v", err)
+	}
+	if len(list.Items) != 1 || !list.Items[0].Installed || list.Items[0].InstalledVersion != "1.0.0" {
+		t.Fatalf("catalog after install = %+v", list)
+	}
+
+	if err := core.RemovePlugin(ctx, "demo-store"); err != nil {
+		t.Fatalf("RemovePlugin: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(pluginDir, "demo-store")); !os.IsNotExist(err) {
+		t.Fatalf("plugin is still on disk after removal: %v", err)
+	}
+	if err := core.RemovePlugin(ctx, "demo-store"); err == nil {
+		t.Fatal("removing a missing plugin should fail")
+	}
+}
+
+func TestInstallPluginPackageFromDisk(t *testing.T) {
+	pluginDir := t.TempDir()
+	manifest := testPluginManifest("local-store")
+	archive := pluginArchive(t, manifest, []byte("fake so"))
+	packagePath := filepath.Join(t.TempDir(), "local-store.zip")
+	if err := os.WriteFile(packagePath, archive, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("PLAYNUX_PLUGIN_DIR", pluginDir)
+	core := newCatalogApp(t, pluginDir)
+	if err := core.InstallPluginPackage(context.Background(), packagePath); err != nil {
+		t.Fatalf("InstallPluginPackage: %v", err)
+	}
+	installed, err := os.ReadFile(filepath.Join(pluginDir, "local-store", "plugin.json"))
+	if err != nil {
+		t.Fatalf("plugin.json was not installed: %v", err)
+	}
+	if !strings.Contains(string(installed), `"local-store"`) {
+		t.Fatalf("unexpected plugin.json: %s", installed)
+	}
+	if _, err := os.Stat(filepath.Join(pluginDir, "local-store", "plugin.so")); err != nil {
+		t.Fatalf("plugin.so was not installed: %v", err)
+	}
+}
+
+func TestPluginCatalogRejectsPackageWithWrongID(t *testing.T) {
+	pluginDir := t.TempDir()
+	archive := pluginArchive(t, testPluginManifest("another-store"), []byte("fake so"))
+	server := catalogServer(t, archive, testPluginManifest("demo-store"))
+	defer server.Close()
+
+	t.Setenv("PLAYNUX_PLUGIN_DIR", pluginDir)
+	t.Setenv("PLAYNUX_CATALOG_URL", server.URL+"/registry.json")
+	core := newCatalogApp(t, pluginDir)
+	core.catalogClient = server.Client()
+
+	err := core.InstallPlugin(context.Background(), "demo-store")
+	if err == nil || !strings.Contains(err.Error(), "declares plugin") {
+		t.Fatalf("package with a swapped id = %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(pluginDir, "demo-store")); !os.IsNotExist(statErr) {
+		t.Fatalf("invalid install left files behind: %v", statErr)
+	}
+}
+
+func TestExtractPackageRejectsUnsafePaths(t *testing.T) {
+	var buffer bytes.Buffer
+	writer := zip.NewWriter(&buffer)
+	file, err := writer.Create("../escape.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = file.Write([]byte("nope"))
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := extractPackage(buffer.Bytes(), t.TempDir()); err == nil {
+		t.Fatal("path with .. should be rejected")
+	}
+}
+
+func themeArchive(t *testing.T, manifest pluginapi.Manifest, files map[string]string) []byte {
+	t.Helper()
+	var buffer bytes.Buffer
+	writer := zip.NewWriter(&buffer)
+	manifestFile, err := writer.Create("plugin.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.NewEncoder(manifestFile).Encode(manifest); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range files {
+		file, err := writer.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := file.Write([]byte(content)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buffer.Bytes()
+}
+
+func testThemeManifest() pluginapi.Manifest {
+	return pluginapi.Manifest{
+		APIVersion: pluginapi.SupportedAPIVersion,
+		ID:         "steam-theme",
+		Name:       "Steam",
+		Version:    "1.0.0",
+		Kind:       pluginapi.KindTheme,
+		Style:      "theme.css",
+	}
+}
+
+func installThemePackage(t *testing.T, core *App, archive []byte) error {
+	t.Helper()
+	packagePath := filepath.Join(t.TempDir(), "theme.zip")
+	if err := os.WriteFile(packagePath, archive, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return core.InstallPluginPackage(context.Background(), packagePath)
+}
+
+func TestThemePackageInstallsNextToPlugins(t *testing.T) {
+	pluginDir := filepath.Join(t.TempDir(), "plugins")
+	archive := themeArchive(t, testThemeManifest(), map[string]string{"theme.css": "body{--accent:#66c0f4}"})
+	t.Setenv("PLAYNUX_PLUGIN_DIR", pluginDir)
+	core := newCatalogApp(t, pluginDir)
+
+	if err := installThemePackage(t, core, archive); err != nil {
+		t.Fatalf("install theme: %v", err)
+	}
+	themesDir, err := ThemesDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(themesDir, "steam-theme", "theme.css")); err != nil {
+		t.Fatalf("theme.css was not installed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(pluginDir, "steam-theme")); !os.IsNotExist(err) {
+		t.Fatalf("theme was installed as a plugin: %v", err)
+	}
+
+	themes, err := core.Themes(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(themes) != 2 || themes[1].ID != ThemePluginPrefix+"steam-theme" || themes[1].Stylesheet != "/plugin-theme/steam-theme.css?v=1.0.0" {
+		t.Fatalf("themes = %+v", themes)
+	}
+
+	if err := core.RemovePlugin(context.Background(), "steam-theme"); err != nil {
+		t.Fatalf("remove theme: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(themesDir, "steam-theme")); !os.IsNotExist(err) {
+		t.Fatalf("theme is still on disk: %v", err)
+	}
+}
+
+func TestThemePackageRejectsCodeAndMissingStylesheet(t *testing.T) {
+	tests := []struct {
+		name    string
+		files   map[string]string
+		wantErr string
+	}{
+		{"missing stylesheet", map[string]string{"other.css": "body{}"}, "theme.css"},
+		{"ships code", map[string]string{"theme.css": "body{}", "plugin.so": "fake"}, "ships code"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			pluginDir := filepath.Join(t.TempDir(), "plugins")
+			t.Setenv("PLAYNUX_PLUGIN_DIR", pluginDir)
+			core := newCatalogApp(t, pluginDir)
+			err := installThemePackage(t, core, themeArchive(t, testThemeManifest(), test.files))
+			if err == nil || !strings.Contains(err.Error(), test.wantErr) {
+				t.Fatalf("error = %v, expected it to mention %q", err, test.wantErr)
+			}
+		})
+	}
+}

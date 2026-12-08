@@ -2,57 +2,92 @@ package app
 
 import (
 	"context"
-	"strconv"
-	"strings"
 
-	"github.com/playnux/core/metadata/anticheat"
-	"github.com/playnux/core/metadata/protondb"
+	"github.com/playnux/core/pluginapi"
 )
 
-// GameCompatibility groups the online compatibility intelligence shown in the
-// game details panel. Network failures are reported inside the payload so the
-// game still opens normally.
-type GameCompatibility struct {
-	ProtonDB  *protondb.Intelligence `json:"protondb,omitempty"`
-	AntiCheat *anticheat.Info        `json:"anticheat,omitempty"`
+// CompatibilityField is a value produced by a compatibility plugin. The Core
+// does not interpret the content: it only carries the key declared in the
+// manifest, the type, and the value returned by the plugin.
+type CompatibilityField struct {
+	Key      string              `json:"key"`
+	Label    string              `json:"label"`
+	Type     pluginapi.ValueType `json:"type"`
+	Slot     string              `json:"slot,omitempty"`
+	Priority int                 `json:"priority,omitempty"`
+	Value    any                 `json:"value,omitempty"`
 }
 
-// GameCompatibility fetches ProtonDB reports for Steam games and anti-cheat
-// status for PC games. Results are cached by the underlying clients.
+// CompatibilityBlock groups a plugin's values for one game. The frontend
+// decides where to render them: in the slot reserved by the theme or at the end
+// of the description.
+type CompatibilityBlock struct {
+	PluginID string               `json:"plugin_id"`
+	Name     string               `json:"name"`
+	Fields   []CompatibilityField `json:"fields"`
+	Error    string               `json:"error,omitempty"`
+}
+
+// GameCompatibility gathers the game's compatibility blocks. Network failures
+// stay inside the block so the game screen keeps opening normally.
+type GameCompatibility struct {
+	Blocks []CompatibilityBlock `json:"blocks"`
+}
+
+// GameCompatibility queries every registered compatibility plugin.
 func (c *App) GameCompatibility(ctx context.Context, id string) (GameCompatibility, error) {
 	game, err := c.GetGame(ctx, id)
 	if err != nil {
 		return GameCompatibility{}, err
 	}
-	result := GameCompatibility{}
-
-	if game.PluginID == "steam" {
-		if _, err := strconv.ParseUint(game.GameID, 10, 64); err == nil {
-			intel, fetchErr := c.protonDB.Fetch(ctx, game.GameID)
-			if fetchErr != nil {
-				intel = protondb.Intelligence{
-					AppID: game.GameID,
-					URL:   "https://www.protondb.com/app/" + game.GameID,
-					Error: fetchErr.Error(),
-				}
-			}
-			for _, platform := range game.Platforms {
-				if strings.EqualFold(strings.TrimSpace(platform), "linux") {
-					intel.NativeAvailable = true
-				}
-			}
-			result.ProtonDB = &intel
-		}
+	ref := pluginapi.GameRef{
+		ID:        game.ID,
+		PluginID:  game.PluginID,
+		GameID:    game.GameID,
+		Name:      game.Name,
+		Platforms: game.Platforms,
 	}
-
-	switch game.PluginID {
-	case "steam", "gog", "epic", "linux":
-		info, lookupErr := c.antiCheat.Lookup(ctx, game.Name, game.PluginID, game.GameID)
+	result := GameCompatibility{Blocks: []CompatibilityBlock{}}
+	for _, plugin := range c.compatibilityPlugins() {
+		manifest := plugin.Manifest()
+		values, lookupErr := plugin.Lookup(ctx, ref)
 		if lookupErr != nil {
-			info = anticheat.Info{Error: lookupErr.Error()}
+			result.Blocks = append(result.Blocks, CompatibilityBlock{
+				PluginID: manifest.ID,
+				Name:     manifest.Name,
+				Error:    lookupErr.Error(),
+			})
+			continue
 		}
-		result.AntiCheat = &info
+		block := CompatibilityBlock{PluginID: manifest.ID, Name: manifest.Name}
+		for _, field := range manifest.DataFields {
+			if field.Entity != pluginapi.EntityGame {
+				continue
+			}
+			value, ok := values[field.Key]
+			if !ok || value == nil {
+				continue
+			}
+			block.Fields = append(block.Fields, CompatibilityField{
+				Key:      field.Key,
+				Label:    field.Label,
+				Type:     field.Type,
+				Slot:     field.Slot,
+				Priority: field.Priority,
+				Value:    value,
+			})
+		}
+		// A plugin that does not apply to the game returns nil and is not shown.
+		if len(block.Fields) == 0 {
+			continue
+		}
+		result.Blocks = append(result.Blocks, block)
 	}
-
 	return result, nil
+}
+
+func (c *App) compatibilityPlugins() []pluginapi.CompatibilityPlugin {
+	c.metadataMu.Lock()
+	defer c.metadataMu.Unlock()
+	return c.compatibility
 }

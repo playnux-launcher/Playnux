@@ -11,7 +11,6 @@ import (
 
 	"github.com/playnux/core/models"
 	"github.com/playnux/core/store"
-	linuxstore "github.com/playnux/core/store/builtins/linux"
 )
 
 type fakeChecker struct {
@@ -39,6 +38,13 @@ type fakeSink struct {
 func (f *fakeSink) Sleep(game *models.Game) { f.slept <- game }
 func (f *fakeSink) Wake(game *models.Game)  { f.woke <- game }
 
+type localProvider struct{ fakeProvider }
+
+func (localProvider) ID() string { return "linux" }
+func (localProvider) LaunchCommand(game *models.Game) (string, []string, error) {
+	return game.Executable, nil, nil
+}
+
 type fakeProvider struct{}
 
 func (fakeProvider) ID() string   { return "fake" }
@@ -53,6 +59,10 @@ func (fakeProvider) FetchLibrary(context.Context) ([]*models.Game, error) {
 func (fakeProvider) LaunchCommand(*models.Game) (string, []string, error) {
 	return "true", nil, nil
 }
+func (fakeProvider) InstallCommand(*models.Game) (string, []string, error) {
+	return "", nil, nil
+}
+
 func (fakeProvider) UninstallCommand(*models.Game) (string, []string, error) {
 	return "true", nil, nil
 }
@@ -74,20 +84,20 @@ func TestLaunchSleepsAndWakesWithProcess(t *testing.T) {
 	select {
 	case got := <-sink.slept:
 		if got.ID != game.ID {
-			t.Fatalf("sleep de %q, quer %q", got.ID, game.ID)
+			t.Fatalf("sleep for %q, want %q", got.ID, game.ID)
 		}
 	case <-time.After(time.Second):
-		t.Fatal("Deep Sleep não foi ativado")
+		t.Fatal("Deep Sleep was not enabled")
 	}
 
 	checker.set(false)
 	select {
 	case got := <-sink.woke:
 		if got.ID != game.ID {
-			t.Fatalf("wake de %q, quer %q", got.ID, game.ID)
+			t.Fatalf("wake for %q, want %q", got.ID, game.ID)
 		}
 	case <-time.After(time.Second):
-		t.Fatal("Deep Sleep não foi desativado")
+		t.Fatal("Deep Sleep was not disabled")
 	}
 }
 
@@ -105,7 +115,7 @@ func TestLaunchRejectsDuplicateWhileMonitoring(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := instance.Launch(game); err == nil {
-		t.Fatal("esperava erro ao lançar o mesmo jogo duas vezes")
+		t.Fatal("expected an error when launching the same game twice")
 	}
 	checker.set(false)
 	<-time.After(50 * time.Millisecond)
@@ -115,7 +125,7 @@ func TestLaunchReportsUnknownStore(t *testing.T) {
 	instance := New(nil, nil, nil)
 	instance.Close()
 	if err := instance.Launch(&models.Game{PluginID: "missing", Name: "X"}); err == nil {
-		t.Fatal("esperava erro para loja desconhecida")
+		t.Fatal("expected an error for an unknown store")
 	}
 }
 
@@ -128,7 +138,7 @@ func TestLaunchLocalGameUsesInstallDirectory(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "asset.txt"), []byte("game data"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	instance := New(map[string]store.StoreProvider{"linux": linuxstore.NewProvider()}, &fakeChecker{}, nil)
+	instance := New(map[string]store.StoreProvider{"linux": localProvider{}}, &fakeChecker{}, nil)
 	defer instance.Close()
 	game := &models.Game{
 		ID: "local-game", PluginID: "linux", Name: "Local Game",
@@ -145,7 +155,7 @@ func TestLaunchLocalGameUsesInstallDirectory(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatal("o jogo não encontrou o arquivo relativo ao diretório de instalação")
+	t.Fatal("the game did not find the file relative to the install directory")
 }
 
 type diagnosticSink struct {
@@ -159,19 +169,19 @@ func TestLaunchReportsProcessFailureWithDiagnostics(t *testing.T) {
 	sink := &diagnosticSink{failed: make(chan string, 1)}
 	instance := New(map[string]store.StoreProvider{"fake": fakeProvider{}}, &fakeChecker{}, sink)
 	defer instance.Close()
-	game := &models.Game{ID: "broken", PluginID: "fake", Name: "Erro de teste"}
+	game := &models.Game{ID: "broken", PluginID: "fake", Name: "Test failure"}
 	if err := instance.LaunchWithOptions(game, Options{
 		Command:     "/bin/sh",
-		CommandArgs: []string{"-c", "printf '%s\\n' 'runtime ausente' >&2; exit 7"},
+		CommandArgs: []string{"-c", "printf '%s\\n' 'runtime missing' >&2; exit 7"},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case message := <-sink.failed:
-		if !strings.Contains(message, "exit status 7") || !strings.Contains(message, "runtime ausente") {
-			t.Fatalf("diagnóstico = %q", message)
+		if !strings.Contains(message, "exit status 7") || !strings.Contains(message, "runtime missing") {
+			t.Fatalf("diagnostics = %q", message)
 		}
 	case <-time.After(time.Second):
-		t.Fatal("erro assíncrono não foi registrado")
+		t.Fatal("the asynchronous error was not recorded")
 	}
 }

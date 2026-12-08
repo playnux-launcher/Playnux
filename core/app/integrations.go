@@ -9,12 +9,15 @@ import (
 
 	"github.com/playnux/core/database"
 	"github.com/playnux/core/metadata"
-	"github.com/playnux/core/metadata/factory"
 	"github.com/playnux/core/models"
-	"github.com/playnux/core/store/builtins/steam"
+	"github.com/playnux/core/pluginapi"
+	"github.com/playnux/core/store"
 )
 
-const metadataPolicyKey = "metadata.policy"
+const (
+	metadataPolicyKey     = "metadata.policy"
+	metadataSessionPrefix = "metadata:"
+)
 
 type MetadataPolicy struct {
 	Automatic bool     `json:"automatic"`
@@ -30,7 +33,7 @@ type MetadataSettings struct {
 }
 
 func (c *App) MetadataPolicy(ctx context.Context) (MetadataPolicy, error) {
-	policy := MetadataPolicy{Sources: metadata.DefaultSources(), Mode: metadata.ModeMissing}
+	policy := MetadataPolicy{Sources: c.metadataSources(), Mode: metadata.ModeMissing}
 	raw, err := c.db.GetSetting(ctx, metadataPolicyKey)
 	if errors.Is(err, database.ErrSettingNotFound) {
 		return policy, nil
@@ -49,36 +52,40 @@ func (c *App) MetadataSettings(ctx context.Context) (MetadataSettings, error) {
 	if err != nil {
 		return MetadataSettings{}, err
 	}
-	c.metadataMu.Lock()
-	defer c.metadataMu.Unlock()
-	saved := make(map[string]bool, 2)
-	for _, id := range []string{"igdb", "steamgriddb"} {
-		session, err := c.providerCredentials(ctx, id)
+	service := c.metadataService()
+	saved := make(map[string]bool)
+	for _, manifest := range c.plugins.Manifests() {
+		if manifest.Kind != pluginapi.KindMetadata {
+			continue
+		}
+		session, err := c.providerCredentials(ctx, manifest.ID)
 		if err != nil {
 			return MetadataSettings{}, err
 		}
-		saved[id] = session.APIKey != ""
+		saved[manifest.ID] = session.APIKey != ""
 	}
 	return MetadataSettings{
-		Policy: policy, SavedKeys: saved,
-		IGDB: c.metadata.Info != nil, SteamGridDB: c.metadata.Art != nil,
+		Policy:      policy,
+		SavedKeys:   saved,
+		IGDB:        service.ConfiguredCapability(pluginapi.CapabilityInfo),
+		SteamGridDB: service.ConfiguredCapability(pluginapi.CapabilityArtwork),
 	}, nil
 }
 
-func validateMetadataPolicy(policy MetadataPolicy) error {
+func (c *App) validateMetadataPolicy(policy MetadataPolicy) error {
 	if policy.Mode != metadata.ModeMissing && policy.Mode != metadata.ModeReplace {
-		return fmt.Errorf("selecione uma regra de atualização válida")
+		return fmt.Errorf("select a valid update rule")
 	}
 	if len(policy.Sources) == 0 {
-		return fmt.Errorf("selecione ao menos uma fonte")
+		return fmt.Errorf("select at least one source")
 	}
 	allowed := make(map[string]bool)
-	for _, source := range metadata.DefaultSources() {
+	for _, source := range c.metadataSources() {
 		allowed[source] = true
 	}
 	for _, source := range policy.Sources {
 		if !allowed[source] {
-			return fmt.Errorf("fonte de metadados desconhecida ou duplicada")
+			return fmt.Errorf("unknown or duplicate metadata source")
 		}
 		delete(allowed, source)
 	}
@@ -86,7 +93,7 @@ func validateMetadataPolicy(policy MetadataPolicy) error {
 }
 
 func (c *App) SaveMetadataPolicy(ctx context.Context, policy MetadataPolicy) error {
-	if err := validateMetadataPolicy(policy); err != nil {
+	if err := c.validateMetadataPolicy(policy); err != nil {
 		return err
 	}
 	raw, err := json.Marshal(policy)
@@ -96,21 +103,96 @@ func (c *App) SaveMetadataPolicy(ctx context.Context, policy MetadataPolicy) err
 	return c.db.SetSetting(ctx, metadataPolicyKey, string(raw))
 }
 
-func (c *App) loadMetadataProviders(ctx context.Context) error {
-	igdb, err := c.providerCredentials(ctx, "igdb")
-	if err != nil {
-		return err
+// metadataSources lists the store and the registered metadata plugins. The
+// registration order defines the initial priority shown in the interface.
+func (c *App) metadataSources() []string {
+	sources := []string{metadata.SourceStore}
+	for _, manifest := range c.plugins.Manifests() {
+		if manifest.Kind == pluginapi.KindMetadata {
+			sources = append(sources, manifest.ID)
+		}
 	}
-	grid, err := c.providerCredentials(ctx, "steamgriddb")
-	if err != nil {
-		return err
+	return sources
+}
+
+// loadPlugins applies the saved settings to each registered plugin and swaps
+// the services in use. It must be called with metadataMu locked, except during
+// initialization.
+func (c *App) loadPlugins(ctx context.Context) error {
+	metadataPlugins := make([]pluginapi.MetadataPlugin, 0)
+	compatibilityPlugins := make([]pluginapi.CompatibilityPlugin, 0)
+	configured := make(map[string]bool)
+	for _, registered := range c.plugins.All() {
+		manifest := registered.Manifest()
+		settings, err := c.loadPluginSettings(ctx, manifest)
+		if err != nil {
+			return err
+		}
+		switch plugin := registered.(type) {
+		case pluginapi.MetadataPlugin:
+			configuredPlugin := plugin.WithSettings(settings)
+			metadataPlugins = append(metadataPlugins, configuredPlugin)
+			configured[manifest.ID] = configuredPlugin.Configured()
+		case pluginapi.CompatibilityPlugin:
+			configuredPlugin := plugin.WithSettings(settings)
+			compatibilityPlugins = append(compatibilityPlugins, configuredPlugin)
+			configured[manifest.ID] = configuredPlugin.Configured()
+		}
 	}
-	c.metadata = factory.New(igdb.AccountID, igdb.APIKey, grid.APIKey)
+	c.metadata = &metadata.Service{Plugins: metadataPlugins}
+	c.compatibility = compatibilityPlugins
+	c.configured = configured
 	return nil
 }
 
+func (c *App) metadataPlugin(id string) (pluginapi.MetadataPlugin, bool) {
+	registered, ok := c.plugins.Get(id)
+	if !ok {
+		return nil, false
+	}
+	plugin, ok := registered.(pluginapi.MetadataPlugin)
+	if !ok {
+		return nil, false
+	}
+	return plugin, true
+}
+
+// settingsFromSession builds the manifest values from the vault. New sessions
+// store a map per key; older sessions keep working with the identifier and
+// secret mapping. Secret fields never leave the Core: they reach the plugin
+// only to configure the request.
+func settingsFromSession(manifest pluginapi.Manifest, session *models.Session) map[string]string {
+	settings := make(map[string]string, len(manifest.Settings))
+	if len(session.Settings) > 0 {
+		for _, field := range manifest.Settings {
+			settings[field.Key] = session.Settings[field.Key]
+		}
+		return settings
+	}
+	for _, field := range manifest.Settings {
+		if field.Secret {
+			settings[field.Key] = session.APIKey
+		} else {
+			settings[field.Key] = session.AccountID
+		}
+	}
+	return settings
+}
+
+func settingsFromCredentials(manifest pluginapi.Manifest, clientID, key string) map[string]string {
+	settings := make(map[string]string, len(manifest.Settings))
+	for _, field := range manifest.Settings {
+		if field.Secret {
+			settings[field.Key] = key
+		} else {
+			settings[field.Key] = clientID
+		}
+	}
+	return settings
+}
+
 func (c *App) providerCredentials(ctx context.Context, id string) (*models.Session, error) {
-	session, err := c.db.LoadSession(ctx, "metadata:"+id)
+	session, err := c.db.LoadSession(ctx, metadataSessionPrefix+id)
 	if errors.Is(err, database.ErrSessionNotFound) {
 		return &models.Session{}, nil
 	}
@@ -121,33 +203,46 @@ func (c *App) SetMetadataCredentials(ctx context.Context, id, clientID, key stri
 	c.metadataMu.Lock()
 	defer c.metadataMu.Unlock()
 	clientID, key = strings.TrimSpace(clientID), strings.TrimSpace(key)
-	if id != "igdb" && id != "steamgriddb" {
-		return fmt.Errorf("provedor de metadados desconhecido")
+	plugin, ok := c.metadataPlugin(id)
+	if !ok {
+		return fmt.Errorf("unknown metadata provider")
 	}
+	manifest := plugin.Manifest()
 	if key == "" && clientID == "" {
-		if err := c.db.DeleteSession(ctx, "metadata:"+id); err != nil {
+		if err := c.db.DeleteSession(ctx, pluginSessionKey(manifest)); err != nil {
 			return err
 		}
 	} else {
-		if key == "" || (id == "igdb" && clientID == "") {
-			return fmt.Errorf("preencha as credenciais do provedor")
+		settings := settingsFromCredentials(manifest, clientID, key)
+		for _, field := range manifest.Settings {
+			if field.Required && strings.TrimSpace(settings[field.Key]) == "" {
+				return fmt.Errorf("fill in the provider credentials")
+			}
 		}
-		session := &models.Session{PluginID: "metadata:" + id, AccountID: clientID, APIKey: key}
-		if err := c.db.SaveSession(ctx, session); err != nil {
+		if err := c.storePluginSettings(ctx, manifest, settings); err != nil {
 			return err
 		}
 	}
-	return c.loadMetadataProviders(ctx)
+	return c.loadPlugins(ctx)
 }
 
-func (c *App) ConfigureSteam(ctx context.Context, accountID, key string, clearKey bool) error {
+// ConfigureAccount saves a store's public credentials without opening the
+// WebView. The Core does not know the ID: the UI/composition says which store
+// it is.
+func (c *App) ConfigureAccount(ctx context.Context, storeID, accountID, key string, clearKey bool) error {
 	accountID, key = strings.TrimSpace(accountID), strings.TrimSpace(key)
-	if err := steam.ValidateAccountID(accountID); err != nil {
-		return err
+	provider, ok := c.providers[storeID]
+	if !ok {
+		return fmt.Errorf("store %q is not registered", storeID)
 	}
-	session, err := c.db.LoadSession(ctx, "steam")
+	if validator, ok := provider.(store.AccountIDValidator); ok {
+		if err := validator.ValidateAccountID(accountID); err != nil {
+			return err
+		}
+	}
+	session, err := c.db.LoadSession(ctx, storeID)
 	if errors.Is(err, database.ErrSessionNotFound) {
-		session = &models.Session{PluginID: "steam"}
+		session = &models.Session{PluginID: storeID}
 	} else if err != nil {
 		return err
 	}

@@ -7,19 +7,40 @@ import (
 	"github.com/playnux/core/models"
 	"github.com/playnux/core/runner/launcher"
 	"github.com/playnux/core/runner/wine"
-	"github.com/playnux/core/store/builtins/steam"
+	"github.com/playnux/core/store"
 )
 
-// CompatibilityRunners lista Proton (Steam/GE) e o Wine do sistema. A UI usa
-// essa lista para deixar explícito qual motor iniciará o jogo.
+// CompatibilityRunners lists Proton (Steam/GE) and the system Wine. The UI uses
+// this list to make explicit which engine will start the game.
 func (c *App) CompatibilityRunners(context.Context) []wine.Runner {
-	return wine.DiscoverRunners()
+	return wine.DiscoverRunners(c.compatibilityToolDirectories(), c.runtimeLocations()...)
 }
 
 // applyCompatibility turns the saved launch options into an isolated Proton or
 // Wine invocation when the user picked a custom runner.
 func (c *App) applyCompatibility(game *models.Game, options *launcher.Options) error {
-	return wine.Apply(options, game, c.dataDir)
+	if !c.supportsCompatibility(game) {
+		return nil
+	}
+	return wine.Apply(options, game, c.dataDir, wine.Wiring{
+		InstallLocator:  c.installLocator(game),
+		Locations:       c.runtimeLocations(),
+		ToolDirectories: c.compatibilityToolDirectories(),
+	})
+}
+
+// installLocator returns the store plugin capability that knows where the game
+// is installed. The Core never reads the store client's files directly.
+func (c *App) installLocator(game *models.Game) store.InstallLocator {
+	if game == nil {
+		return nil
+	}
+	provider, ok := c.providers[game.PluginID]
+	if !ok {
+		return nil
+	}
+	locator, _ := provider.(store.InstallLocator)
+	return locator
 }
 
 // WindowsExecutable returns the .exe resolved for this game, if any. The UI
@@ -29,7 +50,7 @@ func (c *App) WindowsExecutable(ctx context.Context, id string) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	return wine.WindowsExecutable(game), nil
+	return wine.WindowsExecutable(game, c.installLocator(game)), nil
 }
 
 func (c *App) configuredRunner(ctx context.Context, game *models.Game, automatic string) string {
@@ -43,25 +64,42 @@ func (c *App) configuredRunner(ctx context.Context, game *models.Game, automatic
 			if info, err := os.Stat(options.ProtonPath); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0 {
 				return name
 			}
-			return name + " (indisponível)"
+			return name + " (unavailable)"
 		}
-		return "Proton indisponível"
+		return "Proton unavailable"
 	case "wine":
-		return "Wine do sistema"
+		return "System Wine"
 	}
 	return automatic
 }
 
-func automaticRunner(game *models.Game) string {
-	if game.PluginID == "linux" && wine.ManualWindowsExecutable(game) != "" {
-		for _, candidate := range wine.DiscoverRunners() {
+// supportsCompatibility asks the plugin whether the game accepts Proton/Wine.
+// Manual games belong to the Core and always accept.
+func (c *App) supportsCompatibility(game *models.Game) bool {
+	if game == nil {
+		return false
+	}
+	if game.PluginID == manualPluginID {
+		return true
+	}
+	provider, ok := c.providers[game.PluginID]
+	if !ok {
+		return false
+	}
+	compat, ok := provider.(store.CompatibilityProvider)
+	return ok && compat.SupportsCompatibility()
+}
+
+func (c *App) automaticRunner(game *models.Game) string {
+	if wine.ManualWindowsExecutable(game) != "" {
+		for _, candidate := range wine.DiscoverRunners(c.compatibilityToolDirectories(), c.runtimeLocations()...) {
 			if candidate.Kind == "proton" {
 				return candidate.Name
 			}
 		}
-		return "Wine do sistema"
+		return "System Wine"
 	}
-	return configuredRuntime(game)
+	return c.configuredRuntime(game)
 }
 
 func (c *App) TrailerSources(ctx context.Context, id string, highQuality bool) ([]string, error) {
@@ -69,7 +107,7 @@ func (c *App) TrailerSources(ctx context.Context, id string, highQuality bool) (
 	if err != nil {
 		return nil, err
 	}
-	if provider, ok := c.providers[game.PluginID].(*steam.SteamProvider); ok {
+	if provider, ok := c.providers[game.PluginID].(store.TrailerProvider); ok {
 		return provider.TrailerSources(ctx, game.GameID, highQuality), nil
 	}
 	return nil, nil

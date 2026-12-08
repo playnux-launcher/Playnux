@@ -1,5 +1,5 @@
-// Package launcher inicia jogos pelas URIs oficiais das lojas e monitora o
-// processo resultante para ativar e desativar o Deep Sleep.
+// Package launcher starts games through the stores' official URIs and monitors
+// the resulting process to enable and disable Deep Sleep.
 package launcher
 
 import (
@@ -14,20 +14,20 @@ import (
 	"github.com/playnux/core/store"
 )
 
-// ProcessChecker informa se o jogo está em execução. Em produção é o Scanner
-// de /proc; nos testes pode ser um fake determinístico.
+// ProcessChecker reports whether the game is running. In production it is the
+// /proc Scanner; in tests it can be a deterministic fake.
 type ProcessChecker interface {
 	Running(game *models.Game) bool
 }
 
-// Sink recebe as transições de estado do gameplay. A camada Wails implementa o
-// congelamento visual; o launcher não conhece detalhes da interface.
+// Sink receives the gameplay state transitions. The Wails layer implements the
+// visual freeze; the launcher knows no interface details.
 type Sink interface {
 	Sleep(game *models.Game)
 	Wake(game *models.Game)
 }
 
-// Launcher mantém no máximo um monitor por jogo.
+// Launcher keeps at most one monitor per game.
 type Launcher struct {
 	providers map[string]store.StoreProvider
 	checker   ProcessChecker
@@ -42,8 +42,8 @@ type Launcher struct {
 	closed  bool
 }
 
-// New cria o lançador. Um sink nil desabilita apenas as notificações de Deep
-// Sleep, útil em testes da inicialização do comando.
+// New creates the launcher. A nil sink disables only the Deep Sleep
+// notifications, which is useful when testing command startup.
 func New(providers map[string]store.StoreProvider, checker ProcessChecker, sink Sink) *Launcher {
 	if checker == nil {
 		checker = noopChecker{}
@@ -59,8 +59,8 @@ func New(providers map[string]store.StoreProvider, checker ProcessChecker, sink 
 	}
 }
 
-// Launch inicia o comando da loja e retorna assim que o processo é criado. O
-// monitor de gameplay continua em background.
+// Launch starts the store command and returns as soon as the process is
+// created. The gameplay monitor keeps running in the background.
 type Options struct {
 	Directory   string            `json:"directory"`
 	Arguments   []string          `json:"arguments"`
@@ -77,14 +77,11 @@ func (l *Launcher) Launch(game *models.Game) error {
 
 func (l *Launcher) LaunchWithOptions(game *models.Game, options Options) error {
 	if game == nil {
-		return fmt.Errorf("launcher: jogo inválido")
+		return fmt.Errorf("launcher: invalid game")
 	}
-	provider, ok := l.providers[game.PluginID]
-	if !ok {
-		return fmt.Errorf("launcher: loja %q não registrada", game.PluginID)
-	}
+	provider := l.providers[game.PluginID]
 	if !l.markRunning(game.ID) {
-		return fmt.Errorf("launcher: %s já está em execução", game.Name)
+		return fmt.Errorf("launcher: %s is already running", game.Name)
 	}
 
 	command := options.Command
@@ -92,19 +89,25 @@ func (l *Launcher) LaunchWithOptions(game *models.Game, options Options) error {
 	if command == "" {
 		// A custom Proton/Wine runner does not need the store client to be
 		// installed; only fall back to the provider when no override exists.
-		var err error
-		command, args, err = provider.LaunchCommand(game)
-		if err != nil {
-			l.unmarkRunning(game.ID)
-			return err
+		if provider != nil {
+			var err error
+			command, args, err = provider.LaunchCommand(game)
+			if err != nil {
+				l.unmarkRunning(game.ID)
+				return err
+			}
+		}
+		if command == "" && strings.TrimSpace(game.Executable) != "" {
+			// Local and manual games carry the ready command in the game itself.
+			command, args = game.Executable, append([]string(nil), game.Arguments...)
 		}
 		if command == "" {
 			l.unmarkRunning(game.ID)
-			return fmt.Errorf("launcher: a loja não informou um comando para %s", game.Name)
+			return fmt.Errorf("launcher: no command provided for %s", game.Name)
 		}
 	}
 	cmd := exec.Command(command, append(args, options.Arguments...)...)
-	if game.PluginID == "linux" && filepath.IsAbs(game.InstallDirectory) {
+	if command == game.Executable && filepath.IsAbs(game.InstallDirectory) {
 		cmd.Dir = game.InstallDirectory
 	}
 	if options.Directory != "" {
@@ -121,7 +124,7 @@ func (l *Launcher) LaunchWithOptions(game *models.Game, options Options) error {
 	cmd.WaitDelay = time.Second
 	if err := cmd.Start(); err != nil {
 		l.unmarkRunning(game.ID)
-		return fmt.Errorf("launcher: falha ao iniciar %s: %w", game.Name, err)
+		return fmt.Errorf("launcher: failed to start %s: %w", game.Name, err)
 	}
 	failed := make(chan struct{})
 	go func() {
@@ -164,7 +167,7 @@ func (tail *stderrTail) Write(data []byte) (int, error) {
 	return n, nil
 }
 
-// Close interrompe os monitores. Os processos dos jogos não são encerrados.
+// Close stops the monitors. The game processes are not terminated.
 func (l *Launcher) Close() {
 	l.mu.Lock()
 	l.closed = true
@@ -191,8 +194,8 @@ func (l *Launcher) monitor(game *models.Game, failed <-chan struct{}) {
 	}
 }
 
-// waitUntilStopped exige algumas leituras negativas seguidas para não acordar
-// a UI em uma troca de processo do Proton ou do launcher da loja.
+// waitUntilStopped requires a few negative reads in a row so the UI is not
+// woken up during a Proton or store launcher process handoff.
 func (l *Launcher) waitUntilStopped(game *models.Game) {
 	missing := 0
 	for !l.isClosed() {

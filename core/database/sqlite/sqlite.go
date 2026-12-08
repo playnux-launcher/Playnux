@@ -13,12 +13,12 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// Open prepara a conexão SQLite, aplica migrações pendentes e devolve a chave
-// local usada para cifrar as sessões das lojas.
+// Open prepares the SQLite connection, applies pending migrations, and returns
+// the local key used to encrypt the store sessions.
 func Open(path string) (*sql.DB, []byte, error) {
 	conn, err := sql.Open("sqlite", path)
 	if err != nil {
-		return nil, nil, fmt.Errorf("erro ao abrir sqlite: %w", err)
+		return nil, nil, fmt.Errorf("error opening sqlite: %w", err)
 	}
 
 	if err := migrateDatabase(conn, path); err != nil {
@@ -32,7 +32,7 @@ func Open(path string) (*sql.DB, []byte, error) {
 		return nil, nil, err
 	}
 
-	// O banco contém tokens de lojas: restringe o acesso ao usuário atual.
+	// The database holds store tokens: restrict access to the current user.
 	if !IsMemoryPath(path) {
 		_ = os.Chmod(path, 0o600)
 	}
@@ -40,8 +40,8 @@ func Open(path string) (*sql.DB, []byte, error) {
 	return conn, key, nil
 }
 
-// sessionKey usa uma chave persistida ao lado do banco. Em bancos em memória
-// (usados em testes) gera uma chave efêmera.
+// sessionKey uses a key persisted next to the database. For in-memory databases
+// (used in tests) it generates an ephemeral key.
 func sessionKey(path string) ([]byte, error) {
 	if IsMemoryPath(path) {
 		key := make([]byte, keySize)
@@ -51,7 +51,7 @@ func sessionKey(path string) ([]byte, error) {
 	return loadOrCreateKey(path + ".key")
 }
 
-// IsMemoryPath informa se o caminho aponta para um banco SQLite em memória.
+// IsMemoryPath reports whether the path points to an in-memory SQLite database.
 func IsMemoryPath(path string) bool {
 	return path == ":memory:" || strings.Contains(path, "mode=memory")
 }

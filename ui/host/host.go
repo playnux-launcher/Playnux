@@ -1,8 +1,8 @@
-// Package host implementa o serviço Wails do Playnux.
+// Package host implements the Playnux Wails service.
 //
-// A regra de negócio fica em core/app; este pacote só traduz as
-// chamadas do frontend, abre a janela de login e aplica o Deep Sleep visual e
-// de memória quando o launcher detecta o processo do jogo.
+// Business logic lives in core/app; this package only translates frontend
+// calls, opens the login window, and applies visual and memory Deep Sleep when
+// the launcher detects the game process.
 package host
 
 import (
@@ -23,9 +23,9 @@ import (
 	"github.com/playnux/core/auth"
 	"github.com/playnux/core/metadata"
 	"github.com/playnux/core/models"
+	"github.com/playnux/core/pluginapi"
 	"github.com/playnux/core/runner/launcher"
 	"github.com/playnux/core/runner/wine"
-	"github.com/playnux/core/store/builtins/emulation"
 	"github.com/playnux/ui/internal/loginbridge"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -36,7 +36,7 @@ const (
 	eventGameplayWake  = "gameplay:wake"
 )
 
-// Host é o serviço registrado no Wails e a ponte de login do Core.
+// Host is the service registered in Wails and the Core login bridge.
 type Host struct {
 	core *app.App
 
@@ -57,18 +57,18 @@ func New(core *app.App) *Host {
 	return &Host{core: core}
 }
 
-// SetCore completa a ligação depois que o Core foi criado com o Host como
-// WebView e sink de gameplay (evita um ciclo de construção). Fica fora do
-// serviço para não virar binding utilizável pelo frontend.
+// SetCore completes the link after the Core is created with the Host as the
+// WebView and gameplay sink (avoiding a construction cycle). It stays outside
+// the service so it does not become a binding exposed to the frontend.
 func SetCore(h *Host, core *app.App) {
 	h.core = core
 }
 
-// ServiceName melhora o nome exibido nos logs do Wails.
+// ServiceName improves the name shown in the Wails logs.
 func (h *Host) ServiceName() string { return "Playnux" }
 
-// Attach liga o serviço à aplicação e à janela principal já criadas. É uma
-// função de pacote (não um método) para não ser exposta como binding.
+// Attach connects the service to the already created application and main
+// window. It is a package function (not a method) so it is not exposed as a binding.
 func Attach(h *Host, app *application.App, window *application.WebviewWindow) {
 	h.mu.Lock()
 	h.app = app
@@ -127,8 +127,8 @@ func (h *Host) SyncStore(storeID string) ([]*models.Game, error) {
 	return h.core.SyncStore(h.appContext(), storeID)
 }
 
-// EnrichGame consulta IGDB/SteamGridDB e devolve o jogo atualizado com
-// sinopse, empresas, nota e trailer.
+// EnrichGame queries IGDB/SteamGridDB and returns the game updated with
+// synopsis, companies, score, and trailer.
 func (h *Host) EnrichGame(gameID string) (*models.Game, error) {
 	return h.core.EnrichGame(h.appContext(), gameID)
 }
@@ -137,38 +137,38 @@ func (h *Host) MetadataConfigured() bool {
 	return h.core.MetadataConfigured()
 }
 
-// ImportInstalledGames importa somente a biblioteca local da loja (Steam ACF,
-// Heroic/Legendary) sem exigir login web.
+// ImportInstalledGames imports only the store's local library (Steam ACF,
+// Heroic/Legendary) without requiring a web login.
 func (h *Host) ImportInstalledGames(storeID string) ([]*models.Game, error) {
 	return h.core.ImportInstalled(h.appContext(), storeID)
 }
 
-// ConnectSteamID conecta a Steam pelo SteamID64 e importa os jogos locais.
+// ConnectSteamID connects Steam by SteamID64 and imports the local games.
 func (h *Host) ConnectSteamID(steamID string) ([]*models.Game, error) {
-	return h.core.ConnectSteamID(h.appContext(), steamID)
+	return h.core.ConnectAccount(h.appContext(), "steam", steamID)
 }
 
 func (h *Host) DetectSteamID() (string, error) {
-	return h.core.DetectSteamID(h.appContext())
+	return h.core.DetectAccountID(h.appContext(), "steam")
 }
 
-// AddManualGame cadastra um executável local escolhido pelo usuário.
+// AddManualGame registers a local executable chosen by the user.
 func (h *Host) AddManualGame(executable, name string) (*models.Game, error) {
 	return h.core.AddManualGame(h.appContext(), executable, name)
 }
 
-// LocalApps lista os aplicativos de jogos detectados no sistema para o
-// usuário escolher quais adicionar.
+// LocalApps lists the game applications detected on the system so the user can
+// choose which ones to add.
 func (h *Host) LocalApps() ([]app.LocalApp, error) {
 	return h.core.LocalApps(h.appContext()), nil
 }
 
-// AddLocalApps adiciona somente os aplicativos selecionados.
+// AddLocalApps adds only the selected applications.
 func (h *Host) AddLocalApps(ids []string) ([]*models.Game, error) {
 	return h.core.AddLocalApps(h.appContext(), ids)
 }
 
-// ClearLibrary apaga todos os jogos e fontes locais configuradas.
+// ClearLibrary deletes every game and configured local source.
 func (h *Host) ClearLibrary() error {
 	return h.core.ClearLibrary(h.appContext())
 }
@@ -181,6 +181,25 @@ func (h *Host) SaveUISettings(settings app.UISettings) error {
 	return h.core.SaveUISettings(h.appContext(), settings)
 }
 
+// SetLanguage stores the interface language and updates the GTK context menu.
+func (h *Host) SetLanguage(language string) error {
+	if err := h.core.SetLanguage(h.appContext(), language); err != nil {
+		return err
+	}
+	h.SetInterfaceLanguage(language)
+	return nil
+}
+
+// GetOnboardingStatus reports whether the initial tour was completed.
+func (h *Host) GetOnboardingStatus() (bool, error) {
+	return h.core.OnboardingCompleted(h.appContext())
+}
+
+// CompleteOnboarding marks the tour as completed or skipped.
+func (h *Host) CompleteOnboarding() error {
+	return h.core.CompleteOnboarding(h.appContext())
+}
+
 func (h *Host) GetLibrarySettings() (app.LibrarySettings, error) {
 	return h.core.LibrarySettings(h.appContext())
 }
@@ -189,25 +208,25 @@ func (h *Host) SaveLibrarySettings(settings app.LibrarySettings) error {
 	return h.core.SaveLibrarySettings(h.appContext(), settings)
 }
 
-// CopyGameArtwork usa as imagens de outra cópia/loja do jogo unificado.
+// CopyGameArtwork uses the artwork from another copy/store of the merged game.
 func (h *Host) CopyGameArtwork(gameID, sourceID string) (*models.Game, error) {
 	return h.core.CopyGameArtwork(h.appContext(), gameID, sourceID)
 }
 
-// PickGameExecutable abre o seletor nativo de arquivos do Wails/GTK.
+// PickGameExecutable opens the native Wails/GTK file chooser.
 func (h *Host) PickGameExecutable() (string, error) {
 	h.mu.RLock()
 	app := h.app
 	window := h.window
 	h.mu.RUnlock()
 	if app == nil {
-		return "", fmt.Errorf("janela Wails ainda não inicializada")
+		return "", fmt.Errorf("Wails window is not ready")
 	}
 
 	dialog := app.Dialog.OpenFile()
-	dialog.SetTitle("Selecionar executável do jogo")
-	dialog.AddFilter("Executáveis", "*.sh;*.x86_64;*.x86;*.AppImage;*.exe")
-	dialog.AddFilter("Todos os arquivos", "*")
+	dialog.SetTitle("Select game executable")
+	dialog.AddFilter("Executables", "*.sh;*.x86_64;*.x86;*.AppImage;*.exe")
+	dialog.AddFilter("All files", "*")
 	if window != nil {
 		dialog.AttachToWindow(window)
 	}
@@ -220,12 +239,12 @@ func (h *Host) PickDirectory() (string, error) {
 	app, window := h.app, h.window
 	h.mu.RUnlock()
 	if app == nil {
-		return "", fmt.Errorf("janela Wails ainda não inicializada")
+		return "", fmt.Errorf("Wails window is not ready")
 	}
 
 	dialog := app.Dialog.OpenFile().
-		SetTitle("Selecionar pasta").
-		SetButtonText("_Selecionar").
+		SetTitle("Select folder").
+		SetButtonText("_Select").
 		CanChooseFiles(false).
 		CanChooseDirectories(true)
 	if window != nil {
@@ -234,7 +253,7 @@ func (h *Host) PickDirectory() (string, error) {
 	return dialog.PromptForSingleSelection()
 }
 
-// ── Pastas locais ────────────────────────────────────────────────────────────
+// ── Local folders ───────────────────────────────────────────────────────────
 
 func (h *Host) GetLocalFolders() []string {
 	return h.core.LocalFolders()
@@ -261,7 +280,7 @@ func (h *Host) RemoveRomFolder(path string) ([]*models.Game, error) {
 }
 
 // GetEmulators lists built-in/detected emulators and their launch profiles.
-func (h *Host) GetEmulators() []emulation.EmulatorDefinition {
+func (h *Host) GetEmulators() []models.EmulatorDefinition {
 	return h.core.Emulators(h.appContext())
 }
 
@@ -271,7 +290,7 @@ func (h *Host) GetEmulationFolderProfiles() map[string]string {
 }
 
 // SaveEmulator creates or updates a user-defined emulator and its profiles.
-func (h *Host) SaveEmulator(input emulation.CustomEmulator) error {
+func (h *Host) SaveEmulator(input models.CustomEmulator) error {
 	return h.core.SaveEmulator(h.appContext(), input)
 }
 
@@ -284,14 +303,14 @@ func (h *Host) AddEmulationFolder(path, profileID string) ([]*models.Game, error
 	return h.core.AddEmulationFolder(h.appContext(), path, profileID)
 }
 
-// LoginStore abre a WebView oficial e, ao concluir, salva a sessão e importa a
-// biblioteca. É uma chamada longa: o frontend mostra o estado "conectando".
+// LoginStore opens the official WebView and, when it finishes, saves the session
+// and imports the library. It is a long call: the frontend shows "connecting".
 func (h *Host) LoginStore(storeID string) ([]*models.Game, error) {
 	return h.core.Login(h.appContext(), storeID)
 }
 
-// LaunchGame inicia o jogo e deixa o monitor de processo em background. O Deep
-// Sleep é acionado depois que o processo do jogo é encontrado.
+// LaunchGame starts the game and leaves the process monitor in the background.
+// Deep Sleep is triggered after the game process is found.
 func (h *Host) LaunchGame(gameID string) error {
 	game, err := h.core.GetGame(h.appContext(), gameID)
 	if err != nil {
@@ -300,23 +319,34 @@ func (h *Host) LaunchGame(gameID string) error {
 	return h.core.LaunchGame(h.appContext(), game)
 }
 
-// ── Login por WebView ────────────────────────────────────────────────────────
+// InstallGame runs the installer reported by the store plugin. The Core does
+// not download or extract anything: it only runs the provider's exact command.
+func (h *Host) InstallGame(gameID string) error {
+	return h.core.InstallGame(h.appContext(), gameID)
+}
 
-// loginReport é uma leitura enviada pelo script da página remota.
+// UninstallGame runs the uninstaller reported by the store plugin.
+func (h *Host) UninstallGame(gameID string) error {
+	return h.core.UninstallGame(h.appContext(), gameID)
+}
+
+// ── WebView login ───────────────────────────────────────────────────────────
+
+// loginReport is a reading sent by the remote page script.
 type loginReport = loginbridge.Report
 
-// OpenLogin implementa auth.WebView. Abre uma janela limpa, injeta um script
-// que observa URL/cookies/corpo e recebe o resultado num servidor loopback
-// efêmero (sem expor portas fixas).
+// OpenLogin implements auth.WebView. It opens a clean window, injects a script
+// that watches URL/cookies/body and receives the result on an ephemeral
+// loopback server (without exposing fixed ports).
 func (h *Host) OpenLogin(ctx context.Context, req auth.LoginRequest) (auth.LoginResult, error) {
 	if req.URL == "" {
-		return auth.LoginResult{}, fmt.Errorf("URL de login vazia")
+		return auth.LoginResult{}, fmt.Errorf("empty login URL")
 	}
 	h.mu.RLock()
 	app, parent := h.app, h.window
 	h.mu.RUnlock()
 	if app == nil {
-		return auth.LoginResult{}, fmt.Errorf("janela Wails ainda não inicializada")
+		return auth.LoginResult{}, fmt.Errorf("Wails window is not ready")
 	}
 	if (req.PluginID == "epic" || req.PluginID == "gog" || req.PluginID == "xbox") && parent != nil {
 		if result, err, supported := embeddedStoreLogin(ctx, parent, req); supported {
@@ -332,7 +362,7 @@ func (h *Host) OpenLogin(ctx context.Context, req auth.LoginRequest) (auth.Login
 	reports := make(chan loginReport, 4)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		return auth.LoginResult{}, fmt.Errorf("servidor de login: %w", err)
+		return auth.LoginResult{}, fmt.Errorf("login server: %w", err)
 	}
 	defer listener.Close()
 
@@ -363,12 +393,12 @@ func (h *Host) OpenLogin(ctx context.Context, req auth.LoginRequest) (auth.Login
 		JS:               script,
 		BackgroundColour: application.NewRGB(11, 13, 18),
 	})
-	// Em alguns ambientes GTK3 a janela secundária é criada oculta. Exibir e
-	// focar explicitamente evita que o login pareça não ter aberto.
+	// In some GTK3 environments the secondary window is created hidden. Showing and
+	// focusing it explicitly prevents the login from appearing not to open.
 	window.Show()
 	window.Center()
 	window.Focus()
-	log.Printf("login %s: janela aberta", req.PluginID)
+	log.Printf("login %s: window opened", req.PluginID)
 
 	closed := make(chan struct{})
 	var closeOnce sync.Once
@@ -392,11 +422,11 @@ func (h *Host) OpenLogin(ctx context.Context, req auth.LoginRequest) (auth.Login
 				Cookies:     report.Cookies,
 			}, nil
 		case <-closed:
-			return auth.LoginResult{}, fmt.Errorf("login cancelado: a janela foi fechada")
+			return auth.LoginResult{}, fmt.Errorf("login cancelled: the window was closed")
 		case <-ctx.Done():
-			return auth.LoginResult{}, fmt.Errorf("login cancelado: %w", ctx.Err())
+			return auth.LoginResult{}, fmt.Errorf("login cancelled: %w", ctx.Err())
 		case <-timeout.C:
-			return auth.LoginResult{}, fmt.Errorf("login expirou após 15 minutos")
+			return auth.LoginResult{}, fmt.Errorf("login expired after 15 minutes")
 		}
 	}
 }
@@ -405,7 +435,7 @@ func reportHandler(token string, reports chan<- loginReport) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/report", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("t") != token {
-			http.Error(w, "token inválido", http.StatusForbidden)
+			http.Error(w, "invalid token", http.StatusForbidden)
 			return
 		}
 		report, err := loginbridge.DecodeReport(r.URL.Query().Get("d"))
@@ -416,13 +446,13 @@ func reportHandler(token string, reports chan<- loginReport) http.Handler {
 		select {
 		case reports <- report:
 		default:
-			// A janela já recebeu um relatório; não bloqueia o servidor.
+			// The window already received a report; do not block the server.
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write([]byte(`<!doctype html><html lang="pt-BR"><meta charset="utf-8">` +
 			`<title>Playnux</title><body style="font-family:system-ui;background:#0b0d12;color:#e8eaf0;` +
-			`display:grid;place-items:center;height:100vh;margin:0"><p>Login concluído. ` +
-			`Você já pode fechar esta janela.</p></body></html>`))
+			`display:grid;place-items:center;height:100vh;margin:0"><p>Login complete. ` +
+			`You can close this window now.</p></body></html>`))
 	})
 	return mux
 }
@@ -446,8 +476,8 @@ func (h *Host) LaunchFailed(game *models.Game, message string) {
 	}
 }
 
-// Sleep congela a UI, libera as capas da memória e devolve o heap ao sistema.
-// A janela só é escondida depois que o script visual teve chance de rodar.
+// Sleep freezes the UI, releases artwork from memory, and returns the heap to the
+// system. The window is hidden only after the visual script has had a chance to run.
 func (h *Host) Sleep(game *models.Game) {
 	if game == nil || !h.sleeping.CompareAndSwap(false, true) {
 		return
@@ -475,7 +505,7 @@ func (h *Host) Sleep(game *models.Game) {
 	log.Printf("deep sleep: %s", game.Name)
 }
 
-// Wake restaura a janela e retoma a renderização o quanto antes.
+// Wake restores the window and resumes rendering as soon as possible.
 func (h *Host) Wake(game *models.Game) {
 	if game == nil || !h.sleeping.CompareAndSwap(true, false) {
 		return
@@ -497,6 +527,72 @@ func (h *Host) Wake(game *models.Game) {
 	log.Printf("deep sleep encerrado: %s", game.Name)
 }
 
+// GetThemes lists the builtin theme and every installed theme package. The
+// frontend builds the theme picker from it and loads the chosen stylesheet.
+func (h *Host) GetThemes() ([]app.Theme, error) {
+	return h.core.Themes(h.appContext())
+}
+
+// GetPlugins lists the registered manifests. The frontend builds navigation and
+// settings screens from this data alone.
+func (h *Host) GetPlugins() []pluginapi.Manifest {
+	return h.core.Plugins()
+}
+
+// GetPluginCatalog lists the plugins approved in the catalog and what is
+// already installed under ~/.local/share/playnux/plugins.
+func (h *Host) GetPluginCatalog() (app.PluginCatalog, error) {
+	return h.core.PluginCatalog(h.appContext())
+}
+
+// InstallPlugin downloads, verifies the SHA-256, and installs a catalog plugin.
+// The plugin starts loading on the next Playnux launch.
+func (h *Host) InstallPlugin(id string) error {
+	return h.core.InstallPlugin(h.appContext(), id)
+}
+
+// PickPluginPackage opens the native chooser for a local .zip plugin package.
+func (h *Host) PickPluginPackage() (string, error) {
+	h.mu.RLock()
+	app, window := h.app, h.window
+	h.mu.RUnlock()
+	if app == nil {
+		return "", fmt.Errorf("Wails window is not ready")
+	}
+	dialog := app.Dialog.OpenFile().
+		SetTitle("Install plugin package").
+		SetButtonText("Install").
+		AddFilter("Playnux plugin package", "*.zip").
+		CanChooseFiles(true).
+		CanChooseDirectories(false)
+	if window != nil {
+		dialog.AttachToWindow(window)
+	}
+	return dialog.PromptForSingleSelection()
+}
+
+// InstallPluginPackage installs a local .zip package with plugin.json and plugin.so.
+func (h *Host) InstallPluginPackage(path string) error {
+	return h.core.InstallPluginPackage(h.appContext(), path)
+}
+
+// RemovePlugin deletes an installed plugin; removal applies on the next launch.
+func (h *Host) RemovePlugin(id string) error {
+	return h.core.RemovePlugin(h.appContext(), id)
+}
+
+func (h *Host) GetPluginSettings(id string) (app.PluginSettings, error) {
+	return h.core.PluginSettings(h.appContext(), id)
+}
+
+func (h *Host) SavePluginSettings(id string, values map[string]string) error {
+	return h.core.SavePluginSettings(h.appContext(), id, values)
+}
+
+func (h *Host) ClearPluginSettings(id string) error {
+	return h.core.ClearPluginSettings(h.appContext(), id)
+}
+
 func (h *Host) GetMetadataSettings() (app.MetadataSettings, error) {
 	return h.core.MetadataSettings(h.appContext())
 }
@@ -514,7 +610,7 @@ func (h *Host) SaveGameArtwork(gameID, field, encoded string) error {
 }
 
 func (h *Host) ConfigureSteam(accountID, key string, clearKey bool) error {
-	return h.core.ConfigureSteam(h.appContext(), accountID, key, clearKey)
+	return h.core.ConfigureAccount(h.appContext(), "steam", accountID, key, clearKey)
 }
 
 func (h *Host) SearchGoogleImages(query string, transparent bool) ([]metadata.WebImage, error) {

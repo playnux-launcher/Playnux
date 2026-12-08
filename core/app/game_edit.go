@@ -11,8 +11,8 @@ import (
 	"github.com/playnux/core/models"
 )
 
-// GameEdit é o formulário completo da aba Geral das propriedades. Campos de
-// lista chegam como arrays para não depender de um separador específico.
+// GameEdit is the complete form of the properties General tab. List fields
+// arrive as arrays so they do not depend on a specific separator.
 type GameEdit struct {
 	Name           string   `json:"name"`
 	Description    string   `json:"description"`
@@ -39,24 +39,24 @@ func (c *App) SaveGameDetails(ctx context.Context, id string, edit GameEdit) (*m
 
 	name := strings.Join(strings.Fields(edit.Name), " ")
 	if name == "" {
-		return nil, fmt.Errorf("o nome do jogo não pode ficar vazio")
+		return nil, fmt.Errorf("game name cannot be empty")
 	}
 	if utf8.RuneCountInString(name) > 300 {
-		return nil, fmt.Errorf("o nome do jogo deve ter no máximo 300 caracteres")
+		return nil, fmt.Errorf("game name must be at most 300 characters")
 	}
 	description := strings.TrimSpace(edit.Description)
 	if utf8.RuneCountInString(description) > 20000 {
-		return nil, fmt.Errorf("a sinopse deve ter no máximo 20.000 caracteres")
+		return nil, fmt.Errorf("synopsis must be at most 20,000 characters")
 	}
 	version := strings.TrimSpace(edit.Version)
 	if utf8.RuneCountInString(version) > 100 {
-		return nil, fmt.Errorf("a versão deve ter no máximo 100 caracteres")
+		return nil, fmt.Errorf("version must be at most 100 characters")
 	}
 	trailer := strings.TrimSpace(edit.TrailerURL)
 	if trailer != "" {
 		parsed, parseErr := url.Parse(trailer)
 		if parseErr != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" || len(trailer) > 500 {
-			return nil, fmt.Errorf("informe um endereço de trailer http(s) válido")
+			return nil, fmt.Errorf("provide a valid http(s) trailer URL")
 		}
 	}
 
@@ -64,7 +64,7 @@ func (c *App) SaveGameDetails(ctx context.Context, id string, edit GameEdit) (*m
 	if value := strings.TrimSpace(edit.ReleaseDate); value != "" {
 		parsed, parseErr := time.Parse("2006-01-02", value)
 		if parseErr != nil {
-			return nil, fmt.Errorf("data de lançamento inválida; use AAAA-MM-DD")
+			return nil, fmt.Errorf("invalid release date; use YYYY-MM-DD")
 		}
 		release = &parsed
 	}

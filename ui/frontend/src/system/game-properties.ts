@@ -3,12 +3,13 @@ import { Browser } from "@wailsio/runtime";
 import * as Host from "../../bindings/github.com/playnux/ui/host/host.js";
 import type { Game } from "../../bindings/github.com/playnux/core/models/models.js";
 import type { WebImage } from "../../bindings/github.com/playnux/core/metadata/models.js";
-import type { ArtworkField } from "../views/game-information";
-import { sourceLabel } from "../shared/format";
-import { hasProtonReports, officialProtonDownloads, openProtonReports, protonDownload, recommendationText, runnerMatches, runtimeLabel, type ProtonIntelligence } from "../plugin-slots/protondb";
+import type { ArtworkField } from "../library/game-information";
+import { sourceLabel, formatPlaytime, formatSize, lastPlayedLabel } from "../shared/format";
+import { byId, facts } from "../components/ui";
+import { hasProtonReports, officialProtonDownloads, openProtonReports, protonDownload, protonFromCompatibility, recommendationText, runnerMatches, runtimeLabel, type ProtonIntelligence } from "../plugins/protondb";
 import type { Runner } from "../../bindings/github.com/playnux/core/runner/wine/models.js";
 
-export type PropertiesTab = "general" | "artwork" | "launch";
+export type PropertiesTab = "general" | "details" | "artwork" | "launch";
 
 interface Options {
   error: (error: unknown) => string;
@@ -20,12 +21,6 @@ interface Options {
 interface RunnerSelection {
   runner: "auto" | "wine" | "proton";
   protonPath: string;
-}
-
-function element<T extends HTMLElement>(id: string): T {
-  const node = document.getElementById(id);
-  if (!node) throw new Error(t("Missing element {0}", id));
-  return node as T;
 }
 
 function lines(value: string): string[] {
@@ -42,16 +37,36 @@ function dateValue(value: string | null | undefined): string {
 }
 
 export function setupGameProperties(options: Options) {
-  const dialog = element<HTMLDialogElement>("game-properties");
-  const close = element<HTMLButtonElement>("properties-close");
-  const cover = element<HTMLImageElement>("properties-cover");
-  const gameName = element<HTMLElement>("properties-game-name");
-  const gameMeta = element<HTMLElement>("properties-game-meta");
-  const runtimeBadge = element<HTMLElement>("properties-runtime-badge");
+  const dialog = byId<HTMLDialogElement>("game-properties");
+  const close = byId<HTMLButtonElement>("properties-close");
+  const cover = byId<HTMLImageElement>("properties-cover");
+  const gameName = byId<HTMLElement>("properties-game-name");
+  const gameMeta = byId<HTMLElement>("properties-game-meta");
+  const runtimeBadge = byId<HTMLElement>("properties-runtime-badge");
   const tabs = Array.from(dialog.querySelectorAll<HTMLButtonElement>("[data-properties-tab]"));
   const panels = Array.from(dialog.querySelectorAll<HTMLElement>("[data-properties-panel]"));
   let game: Game | null = null;
   let busy = false;
+  const dirty = new Set<PropertiesTab>();
+
+  // The tab keeps a dot until its form is saved, the same warning Playnite
+  // shows on a settings page with unsaved changes.
+  function renderDirty(): void {
+    for (const button of tabs) {
+      const changed = dirty.has(button.dataset.propertiesTab as PropertiesTab);
+      button.classList.toggle("is-dirty", changed);
+      if (changed) button.title = t("Unsaved changes");
+      else button.removeAttribute("title");
+    }
+  }
+
+  function markClean(tab: PropertiesTab): void {
+    if (dirty.delete(tab)) renderDirty();
+  }
+
+  function discardChanges(): boolean {
+    return dirty.size === 0 || window.confirm(t("Discard unsaved changes?"));
+  }
 
   function showTab(target: PropertiesTab): void {
     for (const button of tabs) {
@@ -64,7 +79,7 @@ export function setupGameProperties(options: Options) {
     if (target === "artwork") refreshCurrentArtwork();
   }
 
-  // ── Cabeçalho ────────────────────────────────────────────────────────────
+  // ── Header ───────────────────────────────────────────────────────────────
   function refreshHeader(): void {
     if (!game) return;
     const image = game.cover_image || game.background_image || "";
@@ -74,30 +89,30 @@ export function setupGameProperties(options: Options) {
     gameName.textContent = game.name;
     gameMeta.textContent = [sourceLabel(game), game.is_installed ? t("Installed") : t("Not installed")]
       .filter(Boolean)
-      .join(" · ");
+      .join(" · ");;
 
   }
 
   // ── Geral ────────────────────────────────────────────────────────────────
-  const generalForm = element<HTMLFormElement>("general-form");
-  const name = element<HTMLInputElement>("general-name");
-  const release = element<HTMLInputElement>("general-release");
-  const version = element<HTMLInputElement>("general-version");
-  const critic = element<HTMLInputElement>("general-critic");
-  const community = element<HTMLInputElement>("general-community");
-  const userScore = element<HTMLInputElement>("general-user");
-  const trailer = element<HTMLInputElement>("general-trailer");
-  const description = element<HTMLTextAreaElement>("general-description");
-  const genres = element<HTMLInputElement>("general-genres");
-  const developers = element<HTMLInputElement>("general-developers");
-  const publishers = element<HTMLInputElement>("general-publishers");
-  const platforms = element<HTMLInputElement>("general-platforms");
-  const tags = element<HTMLInputElement>("general-tags");
-  const categories = element<HTMLInputElement>("general-categories");
-  const features = element<HTMLInputElement>("general-features");
-  const metadataMode = element<HTMLSelectElement>("general-metadata-mode");
-  const metadataFetch = element<HTMLButtonElement>("general-fetch");
-  const generalStatus = element<HTMLElement>("general-status");
+  const generalForm = byId<HTMLFormElement>("general-form");
+  const name = byId<HTMLInputElement>("general-name");
+  const release = byId<HTMLInputElement>("general-release");
+  const version = byId<HTMLInputElement>("general-version");
+  const critic = byId<HTMLInputElement>("general-critic");
+  const community = byId<HTMLInputElement>("general-community");
+  const userScore = byId<HTMLInputElement>("general-user");
+  const trailer = byId<HTMLInputElement>("general-trailer");
+  const description = byId<HTMLTextAreaElement>("general-description");
+  const genres = byId<HTMLInputElement>("general-genres");
+  const developers = byId<HTMLInputElement>("general-developers");
+  const publishers = byId<HTMLInputElement>("general-publishers");
+  const platforms = byId<HTMLInputElement>("general-platforms");
+  const tags = byId<HTMLInputElement>("general-tags");
+  const categories = byId<HTMLInputElement>("general-categories");
+  const features = byId<HTMLInputElement>("general-features");
+  const metadataMode = byId<HTMLSelectElement>("general-metadata-mode");
+  const metadataFetch = byId<HTMLButtonElement>("general-fetch");
+  const generalStatus = byId<HTMLElement>("general-status");
 
   function fillGeneral(): void {
     if (!game) return;
@@ -117,6 +132,32 @@ export function setupGameProperties(options: Options) {
     categories.value = (game.categories || []).join(", ");
     features.value = (game.features || []).join(", ");
     generalStatus.textContent = "";
+    markClean("general");
+  }
+
+  // ── Detalhes ────────────────────────────────────────────────────────────
+  const detailsFacts = byId("properties-details-facts");
+  const dateFormat = new Intl.DateTimeFormat(language, { dateStyle: "medium" });
+
+  function dateLabel(value?: string): string {
+    if (!value) return "";
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? "" : dateFormat.format(date);
+  }
+
+  function fillDetails(): void {
+    if (!game) return;
+    facts(detailsFacts, [
+      { label: t("Last played"), value: lastPlayedLabel(game.last_activity) },
+      { label: t("Play time"), value: formatPlaytime(game.playtime) },
+      { label: t("Play count"), value: game.play_count > 0 ? String(game.play_count) : "" },
+      { label: t("Added"), value: dateLabel(game.added) },
+      { label: t("Modified"), value: dateLabel(game.modified) },
+      { label: t("Source"), value: sourceLabel(game) },
+      { label: t("Store ID"), value: game.game_id },
+      { label: t("Install folder"), value: game.install_directory },
+      { label: t("Install size"), value: formatSize(game.install_size) },
+    ]);
   }
 
   function scoreValue(field: HTMLInputElement): number | null {
@@ -129,6 +170,7 @@ export function setupGameProperties(options: Options) {
     game = updated;
     options.onGameUpdated(updated);
     refreshHeader();
+    fillDetails();
   }
 
   generalForm.addEventListener("submit", (event) => {
@@ -189,26 +231,26 @@ export function setupGameProperties(options: Options) {
   });
 
   // ── Imagens ──────────────────────────────────────────────────────────────
-  const artworkForm = element<HTMLFormElement>("artwork-form");
-  const variantField = element<HTMLElement>("artwork-variant-field");
-  const variantSelect = element<HTMLSelectElement>("artwork-variant");
-  const variantButton = element<HTMLButtonElement>("artwork-use-variant");
-  const sourceSelect = element<HTMLSelectElement>("artwork-source");
-  const searchTitle = element("artwork-search-title");
-  const providerButton = element<HTMLButtonElement>("artwork-steamgriddb");
-  const browserButton = element<HTMLButtonElement>("artwork-browser");
+  const artworkForm = byId<HTMLFormElement>("artwork-form");
+  const variantField = byId<HTMLElement>("artwork-variant-field");
+  const variantSelect = byId<HTMLSelectElement>("artwork-variant");
+  const variantButton = byId<HTMLButtonElement>("artwork-use-variant");
+  const sourceSelect = byId<HTMLSelectElement>("artwork-source");
+  const searchTitle = byId("artwork-search-title");
+  const providerButton = byId<HTMLButtonElement>("artwork-steamgriddb");
+  const browserButton = byId<HTMLButtonElement>("artwork-browser");
   const artworkSlots = dialog.querySelectorAll<HTMLButtonElement>("[data-artwork-field]");
   const currentArtwork = dialog.querySelectorAll<HTMLImageElement>("[data-current-art]");
   const fieldLabels: Record<ArtworkField, string> = { cover: t("cover"), background: "banner", logo: t("logo"), icon: t("icon") };
   let artworkField: ArtworkField = "cover";
-  const artworkFile = element<HTMLInputElement>("artwork-file");
-  const artworkURL = element<HTMLInputElement>("artwork-url");
-  const artworkURLField = element("artwork-url-field");
-  const preview = element<HTMLImageElement>("artwork-preview");
-  const artworkStatus = element<HTMLElement>("artwork-status");
-  const queryInput = element<HTMLInputElement>("artwork-query");
-  const searchButton = element<HTMLButtonElement>("artwork-search");
-  const imageResults = element("artwork-results");
+  const artworkFile = byId<HTMLInputElement>("artwork-file");
+  const artworkURL = byId<HTMLInputElement>("artwork-url");
+  const artworkURLField = byId("artwork-url-field");
+  const preview = byId<HTMLImageElement>("artwork-preview");
+  const artworkStatus = byId<HTMLElement>("artwork-status");
+  const queryInput = byId<HTMLInputElement>("artwork-query");
+  const searchButton = byId<HTMLButtonElement>("artwork-search");
+  const imageResults = byId("artwork-results");
   let selectedImage: { image: WebImage; provider: string } | null = null;
   let imageSearch = 0;
   let previewURL = "";
@@ -241,6 +283,7 @@ export function setupGameProperties(options: Options) {
       applyGame(updated);
       fillVariants();
       refreshCurrentArtwork();
+      markClean("artwork");
       artworkStatus.textContent = t("Artwork applied from the selected source.");
     }).catch((error) => {
       artworkStatus.textContent = options.error(error);
@@ -280,6 +323,7 @@ export function setupGameProperties(options: Options) {
     artworkURL.value = "";
     artworkSlots.forEach((slot) => slot.setAttribute("aria-pressed", String(slot.dataset.artworkField === artworkField)));
     artworkStatus.textContent = "";
+    markClean("artwork");
   }
 
   function refreshPreview(): void {
@@ -397,6 +441,7 @@ export function setupGameProperties(options: Options) {
       if (!updated || game !== target) return;
       applyGame(updated);
       refreshCurrentArtwork();
+      markClean("artwork");
       artworkStatus.textContent = t("Image applied.");
     }).catch((error) => {
       artworkStatus.textContent = options.error(error);
@@ -453,23 +498,23 @@ export function setupGameProperties(options: Options) {
     });
   });
 
-  // ── Inicialização ────────────────────────────────────────────────────────
-  const launchForm = element<HTMLFormElement>("launch-form");
-  const localSettings = element<HTMLFieldSetElement>("launch-local-settings");
-  const runnerSelect = element<HTMLSelectElement>("launch-runner");
-  const directory = element<HTMLInputElement>("launch-directory");
-  const argumentsField = element<HTMLTextAreaElement>("launch-arguments");
-  const commandPreview = element<HTMLElement>("launch-command");
-  const runnerHint = element<HTMLElement>("launch-runner-hint");
-  const launchProvider = element<HTMLElement>("launch-provider");
-  const runtime = element<HTMLElement>("launch-runtime");
-  const launchStatus = element<HTMLElement>("launch-status");
-  const proton = element<HTMLButtonElement>("launch-protondb");
-  const steamProperties = element<HTMLButtonElement>("launch-steam-properties");
-  const download = element<HTMLButtonElement>("launch-proton-download");
-  const refreshRunners = element<HTMLButtonElement>("launch-runner-refresh");
-  const recommendation = element("launch-recommendation");
-  const save = element<HTMLButtonElement>("launch-save");
+  // ── Initialization ───────────────────────────────────────────────────────
+  const launchForm = byId<HTMLFormElement>("launch-form");
+  const localSettings = byId<HTMLFieldSetElement>("launch-local-settings");
+  const runnerSelect = byId<HTMLSelectElement>("launch-runner");
+  const directory = byId<HTMLInputElement>("launch-directory");
+  const argumentsField = byId<HTMLTextAreaElement>("launch-arguments");
+  const commandPreview = byId<HTMLElement>("launch-command");
+  const runnerHint = byId<HTMLElement>("launch-runner-hint");
+  const launchProvider = byId<HTMLElement>("launch-provider");
+  const runtime = byId<HTMLElement>("launch-runtime");
+  const launchStatus = byId<HTMLElement>("launch-status");
+  const proton = byId<HTMLButtonElement>("launch-protondb");
+  const steamProperties = byId<HTMLButtonElement>("launch-steam-properties");
+  const download = byId<HTMLButtonElement>("launch-proton-download");
+  const refreshRunners = byId<HTMLButtonElement>("launch-runner-refresh");
+  const recommendation = byId("launch-recommendation");
+  const save = byId<HTMLButtonElement>("launch-save");
   const missingPrefix = "download:";
   let runners: Runner[] = [];
   let windowsExecutable = "";
@@ -521,7 +566,7 @@ export function setupGameProperties(options: Options) {
     }
 
     commandPreview.textContent = game.executable ? `${game.executable}${suffix}` : t("{0} client", sourceLabel(game));
-    runnerHint.textContent = automaticLabel.startsWith("Linux nativo")
+    runnerHint.textContent = automaticLabel.startsWith("Native Linux")
       ? t("The Linux installation uses native mode.")
       : game.plugin_id === "emulation"
         ? t("Additional arguments are passed to the emulator.")
@@ -603,6 +648,7 @@ export function setupGameProperties(options: Options) {
     launchProvider.textContent = configurable ? "" : t("Managed by {0}.", sourceLabel(target));
     launchStatus.textContent = "";
     commandPreview.textContent = "—";
+    markClean("launch");
 
     void Promise.all([
       Host.GetGameRuntime(target.id),
@@ -614,20 +660,11 @@ export function setupGameProperties(options: Options) {
       automaticLabel = result.automatic || result.configured;
       effectiveRuntime = result.running || result.configured;
       if (reportDetails !== undefined) recommendation.textContent = `ProtonDB · ${recommendationText(reportDetails, effectiveRuntime)}`;
-      const rows = [
-        [t("Configured"), result.configured],
-        [t("Running"), result.running],
-        [t("Proton last used by Steam"), result.last_used],
-      ];
-      for (const [label, value] of rows) {
-        if (!label || !value) continue;
-        const term = document.createElement("dt");
-        const definition = document.createElement("dd");
-        term.textContent = label;
-        definition.textContent = runtimeLabel(value);
-        runtime.append(term, definition);
-      }
-      runtime.hidden = !runtime.childElementCount;
+      facts(runtime, [
+        { label: t("Configured"), value: runtimeLabel(result.configured) },
+        { label: t("Running"), value: runtimeLabel(result.running) },
+        { label: t("Proton last used by Steam"), value: runtimeLabel(result.last_used ?? "") },
+      ]);
       const badge = result.running || result.configured;
       runtimeBadge.hidden = !badge;
       runtimeBadge.textContent = result.running ? t("Running · {0}", runtimeLabel(result.running)) : runtimeLabel(badge);
@@ -644,8 +681,9 @@ export function setupGameProperties(options: Options) {
     });
 
     if (hasProtonReports(target)) {
-      void Host.GetGameCompatibility(target.id).then(({ protondb }) => {
+      void Host.GetGameCompatibility(target.id).then((payload) => {
         if (!current()) return;
+        const protondb = protonFromCompatibility(payload);
         reportDetails = protondb ?? null;
         recommendation.hidden = false;
         recommendation.textContent = `ProtonDB · ${recommendationText(protondb, effectiveRuntime)}`;
@@ -708,8 +746,30 @@ export function setupGameProperties(options: Options) {
   });
 
   // ── Ciclo de vida ────────────────────────────────────────────────────────
-  close.addEventListener("click", () => dialog.close());
+  function trackChange(event: Event): void {
+    const control = event.target as HTMLElement;
+    const panel = control.closest<HTMLElement>("[data-properties-panel]");
+    const tab = panel?.dataset.propertiesPanel as PropertiesTab | undefined;
+    // A search query or a slot switch does not change the game; only the
+    // image source that Apply image would save belongs to the dirty state.
+    if (!tab || (tab === "artwork" && !control.matches("#artwork-file, #artwork-url"))) return;
+    dirty.add(tab);
+    renderDirty();
+  }
+  dialog.addEventListener("input", trackChange);
+  dialog.addEventListener("change", trackChange);
+  function requestClose(): void {
+    if (discardChanges()) dialog.close();
+  }
+  close.addEventListener("click", requestClose);
+  dialog.addEventListener("cancel", (event) => {
+    if (!dirty.size) return;
+    event.preventDefault();
+    requestClose();
+  });
   dialog.addEventListener("close", () => {
+    dirty.clear();
+    renderDirty();
     game = null;
     launchGeneration++;
     busy = false;
@@ -727,7 +787,10 @@ export function setupGameProperties(options: Options) {
     open(target: Game, initial: PropertiesTab = "general"): void {
       if (busy) return;
       game = target;
+      dirty.clear();
+      renderDirty();
       fillGeneral();
+      fillDetails();
       runtimeBadge.hidden = true;
       fillLaunch();
       fillVariants();
@@ -742,6 +805,7 @@ export function setupGameProperties(options: Options) {
       if (dialog.open && game) {
         refreshHeader();
         fillGeneral();
+        fillDetails();
         refreshCurrentArtwork();
       }
     },

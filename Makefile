@@ -37,7 +37,7 @@ export PKG_CONFIG_SYSROOT_DIR := $(abspath $(PLAYNUX_SYSROOT))
 export PKG_CONFIG_PATH := $(PKG_CONFIG_SYSROOT_DIR)/usr/lib64/pkgconfig:$(PKG_CONFIG_SYSROOT_DIR)/usr/lib/pkgconfig:$(PKG_CONFIG_SYSROOT_DIR)/usr/share/pkgconfig
 endif
 
-.PHONY: all setup build build-bindings build-frontend build-ui package-linux test test-core test-ui check-ui-deps run clean dev help
+.PHONY: all setup build build-bindings build-frontend build-ui package-linux test test-core test-ui check-ui-deps run clean dev dev-view dev-isolated help
 
 help:
 	@echo "Playnux Build System"
@@ -49,7 +49,8 @@ help:
 	@echo "make build-frontend - Compile Vite/TypeScript frontend bundle"
 	@echo "make build-ui       - Compile Go/WebKitGTK binary to $(BUILD_DIR)/$(APP_NAME)"
 	@echo "make package-linux  - Build Linux RPM, DEB and binary archive with checksums"
-	@echo "make dev            - Run frontend development server"
+	@echo "make dev            - Build and launch the isolated native app"
+	@echo "make dev-view       - Open the browser UI with mock data"
 	@echo "make clean          - Clean build artifacts"
 
 all: test build
@@ -88,10 +89,10 @@ build-frontend: build-bindings
 	@cd $(FRONTEND_DIR) && npm run build
 
 check-ui-deps:
-	@command -v pkg-config >/dev/null || { echo "Instale pkg-config para compilar a interface." >&2; exit 1; }
+	@command -v pkg-config >/dev/null || { echo "Install pkg-config to compile the interface." >&2; exit 1; }
 	@pkg-config --exists --print-errors x11 gtk+-3.0 webkit2gtk-4.1 gdk-3.0 || { \
-		echo "No Fedora/Nobara, instale libX11-devel, gtk3-devel e webkit2gtk4.1-devel." >&2; \
-		echo "Para usar dependências extraídas, execute make build PLAYNUX_SYSROOT=/caminho/do/sysroot." >&2; exit 1; }
+		echo "On Fedora/Nobara, install libX11-devel, gtk3-devel, and webkit2gtk4.1-devel." >&2; \
+		echo "To use extracted dependencies, run make build PLAYNUX_SYSROOT=/path/to/sysroot." >&2; exit 1; }
 
 # ── Go/UI Binary Build ───────────────────────────────────────────────────────
 build-ui: check-ui-deps
@@ -136,8 +137,34 @@ run: build
 	@sh "$(UI_DIR)/build/linux/run-local.sh" "$(abspath $(BUILD_DIR)/$(APP_NAME))" "$(abspath $(UI_DIR)/build/appicon.png)"
 
 # ── Frontend Dev Mode ───────────────────────────────────────────────────────
+dev-view:
+	@cd $(FRONTEND_DIR) && npm run dev -- --mode dev-view --open
+
+# ── Isolated Local Test (App + External Plugins) ────────────────────────────
+dev-isolated: dev
+
 dev:
-	@cd $(FRONTEND_DIR) && npm run dev
+	@if [ -d "../Playnux-Plugins" ]; then \
+		echo "▶ Building external plugins (../Playnux-Plugins)..."; \
+		$(MAKE) -C ../Playnux-Plugins dist; \
+	fi
+	@$(MAKE) build
+	@echo "▶ Launching Playnux in isolated environment (/tmp/playnux-dev)..."
+	@rm -rf /tmp/playnux-dev
+	@mkdir -p /tmp/playnux-dev/data /tmp/playnux-dev/config /tmp/playnux-dev/cache /tmp/playnux-dev/catalog
+	@if [ -d "../Playnux-Plugins/dist" ]; then \
+		python3 "$(UI_DIR)/build/dev-catalog.py" ../Playnux-Plugins/dist /tmp/playnux-dev/catalog; \
+	fi
+	@python3 -m http.server 18923 --bind 127.0.0.1 --directory /tmp/playnux-dev/catalog >/dev/null 2>&1 & \
+		SERVER_PID=$$!; \
+		trap "kill $$SERVER_PID 2>/dev/null || true" EXIT; \
+		sleep 0.5; \
+		XDG_DATA_HOME=/tmp/playnux-dev/data \
+		XDG_CONFIG_HOME=/tmp/playnux-dev/config \
+		XDG_CACHE_HOME=/tmp/playnux-dev/cache \
+		PLAYNUX_PLUGIN_DIR=/tmp/playnux-dev/data/playnux/plugins \
+		PLAYNUX_CATALOG_URL=http://127.0.0.1:18923/registry.json \
+		sh "$(UI_DIR)/build/linux/run-local.sh" "$(abspath $(BUILD_DIR)/$(APP_NAME))" "$(abspath $(UI_DIR)/build/appicon.png)"
 
 # ── Clean ───────────────────────────────────────────────────────────────────
 clean:

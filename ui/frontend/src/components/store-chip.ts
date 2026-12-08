@@ -1,8 +1,8 @@
 import { t } from "../i18n";
 import type { StoreInfo } from "../../bindings/github.com/playnux/core/app/models";
 
-// Chip de loja da barra lateral. O clique não conhece o Core: apenas anuncia a
-// loja escolhida para o main.ts decidir entre login e sincronização.
+// Sidebar store chip. The click does not know the Core: it only announces the
+// selected store so main.ts decides between login and sync.
 export class PlaynuxStoreChipElement extends HTMLElement {
   private storeValue: StoreInfo | null = null;
   private busyValue = false;

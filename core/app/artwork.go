@@ -9,7 +9,7 @@ import (
 	"github.com/playnux/core/metadata"
 )
 
-// ServeArtwork expõe o cache local de imagens validado pelo Core.
+// ServeArtwork exposes the local image cache validated by the Core.
 func (c *App) ServeArtwork(next http.Handler) http.Handler {
 	return c.artwork.ServeArtwork(next)
 }
@@ -30,14 +30,14 @@ func (c *App) ApplyWebImage(ctx context.Context, id, field string, result metada
 	return c.artwork.ApplyWebImage(ctx, id, field, result)
 }
 
-// SaveGameArtwork grava uma imagem enviada pela UI no cache do Core.
+// SaveGameArtwork writes an image uploaded by the UI into the Core cache.
 func (c *App) SaveGameArtwork(ctx context.Context, id, field, encoded string) error {
 	if len(encoded) > base64.StdEncoding.EncodedLen(3<<20) {
-		return fmt.Errorf("a imagem deve ter até 3 MB")
+		return fmt.Errorf("the image must be at most 3 MB")
 	}
 	data, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil || len(data) > 3<<20 {
-		return fmt.Errorf("imagem inválida ou maior que 3 MB")
+		return fmt.Errorf("invalid image or larger than 3 MB")
 	}
 	path, err := c.artwork.StoreArtwork(data, "manual")
 	if err != nil {

@@ -1,0 +1,67 @@
+/* One look for every input, select, and textarea. A screen wraps the control in
+   .field; it never sets a border, radius, height, or background itself. */
+.field {
+  display: grid;
+  gap: .3rem;
+  margin: 0 0 .8rem;
+  color: var(--muted-strong);
+  font-size: var(--field-font-size);
+}
+.field > span {
+  color: var(--system-muted);
+  font-size: .7rem;
+  font-weight: var(--system-label-weight);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.field:is(.field-wide) { grid-column: 1 / -1; }
+
+.field :is(input, select, textarea),
+.desktop-fields input,
+.settings-root :is(input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea),
+.properties-form :is(input, select, textarea),
+.plugin-setting :is(input:not([type=checkbox]):not([type=range]), select, textarea),
+#launch-properties :is(input, textarea),
+.apps-toolbar input,
+.grid-options-panel select,
+.artwork-search-controls input {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control-height);
+  padding: var(--control-padding);
+  border: 1px solid var(--field-border);
+  border-radius: var(--control-radius);
+  background: var(--field-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--field-font-size);
+  outline: 0;
+}
+
+/* Focus marks the field with a gray border, not with a bright outline. */
+:is(.field, .desktop-fields, .settings-root, .properties-form, .plugin-setting, #launch-properties, .apps-toolbar, .artwork-search-controls) :is(input, select, textarea):focus {
+  border-color: var(--control-border-hover);
+}
+
+:is(.field, .settings-root, .properties-form, .plugin-setting, #launch-properties, .apps-toolbar) ::placeholder { color: var(--muted); }
+.field textarea,
+.properties-form textarea,
+.plugin-setting textarea,
+#launch-properties textarea { resize: vertical; min-height: 4.5rem; }
+:is(.settings-root, .plugin-setting) input[type=range] { padding: 0; accent-color: var(--system-accent); }
+:is(.settings-root, .plugin-setting) input:disabled { opacity: .55; cursor: not-allowed; }
+
+/* Label on the left, value on the right: the settings and metadata grids. */
+.desktop-fields, .desktop-properties {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: .5rem 1rem;
+  margin: 0;
+}
+.desktop-properties dt { color: var(--muted-strong); }
+.desktop-properties dd { margin: 0; }
+
+.path-row { display: flex; gap: .4rem; }
+.path-row input { flex: 1; min-width: 0; }
+.path-row .ghost-button { flex: none; }

@@ -1,0 +1,111 @@
+/* The game card itself: cover, play overlay, and title block. The grid layout
+   lives in grid.css, so a theme can change one without the other. */
+playnux-game-card { display: block; min-width: 0; }
+@supports (content-visibility: auto) {
+  playnux-game-card {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto calc(var(--card-min) * var(--cover-height) + 3.75rem);
+  }
+}
+
+.game-card {
+  --custom-contextmenu: playnux-game;
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--card-radius);
+  background: var(--panel);
+  box-shadow: var(--shadow-sm);
+}
+.game-card.is-uninstalled:not(:hover, :focus-within) :is(.game-body, .game-cover img:not(.is-missing), .cover-fallback) { opacity: .62; }
+/* Hover and selection stay a gray tint: no bright outline around the card. */
+.game-card:hover, .game-card:focus-within {
+  outline: 1px solid var(--border);
+  box-shadow: var(--shadow);
+}
+playnux-game-card.is-selected .game-card {
+  outline: 1px solid var(--control-border-hover);
+  box-shadow: var(--shadow-sm);
+}
+
+.game-cover {
+  position: relative;
+  aspect-ratio: var(--cover-ratio);
+  overflow: hidden;
+  background: linear-gradient(150deg, var(--panel-soft), var(--bg));
+}
+.game-grid:not([data-ratio="portrait"]) .game-cover img { object-fit: contain; }
+.game-cover img { display: block; width: 100%; height: 100%; object-fit: cover; transition: opacity .2s; }
+.game-cover img.is-missing { opacity: 0; }
+.game-cover.is-loading .cover-fallback span { opacity: .55; }
+.game-cover.is-loading .cover-fallback::after {
+  content: "";
+  position: absolute;
+  bottom: .55rem;
+  width: 1.4rem;
+  height: 2px;
+  background: var(--accent);
+  animation: cover-loading .65s ease-in-out infinite alternate;
+}
+
+.cover-fallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted-strong);
+  font-size: 1.6rem;
+  font-weight: 700;
+  background: linear-gradient(145deg, var(--panel-soft), var(--bg));
+}
+.cover-fallback.is-hidden { display: none; }
+.cover-fallback span { padding: .45rem .6rem; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+
+.game-shade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, transparent 58%, color-mix(in srgb, var(--bg) 90%, transparent));
+}
+
+/* The play overlay appears on hover and on touch screens. */
+.game-play {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  margin: auto;
+  display: grid;
+  place-items: center;
+  width: 2.6rem;
+  height: 2.6rem;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--accent) 95%, transparent);
+  color: var(--bg);
+  opacity: 0;
+  pointer-events: none;
+  box-shadow: var(--shadow);
+}
+.game-card:hover .game-play,
+.game-card:focus-visible .game-play,
+.game-play:focus-visible { opacity: 1; pointer-events: auto; }
+.game-card:hover .game-play:disabled,
+.game-card:focus-visible .game-play:disabled { opacity: .4; cursor: not-allowed; }
+@media (hover: none) and (pointer: coarse) {
+  .game-play { opacity: 1; pointer-events: auto; }
+  .game-play:disabled { opacity: .4; }
+}
+
+.game-body { padding: .45rem .5rem .5rem; }
+.game-title-row { display: flex; align-items: center; gap: .4rem; min-width: 0; }
+.game-title {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--font-xs);
+  font-weight: 500;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.game-sub { display: flex; align-items: center; gap: 5px; margin-top: .25rem; color: var(--muted); font-size: var(--font-2xs); }
+.game-library-icon { width: 18px; height: 18px; flex: none; object-fit: contain; background: transparent; }

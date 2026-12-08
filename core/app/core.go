@@ -1,35 +1,30 @@
-// Package app é o serviço mestre do Core do Playnux. Ele orquestra banco,
-// provedores, metadados e runners sem depender de Wails ou CGO.
+// Package app is the master service of the Playnux Core. It orchestrates the
+// database, providers, metadata, and runners without depending on Wails or CGO.
 //
-// Toda a lógica de banco, provedores, login e lançamento fica aqui para que
-// possa ser testada com `go test` normal; o pacote host só traduz chamadas
-// Wails e cuida da WebView.
+// All database, provider, login, and launch logic lives here so it can be tested
+// with plain `go test`; the host package only translates Wails calls and takes
+// care of the WebView.
 package app
 
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
+	"sort"
 	"strings"
 	"sync"
 
 	"github.com/playnux/core/auth"
 	"github.com/playnux/core/database"
 	"github.com/playnux/core/metadata"
-	"github.com/playnux/core/metadata/anticheat"
-	"github.com/playnux/core/metadata/protondb"
-	"github.com/playnux/core/metadata/steamgriddb"
+	"github.com/playnux/core/pluginapi"
+	"github.com/playnux/core/pluginhost"
 	"github.com/playnux/core/runner/applications"
-	"github.com/playnux/core/runner/gameproc"
 	"github.com/playnux/core/runner/launcher"
 	"github.com/playnux/core/store"
-	"github.com/playnux/core/store/builtins/emulation"
-	"github.com/playnux/core/store/builtins/epic"
-	"github.com/playnux/core/store/builtins/gog"
-	"github.com/playnux/core/store/builtins/linux"
-	"github.com/playnux/core/store/builtins/steam"
-	"github.com/playnux/core/store/builtins/xbox"
 )
 
 const (
@@ -37,7 +32,7 @@ const (
 	settingROMFolders   = "emulation.folders"
 )
 
-// StoreInfo é o estado resumido de uma loja para a barra lateral.
+// StoreInfo is the summarized state of a store for the sidebar.
 type StoreInfo struct {
 	ID                     string              `json:"id"`
 	Name                   string              `json:"name"`
@@ -53,27 +48,28 @@ type ApplicationStatus struct {
 	Installed bool   `json:"installed"`
 }
 
-// Core é a fachada usada pelo serviço Wails.
+// App is the facade used by the Wails service.
 type App struct {
-	artworkDir string
-	dataDir    string
-	db         dataStore
-	manager    *auth.Manager
-	providers  map[string]store.StoreProvider
-	launcher   *launcher.Launcher
-	metadataMu sync.Mutex
-	downloadMu sync.Mutex
-	libraryMu  sync.RWMutex
-	library    LibrarySettings
-	metadata   *metadata.Service
-	artwork    *metadata.ArtworkManager
-	linux      *linux.Provider
-	emulation  *emulation.Provider
-	protonDB   *protondb.Client
-	antiCheat  *anticheat.Client
+	artworkDir    string
+	dataDir       string
+	db            dataStore
+	manager       *auth.Manager
+	providers     map[string]store.StoreProvider
+	plugins       *pluginhost.Registry
+	apps          *applications.Registry
+	launcher      *launcher.Launcher
+	metadataMu    sync.Mutex
+	downloadMu    sync.Mutex
+	libraryMu     sync.RWMutex
+	library       LibrarySettings
+	metadata      *metadata.Service
+	artwork       *metadata.ArtworkManager
+	compatibility []pluginapi.CompatibilityPlugin
+	configured    map[string]bool
+	catalogClient *http.Client
 }
 
-// DefaultDBPath devolve ~/.config/playnux/playnux.db (ou o equivalente XDG).
+// DefaultDBPath returns ~/.config/playnux/playnux.db (or the XDG equivalent).
 func DefaultDBPath() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
@@ -82,28 +78,53 @@ func DefaultDBPath() (string, error) {
 	return filepath.Join(dir, "playnux", "playnux.db"), nil
 }
 
-// DefaultProviders registra todas as lojas suportadas pelo Playnux.
-func DefaultProviders() []store.StoreProvider {
-	return []store.StoreProvider{
-		steam.NewSteamProvider(),
-		epic.NewEpicProvider(),
-		gog.NewGOGProvider(),
-		xbox.NewXboxProvider(),
-		linux.NewProvider(),
-		emulation.NewProvider(),
-	}
+// New opens the database and builds the Core with the stores and plugins given
+// by the composition point. The Core knows no concrete implementation: only the
+// pluginapi contracts.
+func New(dbPath string, view auth.WebView, sink launcher.Sink, providers []store.StoreProvider, plugins []pluginapi.Plugin) (*App, error) {
+	return newApp(dbPath, view, sink, providers, plugins)
 }
 
-// New abre o banco e monta o Core com os provedores padrão.
-func New(dbPath string, view auth.WebView, sink launcher.Sink) (*App, error) {
-	return NewWithProviders(dbPath, view, sink, DefaultProviders()...)
-}
-
-// NewWithProviders permite injetar provedores fakes nos testes.
+// NewWithProviders allows injecting fake providers in tests, without plugins.
 func NewWithProviders(dbPath string, view auth.WebView, sink launcher.Sink, providers ...store.StoreProvider) (*App, error) {
+	return newApp(dbPath, view, sink, providers, nil)
+}
+
+func newApp(dbPath string, view auth.WebView, sink launcher.Sink, providers []store.StoreProvider, plugins []pluginapi.Plugin) (*App, error) {
+	registry := pluginhost.NewRegistry()
+	for _, plugin := range plugins {
+		if err := registry.Register(plugin); err != nil {
+			return nil, fmt.Errorf("register plugin %q: %w", plugin.Manifest().ID, err)
+		}
+	}
+	// Stores are plugins too: the same manifest that declares capabilities
+	// appears in the plugin list, without a second metadata table. A store
+	// loaded from a .so arrives in both lists; registering it again would
+	// break initialization, so the second pass only checks that it is the
+	// same manifest.
+	for _, provider := range providers {
+		plugin, ok := provider.(pluginapi.Plugin)
+		if !ok {
+			continue
+		}
+		manifest := plugin.Manifest()
+		if manifest.ID != provider.ID() {
+			return nil, fmt.Errorf("store %q declares plugin %q", provider.ID(), manifest.ID)
+		}
+		if existing, exists := registry.Get(manifest.ID); exists {
+			if !reflect.DeepEqual(existing.Manifest(), manifest) {
+				return nil, fmt.Errorf("store %q: manifest differs from the already registered plugin", manifest.ID)
+			}
+			continue
+		}
+		if err := registry.Register(plugin); err != nil {
+			return nil, fmt.Errorf("register store %q: %w", manifest.ID, err)
+		}
+	}
+
 	if dbPath != ":memory:" && !strings.Contains(dbPath, "mode=memory") {
 		if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
-			return nil, fmt.Errorf("criar diretório do banco: %w", err)
+			return nil, fmt.Errorf("create database directory: %w", err)
 		}
 	}
 	db, err := database.Open(dbPath)
@@ -116,26 +137,23 @@ func NewWithProviders(dbPath string, view auth.WebView, sink launcher.Sink, prov
 		artworkDir = filepath.Join(filepath.Dir(dbPath), "artwork")
 	}
 	byID := make(map[string]store.StoreProvider, len(providers))
+	apps := applications.NewRegistry()
 	core := &App{
 		artworkDir: artworkDir,
 		dataDir:    filepath.Dir(dbPath),
 		db:         db,
 		manager:    auth.NewManager(db, view, providers...),
 		providers:  byID,
-		launcher:   launcher.New(byID, gameproc.NewScanner(), sink),
-		protonDB:   protondb.NewClient(),
-		antiCheat:  anticheat.NewClient(),
+		plugins:    registry,
+		apps:       apps,
+		configured: make(map[string]bool),
 	}
+	core.launcher = launcher.New(byID, processChecker{core: core}, sink)
 	for _, provider := range providers {
 		byID[provider.ID()] = provider
 		if managed, ok := provider.(store.ApplicationProvider); ok {
-			managed.SetApplicationCommand(applications.Command)
-		}
-		switch typed := provider.(type) {
-		case *linux.Provider:
-			core.linux = typed
-		case *emulation.Provider:
-			core.emulation = typed
+			apps.Register(managed.ApplicationRequirements())
+			managed.SetApplicationCommand(apps.Command)
 		}
 	}
 	if err := core.loadFolders(context.Background()); err != nil {
@@ -151,41 +169,14 @@ func NewWithProviders(dbPath string, view auth.WebView, sink launcher.Sink, prov
 		DB:         db,
 		DownloadMu: &core.downloadMu,
 		Search: func(ctx context.Context, query, field string) ([]metadata.WebImage, error) {
-			core.metadataMu.Lock()
-			provider, ok := core.metadata.Art.(interface {
-				SearchImages(context.Context, string, string) ([]steamgriddb.ImageChoice, error)
-			})
-			core.metadataMu.Unlock()
-			if !ok {
-				return nil, fmt.Errorf("cadastre a chave em Configurações → SteamGridDB")
-			}
-			items, err := provider.SearchImages(ctx, query, field)
-			if err != nil {
-				return nil, err
-			}
-			results := make([]metadata.WebImage, 0, 24)
-			for _, item := range items {
-				if len(results) == 24 {
-					break
-				}
-				results = append(results, metadata.WebImage{URL: item.URL, Thumbnail: item.Thumb, Width: item.Width, Height: item.Height})
-			}
-			return results, nil
+			return core.metadataService().SearchArtwork(ctx, query, field)
 		},
 		Lookup: func(ctx context.Context, id, field string) (string, error) {
 			game, err := core.db.GetGame(ctx, id)
 			if err != nil {
 				return "", err
 			}
-			core.metadataMu.Lock()
-			provider, ok := core.metadata.Art.(interface {
-				LookupImage(context.Context, string, string) (string, error)
-			})
-			core.metadataMu.Unlock()
-			if !ok {
-				return "", fmt.Errorf("cadastre a chave em Configurações → SteamGridDB")
-			}
-			return provider.LookupImage(ctx, game.Name, field)
+			return core.metadataService().LookupArtwork(ctx, game.Name, field)
 		},
 	}
 	if err := core.loadSelection(context.Background()); err != nil {
@@ -196,7 +187,7 @@ func NewWithProviders(dbPath string, view auth.WebView, sink launcher.Sink, prov
 		_ = db.Close()
 		return nil, err
 	}
-	if err := core.loadMetadataProviders(context.Background()); err != nil {
+	if err := core.loadPlugins(context.Background()); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -209,4 +200,43 @@ func (c *App) Close() error {
 	}
 	c.launcher.Close()
 	return c.db.Close()
+}
+
+// providerIDs returns the registered IDs in a stable order.
+func (c *App) providerIDs() []string {
+	ids := make([]string, 0, len(c.providers))
+	for id := range c.providers {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+// localLibrary finds the system games source by capability, without depending
+// on a plugin ID.
+func (c *App) localLibrary() (store.LocalLibrary, string) {
+	for _, id := range c.providerIDs() {
+		if library, ok := c.providers[id].(store.LocalLibrary); ok {
+			return library, id
+		}
+	}
+	return nil, ""
+}
+
+// emulationLibrary finds the emulation source by capability.
+func (c *App) emulationLibrary() (store.EmulationLibrary, string) {
+	for _, id := range c.providerIDs() {
+		if library, ok := c.providers[id].(store.EmulationLibrary); ok {
+			return library, id
+		}
+	}
+	return nil, ""
+}
+
+// metadataService returns the current metadata service. Credentials can change
+// at runtime, so every lookup reads the current pointer.
+func (c *App) metadataService() *metadata.Service {
+	c.metadataMu.Lock()
+	defer c.metadataMu.Unlock()
+	return c.metadata
 }

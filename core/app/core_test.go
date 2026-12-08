@@ -7,8 +7,6 @@ import (
 	"testing"
 
 	"github.com/playnux/core/models"
-	"github.com/playnux/core/store/builtins/emulation"
-	"github.com/playnux/core/store/builtins/linux"
 )
 
 func writeLocalGame(t *testing.T, root string) {
@@ -35,7 +33,7 @@ func TestLocalFolderAddsAndRemovesGames(t *testing.T) {
 	root := t.TempDir()
 	writeLocalGame(t, root)
 
-	core, err := NewWithProviders(":memory:", nil, nil, linux.NewProvider(), emulation.NewProvider())
+	core, err := NewWithProviders(":memory:", nil, nil, &fakeLocalProvider{}, &fakeEmulationProvider{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +45,7 @@ func TestLocalFolderAddsAndRemovesGames(t *testing.T) {
 	}
 	folders := core.LocalFolders()
 	if len(folders) != 1 || folders[0] != root {
-		t.Fatalf("pastas = %v", folders)
+		t.Fatalf("folders = %v", folders)
 	}
 
 	games, err := core.ListGames(ctx, "all")
@@ -56,7 +54,7 @@ func TestLocalFolderAddsAndRemovesGames(t *testing.T) {
 	}
 	hades := findGame(games, "Hades", "Local")
 	if hades == nil {
-		t.Fatalf("jogo local não importado: %+v", games)
+		t.Fatalf("local game not imported: %+v", games)
 	}
 
 	if _, err := core.RemoveLocalFolder(ctx, root); err != nil {
@@ -67,7 +65,7 @@ func TestLocalFolderAddsAndRemovesGames(t *testing.T) {
 		t.Fatal(err)
 	}
 	if findGame(games, "Hades", "Local") != nil {
-		t.Fatalf("jogo local deveria ter sido removido: %+v", games)
+		t.Fatalf("local game should have been removed: %+v", games)
 	}
 }
 
@@ -81,18 +79,18 @@ func TestRomFolderAddsGames(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	core, err := NewWithProviders(":memory:", nil, nil, linux.NewProvider(), emulation.NewProvider())
+	core, err := NewWithProviders(":memory:", nil, nil, &fakeLocalProvider{}, &fakeEmulationProvider{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer core.Close()
 
 	ctx := context.Background()
-	if err := core.SaveEmulator(ctx, emulation.CustomEmulator{
+	if err := core.SaveEmulator(ctx, models.CustomEmulator{
 		ID:         "pcsx2-test",
 		Name:       "PCSX2 Test",
 		Executable: "/usr/bin/pcsx2",
-		Profiles: []emulation.EmulatorProfile{{
+		Profiles: []models.EmulatorProfile{{
 			ProfileID:    "pcsx2-test:ps2",
 			Name:         "PCSX2 - Fast Boot",
 			Platforms:    []string{"PlayStation 2"},
@@ -109,9 +107,9 @@ func TestRomFolderAddsGames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rom := findGame(games, "Shadow of the Colossus", "Emulação")
+	rom := findGame(games, "Shadow of the Colossus", "Emulation")
 	if rom == nil {
-		t.Fatalf("ROM não importada: %+v", games)
+		t.Fatalf("ROM not imported: %+v", games)
 	}
 
 	if _, err := core.RemoveRomFolder(ctx, root); err != nil {
@@ -121,14 +119,74 @@ func TestRomFolderAddsGames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if findGame(games, "Shadow of the Colossus", "Emulação") != nil {
-		t.Fatalf("ROM deveria ter sido removida: %+v", games)
+	if findGame(games, "Shadow of the Colossus", "Emulation") != nil {
+		t.Fatalf("ROM should have been removed: %+v", games)
+	}
+}
+
+func TestManualGameWorksWithoutProviders(t *testing.T) {
+	core, err := NewWithProviders(":memory:", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Close()
+
+	script := filepath.Join(t.TempDir(), "game.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	game, err := core.AddManualGame(ctx, script, "Manual Game")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if game.PluginID != manualPluginID {
+		t.Fatalf("manual game plugin = %q", game.PluginID)
+	}
+	if _, err := core.LaunchOptions(ctx, game); err != nil {
+		t.Fatalf("manual game options: %v", err)
+	}
+	if err := core.LaunchGame(ctx, game); err != nil {
+		t.Fatalf("the Core without plugins should launch the manual game: %v", err)
+	}
+}
+
+func TestAuthoritativeSyncHidesStaleCloudGames(t *testing.T) {
+	ctx := context.Background()
+	provider := &fakeStoreProvider{games: []*models.Game{{
+		GameID: "1", PluginID: "steam", Source: "Steam", Name: "Current",
+	}}}
+	core, err := NewWithProviders(":memory:", nil, nil, provider)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Close()
+
+	if _, err := core.SyncStore(ctx, "steam"); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.db.UpsertGames(ctx, []*models.Game{{
+		GameID: "2", PluginID: "steam", Source: "Steam", Name: "Stale",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	games, err := core.ListGames(ctx, "all")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if findGame(games, "Stale", "Steam") != nil {
+		t.Fatalf("a game outside the last sync should disappear: %+v", games)
+	}
+	if findGame(games, "Current", "Steam") == nil {
+		t.Fatalf("the synced game should remain: %+v", games)
 	}
 }
 
 func TestLibraryHidesPreviouslyImportedTools(t *testing.T) {
 	ctx := context.Background()
-	core, err := NewWithProviders(":memory:", nil, nil)
+	// Tool classification is a capability of the local provider; the
+	// composition always registers linux alongside the other stores.
+	core, err := NewWithProviders(":memory:", nil, nil, &fakeLocalProvider{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,23 +194,23 @@ func TestLibraryHidesPreviouslyImportedTools(t *testing.T) {
 	if err := core.db.UpsertGames(ctx, []*models.Game{
 		{GameID: "com.valvesoftware.Steam", Source: "Flatpak", PluginID: "linux", Name: "Steam"},
 		{GameID: "org.libretro.RetroArch", Source: "Flatpak", PluginID: "linux", Name: "RetroArch"},
-		{GameID: "rom:/games/example.sfc", Source: "Emulação", PluginID: "emulation", Name: "Example ROM", Executable: "/usr/bin/retroarch"},
+		{GameID: "rom:/games/example.sfc", Source: "Emulation", PluginID: "emulation", Name: "Example ROM", Executable: "/usr/bin/retroarch"},
 		{GameID: "123", Source: "Steam", PluginID: "steam", Name: "Example Game"},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	games, err := core.ListGames(ctx, "all")
 	if err != nil || len(games) != 2 {
-		t.Fatalf("biblioteca = %v, erro = %v", games, err)
+		t.Fatalf("library = %v, error = %v", games, err)
 	}
 	if games, err := core.SearchGames(ctx, "RetroArch"); err != nil || len(games) != 0 {
-		t.Fatalf("busca = %v, erro = %v", games, err)
+		t.Fatalf("search = %v, error = %v", games, err)
 	}
 }
 
 func TestLaunchOptionsPersistPerLocalGame(t *testing.T) {
 	ctx := context.Background()
-	core, err := NewWithProviders(":memory:", nil, nil, linux.NewProvider())
+	core, err := NewWithProviders(":memory:", nil, nil, &fakeLocalProvider{}, &fakeStoreProvider{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,13 +226,13 @@ func TestLaunchOptionsPersistPerLocalGame(t *testing.T) {
 	}
 	options, err := core.LaunchOptions(ctx, local)
 	if err != nil || options.Directory != dir || len(options.Arguments) != 2 || options.Arguments[1] != "one argument" {
-		t.Fatalf("opções = %+v, erro = %v", options, err)
+		t.Fatalf("options = %+v, error = %v", options, err)
 	}
 	if err := core.SaveLaunchOptions(ctx, remote.ID, dir, nil, "auto", ""); err != nil {
-		t.Fatalf("jogos de loja PC também aceitam opções próprias: %v", err)
+		t.Fatalf("PC store games also accept their own options: %v", err)
 	}
 	remoteOptions, err := core.LaunchOptions(ctx, remote)
 	if err != nil || remoteOptions.Directory != dir {
-		t.Fatalf("opções Steam = %+v, erro = %v", remoteOptions, err)
+		t.Fatalf("Steam options = %+v, error = %v", remoteOptions, err)
 	}
 }

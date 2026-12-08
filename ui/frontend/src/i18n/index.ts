@@ -1,8 +1,26 @@
-import brazilian from "./locales/pt-BR.json";
+import common from "./locales/pt-BR/common.json";
+import library from "./locales/pt-BR/library.json";
+import properties from "./locales/pt-BR/properties.json";
+import settings from "./locales/pt-BR/settings.json";
+import plugins from "./locales/pt-BR/plugins.json";
+import onboarding from "./locales/pt-BR/onboarding.json";
+import system from "./locales/pt-BR/system.json";
 
 const key = "playnux:language";
 export const language = localStorage.getItem(key) === "pt-BR" ? "pt-BR" : "en";
-const messages: Record<string, string> = brazilian;
+
+// One dictionary per screen, merged here so a key can be found no matter which
+// screen owns it. Keep new keys in the file named after the screen that uses
+// them; shared wording belongs in common.json.
+const messages: Record<string, string> = {
+  ...common,
+  ...library,
+  ...properties,
+  ...settings,
+  ...plugins,
+  ...onboarding,
+  ...system,
+};
 
 export function setLanguage(value: string): void {
   localStorage.setItem(key, value === "pt-BR" ? "pt-BR" : "en");

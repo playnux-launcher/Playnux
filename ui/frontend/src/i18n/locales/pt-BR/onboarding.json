@@ -1,0 +1,11 @@
+{
+  "Finish": "Concluir",
+  "Next": "Próximo",
+  "Skip": "Pular",
+  "Step {0} of {1}": "Passo {0} de {1}",
+  "Welcome to Playnux": "Boas-vindas ao Playnux",
+  "You're ready": "Tudo pronto",
+  "Open Settings → Plugins → Store and install the stores you want. A new plugin loads on the next Playnux launch. If your store is missing, please open an issue on our GitHub.": "Abra Configurações → Plugins → Loja e instale as lojas que quiser. Um plugin novo é carregado na próxima abertura do Playnux. Se sua loja não estiver lá, abra uma issue no nosso GitHub.",
+  "In the same Store tab, install a metadata plugin to fetch game covers, descriptions, and info automatically. Configure it later under Installed.": "Na mesma aba Loja, instale um plugin de metadados para buscar capas, descrições e informações automaticamente. Configure-o depois em Instalados.",
+  "Open Plugins, install a store from the Store list, then choose it under Installed and sign in. Then sync to load your library. Click Next when you are ready.": "Abra Plugins, instale uma loja na lista Loja e depois escolha-a em Instalados para entrar na conta. Em seguida, sincronize para carregar sua biblioteca. Clique em Avançar quando estiver pronto."
+}

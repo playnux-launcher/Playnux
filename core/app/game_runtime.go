@@ -5,14 +5,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
-	"strconv"
+	"sort"
 	"strings"
 
 	"github.com/playnux/core/models"
 	"github.com/playnux/core/runner/gameproc"
-	"github.com/playnux/core/store/builtins/heroic"
-	"github.com/playnux/core/store/builtins/steam"
+	"github.com/playnux/core/store"
 )
 
 type GameRuntime struct {
@@ -27,42 +25,41 @@ func (c *App) GameRuntime(ctx context.Context, id string) (GameRuntime, error) {
 	if err != nil {
 		return GameRuntime{}, err
 	}
-	automatic := automaticRunner(game)
-	result := GameRuntime{Configured: c.configuredRunner(ctx, game, automatic), Automatic: automatic}
-	if game.PluginID == "steam" {
-		result.LastUsed = lastSteamProton(game)
+	automatic := c.automaticRunner(game)
+	var configured, lastUsed string
+	if provider, ok := c.providers[game.PluginID]; ok {
+		if reporter, ok := provider.(store.RuntimeReporter); ok {
+			report := reporter.Runtime(game)
+			if report.Automatic != "" {
+				automatic = report.Automatic
+			}
+			configured = report.Configured
+			lastUsed = report.LastUsed
+		}
+	}
+	result := GameRuntime{Configured: configured, Automatic: automatic, LastUsed: lastUsed}
+	if result.Configured == "" {
+		result.Configured = c.configuredRunner(ctx, game, automatic)
 	}
 	for _, process := range gameproc.NewScanner().List() {
-		if !process.Zombie && gameproc.Match(game, process) {
-			if name := processRunner(process); name != "" {
-				result.Running = name
-				break
-			}
+		if process.Zombie || !c.matchesProcess(game, process) {
+			continue
+		}
+		if name := c.runningProcessName(game, process); name != "" {
+			result.Running = name
+			break
 		}
 	}
 	return result, nil
 }
 
-func configuredRuntime(game *models.Game) string {
-	switch game.PluginID {
-	case "steam":
-		if name := steamRuntimeOverride(game.GameID); name != "" {
-			return steamToolLabel(name)
-		}
-		switch installedPlatform(game) {
-		case "linux":
-			return "Linux nativo"
-		case "windows":
-			if name := steamRuntimeOverride("0"); name != "" {
-				return steamToolLabel(name) + " (preferência global)"
-			}
-			return "Windows · Proton escolhido pela Steam ao iniciar"
-		}
-		return "Steam · modo ainda não identificado"
-	case "gog", "epic":
-		if install := heroic.InstallFor(game.GameID); install != nil {
+// configuredRuntime describes the runner without knowing the store: it uses the
+// location reported by the plugin and the game's own executable.
+func (c *App) configuredRuntime(game *models.Game) string {
+	if locator := c.installLocator(game); locator != nil {
+		if install, ok := locator.LocateInstall(game.GameID); ok {
 			if strings.EqualFold(install.Platform, "linux") {
-				return "Linux nativo"
+				return "Native Linux"
 			}
 			if name := strings.TrimSpace(install.WineName); name != "" {
 				return name
@@ -71,22 +68,21 @@ func configuredRuntime(game *models.Game) string {
 				return name
 			}
 			if strings.EqualFold(install.Platform, "windows") {
-				return "Windows · runner gerenciado pelo cliente"
+				return "Windows · client-managed runner"
 			}
 		}
-		switch installedPlatform(game) {
-		case "linux":
-			return "Linux nativo"
-		case "windows":
-			return "Windows · runner gerenciado pelo cliente"
-		}
-	case "linux":
-		if name := runnerFromPath(game.Executable); name != "" {
+	}
+	if executable := strings.TrimSpace(game.Executable); executable != "" {
+		if name := runnerFromPath(executable); name != "" {
 			return name
 		}
-		return "Linux nativo"
-	case "emulation":
-		return "Emulador"
+		return "Native Linux"
+	}
+	switch installedPlatform(game) {
+	case "linux":
+		return "Native Linux"
+	case "windows":
+		return "Windows · client-managed runner"
 	}
 	return ""
 }
@@ -149,73 +145,48 @@ func hasSignature(path, signature string) bool {
 	return err == nil && string(header) == signature
 }
 
-var steamToolVersion = regexp.MustCompile(`^proton_(\d+)(?:[._](\d+))?$`)
-
-func steamToolLabel(name string) string {
-	lower := strings.ToLower(name)
-	if strings.HasPrefix(lower, "steamlinuxruntime") {
-		return "Linux nativo · Steam Linux Runtime"
-	}
-	switch lower {
-	case "proton_experimental", "proton - experimental":
-		return "Proton Experimental"
-	case "proton_hotfix", "proton - hotfix":
-		return "Proton Hotfix"
-	}
-	if parts := steamToolVersion.FindStringSubmatch(lower); parts != nil {
-		minor := parts[2]
-		if minor == "" {
-			minor = "0"
-		}
-		return "Proton " + parts[1] + "." + minor
-	}
-	return strings.TrimSuffix(strings.TrimSuffix(name, "-x86_64"), "-arm64")
-}
-
-func lastSteamProton(game *models.Game) string {
-	if _, err := strconv.ParseUint(game.GameID, 10, 32); err != nil {
-		return ""
-	}
-	for _, library := range steam.LibraryDirectories() {
-		path := filepath.Join(library, "compatdata", game.GameID, "config_info")
-		info, err := os.Stat(path)
-		if err != nil || !info.Mode().IsRegular() || info.Size() > 32<<10 {
-			continue
-		}
-		if data, err := os.ReadFile(path); err == nil {
-			for _, line := range strings.Split(string(data), "\n") {
-				marker := strings.Index(line, "/files/")
-				if marker > 0 {
-					if name := runnerFromPath(line[:marker]); name != "" {
-						return steamToolLabel(name)
-					}
-				}
+func (c *App) matchesProcess(game *models.Game, process gameproc.Process) bool {
+	if provider, ok := c.providers[game.PluginID]; ok {
+		if matcher, ok := provider.(store.ProcessMatcher); ok {
+			if matcher.MatchesProcess(game, processInfo(process)) {
+				return true
 			}
 		}
 	}
-	return ""
+	return gameproc.Match(game, process)
 }
 
-func processRunner(process gameproc.Process) string {
-	for _, path := range filepath.SplitList(process.Env["STEAM_COMPAT_TOOL_PATHS"]) {
-		if name := runnerFromPath(path); strings.Contains(strings.ToLower(name), "proton") {
-			return name
+func (c *App) runningProcessName(game *models.Game, process gameproc.Process) string {
+	if provider, ok := c.providers[game.PluginID]; ok {
+		if namer, ok := provider.(store.ProcessRunnerNamer); ok {
+			if name := namer.ProcessRunner(processInfo(process)); name != "" {
+				return name
+			}
 		}
 	}
 	for _, argument := range process.Cmdline {
-		switch strings.ToLower(filepath.Base(argument)) {
-		case "proton", "wine", "wine64", "wine-preloader", "wine64-preloader", "wineserver":
-			name := runnerFromPath(argument)
-			if name == "Wine" && process.Env["STEAM_COMPAT_DATA_PATH"] != "" {
-				continue
-			}
+		if name := runnerFromPath(argument); name != "" {
 			return name
 		}
 	}
-	if process.Env["STEAM_COMPAT_DATA_PATH"] != "" {
-		return "Proton · versão não identificada"
-	}
 	return ""
+}
+
+// processChecker feeds Deep Sleep with the same per-plugin rules used by
+// GameRuntime, without the launcher knowing stores.
+type processChecker struct{ core *App }
+
+func (p processChecker) Running(game *models.Game) bool {
+	for _, process := range gameproc.NewScanner().List() {
+		if !process.Zombie && p.core.matchesProcess(game, process) {
+			return true
+		}
+	}
+	return false
+}
+
+func processInfo(process gameproc.Process) store.ProcessInfo {
+	return store.ProcessInfo{PID: process.PID, Cmdline: process.Cmdline, Env: process.Env, Cwd: process.Cwd}
 }
 
 func runnerFromPath(path string) string {
@@ -238,7 +209,7 @@ func runnerFromPath(path string) string {
 		if strings.Contains(strings.ToLower(name), "proton") {
 			return name
 		}
-		return "Proton · versão não identificada"
+		return "Proton · version undetected"
 	}
 	lower := strings.ToLower(leaf)
 	if strings.HasPrefix(lower, "proton ") || strings.HasPrefix(lower, "proton-") ||
@@ -248,57 +219,40 @@ func runnerFromPath(path string) string {
 	return ""
 }
 
-func steamRuntimeOverride(appID string) string {
-	if _, err := strconv.ParseUint(appID, 10, 32); err != nil {
-		return ""
-	}
-	for _, root := range steam.Roots() {
-		path := filepath.Join(root, "config", "config.vdf")
-		info, err := os.Stat(path)
-		if err != nil || !info.Mode().IsRegular() || info.Size() > 8<<20 {
+// compatibilityToolDirectories gathers Proton/Wine folders declared by the
+// plugins, without the runner knowing Heroic or any other client.
+func (c *App) compatibilityToolDirectories() []string {
+	seen := make(map[string]bool)
+	var directories []string
+	for _, id := range c.providerIDs() {
+		tools, ok := c.providers[id].(store.CompatibilityToolLocations)
+		if !ok {
 			continue
 		}
-		if data, err := os.ReadFile(path); err == nil {
-			if name := findSteamRuntime(string(data), appID); name != "" {
-				return name
+		for _, directory := range tools.CompatibilityToolDirectories() {
+			if directory == "" || seen[directory] {
+				continue
 			}
+			seen[directory] = true
+			directories = append(directories, directory)
 		}
 	}
-	return ""
+	return directories
 }
 
-var steamVDFToken = regexp.MustCompile(`"(?:[^"\\]|\\.)*"|[{}]|//[^\n]*`)
-
-func findSteamRuntime(config, appID string) string {
-	tokens := steamVDFToken.FindAllString(config, -1)
-	for index, token := range tokens {
-		if !strings.EqualFold(token, `"CompatToolMapping"`) || index+1 >= len(tokens) || tokens[index+1] != "{" {
-			continue
-		}
-		depth := 1
-		target := false
-		for i := index + 2; i < len(tokens) && depth > 0; i++ {
-			part := tokens[i]
-			switch part {
-			case "{":
-				depth++
-			case "}":
-				depth--
-				if depth == 1 {
-					target = false
-				}
-			default:
-				if depth == 1 && part == strconv.Quote(appID) && i+1 < len(tokens) && tokens[i+1] == "{" {
-					target = true
-				}
-				if target && depth == 2 && strings.EqualFold(part, `"name"`) && i+1 < len(tokens) {
-					value, err := strconv.Unquote(tokens[i+1])
-					if err == nil {
-						return value
-					}
-				}
-			}
+// runtimeLocations gathers the folders of every plugin that knows where the
+// client keeps its libraries. No store ID is queried directly.
+func (c *App) runtimeLocations() []store.RuntimeLocations {
+	ids := make([]string, 0, len(c.providers))
+	for id := range c.providers {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	locations := make([]store.RuntimeLocations, 0, len(ids))
+	for _, id := range ids {
+		if typed, ok := c.providers[id].(store.RuntimeLocations); ok {
+			locations = append(locations, typed)
 		}
 	}
-	return ""
+	return locations
 }

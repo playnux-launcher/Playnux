@@ -2,9 +2,9 @@ import { t } from "../i18n";
 import { Events } from "@wailsio/runtime";
 import type { Game } from "../../bindings/github.com/playnux/core/models/models";
 
-// O Go congela o heap e libera as capas; o lado web apenas troca o que está
-// sendo exibido. As imagens são substituídas por um pixel transparente para
-// soltar as texturas decodificadas, e restauradas ao acordar.
+// Go freezes the heap and releases the covers; the web side only swaps what
+// is on screen. Images become a transparent pixel to release decoded textures
+// and are restored on wake.
 const TRANSPARENT_PIXEL =
   "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 

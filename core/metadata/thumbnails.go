@@ -149,7 +149,7 @@ func (m *ArtworkManager) readThumbnailSource(ctx context.Context, source, local 
 		}
 		if response.StatusCode != http.StatusOK {
 			response.Body.Close()
-			return nil, fmt.Errorf("imagem indisponível")
+			return nil, fmt.Errorf("image unavailable")
 		}
 		reader = response.Body
 	}
@@ -157,7 +157,7 @@ func (m *ArtworkManager) readThumbnailSource(ctx context.Context, source, local 
 	const maxBytes = 12 << 20
 	data, err := io.ReadAll(io.LimitReader(reader, maxBytes+1))
 	if len(data) > maxBytes {
-		return nil, fmt.Errorf("imagem excede o limite")
+		return nil, fmt.Errorf("image exceeds the limit")
 	}
 	return data, err
 }
@@ -166,7 +166,7 @@ func writeThumbnail(target string, data []byte, limits image.Point, trimTranspar
 	config, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || config.Width <= 0 || config.Height <= 0 || config.Width > 8192 ||
 		config.Height > 8192 || int64(config.Width)*int64(config.Height) > 24_000_000 {
-		return fmt.Errorf("dimensões da imagem inválidas")
+		return fmt.Errorf("invalid image dimensions")
 	}
 	original, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {

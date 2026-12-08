@@ -1,0 +1,22 @@
+{
+  "A Playnux update is available in the application menu.": "Há uma atualização do Playnux disponível no menu.",
+  "Checking for updates…": "Verificando atualizações…",
+  "Could not check for updates. {0}": "Não foi possível verificar atualizações. {0}",
+  "Could not complete the update. {0}": "Não foi possível concluir a atualização. {0}",
+  "Downloading and verifying the update…": "Baixando e verificando a atualização…",
+  "Downloads complete": "Downloads concluídos",
+  "Downloads complete · {0} failed{1}": "Downloads concluídos · {0} falha{1}",
+  "Game notifications ({0})": "Notificações de jogos ({0})",
+  "No errors recorded.": "Nenhum erro registrado.",
+  "No published releases found. Installed version: {0}.": "Nenhuma versão publicada encontrada. Versão instalada: {0}.",
+  "Playnux {0} is available. You are running {1}.": "O Playnux {0} está disponível. Você está usando a versão {1}.",
+  "Playnux {0} is up to date.": "O Playnux {0} está atualizado.",
+  "Restart Playnux": "Reiniciar o Playnux",
+  "Update installed. Restart Playnux to finish.": "Atualização instalada. Reinicie o Playnux para concluir.",
+  "Use the release page to update this installation.": "Use a página da versão publicada para atualizar esta instalação.",
+  "View release": "Ver versão publicada",
+  "{0} · {1} of {2}": "{0} · {1} de {2}",
+  "Example notification from the browser preview.": "Notificação de exemplo da prévia no navegador.",
+  "The source is temporarily unavailable.": "A origem está temporariamente indisponível.",
+  "The download was interrupted.": "O download foi interrompido."
+}
