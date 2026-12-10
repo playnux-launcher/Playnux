@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Build the local catalog used by `make dev-isolated`.
+"""Build the local catalog used by `make dev`.
 
 Usage: dev-catalog.py <packages-dir> <catalog-dir>
 
 Every folder in packages-dir is a plugin or theme package: plugin.json plus
-plugin.so or the declared stylesheet. The script zips each package and writes a
+plugin.so or the declared frontend assets. The script zips each package and writes a
 registry.json that points at the local HTTP server started by the Makefile.
 """
 
@@ -19,10 +19,12 @@ CATEGORIES = {"store": "store", "metadata": "metadata", "theme": "theme"}
 
 
 def package_files(directory):
-    for name in sorted(os.listdir(directory)):
-        path = os.path.join(directory, name)
-        if os.path.isfile(path):
-            yield path, name
+    for parent, folders, files in os.walk(directory):
+        folders.sort()
+        for name in sorted(files):
+            path = os.path.join(parent, name)
+            if not os.path.islink(path):
+                yield path, os.path.relpath(path, directory)
 
 
 def catalog_entry(directory, manifest, archive):
