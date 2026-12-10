@@ -128,3 +128,39 @@ func TestServeThemeStylesheet(t *testing.T) {
 		t.Fatalf("fallback status = %d", next.Code)
 	}
 }
+
+func TestInstallThemeFrontend(t *testing.T) {
+	pluginDir := filepath.Join(t.TempDir(), "plugins")
+	t.Setenv("PLAYNUX_PLUGIN_DIR", pluginDir)
+	manifest := testThemeManifest()
+	manifest.Style = ""
+	manifest.Entry = "index.html"
+	manifest.Surface = pluginapi.SurfaceBoth
+	archive := themeArchive(t, manifest, map[string]string{
+		"index.html":        "<script type=module src=assets/gallery.js></script>",
+		"assets/gallery.js": "export const gallery = true;",
+		"unlisted.html":     "<p>Not the entry</p>",
+	})
+	core := newCatalogApp(t, pluginDir)
+	if err := installThemePackage(t, core, archive); err != nil {
+		t.Fatal(err)
+	}
+	themes, err := core.Themes(context.Background())
+	if err != nil || len(themes) != 2 || themes[1].Entry == "" || themes[1].Stylesheet != "" {
+		t.Fatalf("Themes: %+v, %v", themes, err)
+	}
+	entry := serveTheme(t, core, themes[1].Entry)
+	if entry.Code != http.StatusOK || !strings.Contains(entry.Header().Get("Content-Security-Policy"), "sandbox allow-scripts") {
+		t.Fatalf("entry status = %d, headers = %v", entry.Code, entry.Header())
+	}
+	base := "/theme-view/" + manifest.ID + "/"
+	script := serveTheme(t, core, base+"assets/gallery.js")
+	if script.Code != http.StatusOK || script.Header().Get("Access-Control-Allow-Origin") != "null" {
+		t.Fatalf("script status = %d, headers = %v", script.Code, script.Header())
+	}
+	for _, suffix := range []string{"plugin.json", "unlisted.html", "../index.html", "assets/../../index.html"} {
+		if response := serveTheme(t, core, base+suffix); response.Code != http.StatusNotFound {
+			t.Errorf("%s: got %d, want 404", suffix, response.Code)
+		}
+	}
+}

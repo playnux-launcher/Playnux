@@ -216,7 +216,7 @@ func (c *App) InstallPluginPackage(_ context.Context, source string) error {
 
 // installPluginPackage extracts a package into a staging folder and only swaps
 // it into place after validating plugin.json and the payload: plugin.so for a
-// plugin, the declared stylesheet for a theme. A failed install leaves the
+// plugin, the declared frontend files for a theme. A failed install leaves the
 // previous version untouched.
 func installPluginPackage(pluginsDir string, artifact []byte, expectedID, expectedVersion string) error {
 	// Staging lives next to plugins/ and themes/ so the final rename stays on
@@ -287,20 +287,24 @@ func installPluginPackage(pluginsDir string, artifact []byte, expectedID, expect
 // validateThemePackage keeps a theme to its stylesheet: the declared file must
 // exist and the package must not carry loadable code.
 func validateThemePackage(stage string, manifest pluginapi.Manifest) error {
-	info, err := os.Stat(filepath.Join(stage, manifest.Style))
-	if err != nil || info.IsDir() {
-		return fmt.Errorf("package for %s has no %s", manifest.ID, manifest.Style)
-	}
-	entries, err := os.ReadDir(stage)
-	if err != nil {
-		return fmt.Errorf("inspect theme package %s: %w", manifest.ID, err)
-	}
-	for _, entry := range entries {
-		if strings.HasSuffix(entry.Name(), ".so") {
-			return fmt.Errorf("theme %s ships code; a theme is a stylesheet only", manifest.ID)
+	for _, name := range []string{manifest.Entry, manifest.Style} {
+		if name == "" {
+			continue
+		}
+		info, err := os.Stat(filepath.Join(stage, name))
+		if err != nil || !info.Mode().IsRegular() {
+			return fmt.Errorf("package for %s has no %s", manifest.ID, name)
 		}
 	}
-	return nil
+	return filepath.WalkDir(stage, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if strings.EqualFold(filepath.Ext(path), ".so") {
+			return fmt.Errorf("theme %s ships code; native libraries are not allowed", manifest.ID)
+		}
+		return nil
+	})
 }
 
 // RemovePlugin deletes an installed plugin or theme folder. A .so in use stays

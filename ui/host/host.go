@@ -648,6 +648,11 @@ func (h *Host) SaveGameDetails(gameID string, edit app.GameEdit) (*models.Game, 
 	return h.core.SaveGameDetails(h.appContext(), gameID, edit)
 }
 
+// SetGameFavorite persists the user's favorite flag for a game.
+func (h *Host) SetGameFavorite(gameID string, favorite bool) (*models.Game, error) {
+	return h.core.SetGameFavorite(h.appContext(), gameID, favorite)
+}
+
 func (h *Host) ApplyProviderArtwork(gameID, field string) error {
 	return h.core.ApplyProviderArtwork(h.appContext(), gameID, field)
 }

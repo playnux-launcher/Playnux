@@ -13,6 +13,9 @@ var ErrMetadataNotFound = errors.New("game not found in metadata provider")
 // Metadata is the result of a metadata lookup. Empty or nil fields are ignored,
 // so each source returns only what it knows how to fill in.
 type Metadata struct {
+	// Name is the provider's canonical game title when it confidently matched
+	// the queried game. The Core can use it to clean up long ROM filenames.
+	Name           string
 	Description    string
 	ReleaseDate    *time.Time
 	Genres         []string

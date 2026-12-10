@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -13,19 +14,22 @@ import (
 	"github.com/playnux/core/pluginhost"
 )
 
-// A theme is a package with plugin.json and one stylesheet, installed from the
-// catalog or from a .zip. The Core only ships the Playnite Dark theme; every
+// A theme is a package with plugin.json and frontend assets, installed from the
+// catalog or from a .zip. The Core only ships the Playnux Dark theme; every
 // other theme lives in ~/.local/share/playnux/themes/<id>/.
 
 const (
-	// ThemePlayniteDark is the only theme shipped in the binary. Every other
-	// theme is a package installed from the catalog.
+	// ThemePlayniteDark is the only theme shipped in the binary. The id keeps the
+	// historical Playnite name so saved settings and installed packages keep
+	// working; the user-facing name is Playnux Dark. Every other theme is a
+	// package installed from the catalog.
 	ThemePlayniteDark = "theme-playnite-dark"
 	// ThemePluginPrefix marks a theme value that points to an installed theme
 	// package: theme-<id>.
 	ThemePluginPrefix = "theme-"
 	// themeAssetPrefix is the route the frontend loads a theme stylesheet from.
-	themeAssetPrefix = "/plugin-theme/"
+	themeAssetPrefix    = "/plugin-theme/"
+	themeFrontendPrefix = "/theme-view/"
 	// themeDirName is the folder next to plugins/ where themes are installed.
 	themeDirName = "themes"
 )
@@ -84,6 +88,7 @@ type Theme struct {
 	Version     string `json:"version,omitempty"`
 	Description string `json:"description,omitempty"`
 	Surface     string `json:"surface"`
+	Entry       string `json:"entry,omitempty"`
 	Stylesheet  string `json:"stylesheet,omitempty"`
 	Builtin     bool   `json:"builtin"`
 }
@@ -92,7 +97,7 @@ type Theme struct {
 func (c *App) Themes(_ context.Context) ([]Theme, error) {
 	themes := []Theme{{
 		ID:      ThemePlayniteDark,
-		Name:    "Playnite Dark",
+		Name:    "Playnux Dark",
 		Surface: string(pluginapi.SurfaceBoth),
 		Builtin: true,
 	}}
@@ -123,17 +128,81 @@ func ThemesDir() (string, error) {
 	return filepath.Join(filepath.Dir(pluginsDir), themeDirName), nil
 }
 
-// ServeAssets serves installed theme stylesheets and delegates every other
+// ServeAssets serves installed theme assets and delegates every other
 // request to the embedded frontend.
 func (c *App) ServeAssets(next http.Handler) http.Handler {
 	artwork := c.artwork.ServeArtwork(next)
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if strings.HasPrefix(request.URL.Path, themeFrontendPrefix) {
+			serveThemeFrontend(writer, request)
+			return
+		}
 		if strings.HasPrefix(request.URL.Path, themeAssetPrefix) {
 			c.serveThemeStylesheet(writer, request)
 			return
 		}
 		artwork.ServeHTTP(writer, request)
 	})
+}
+
+// serveThemeFrontend exposes only frontend assets from an installed theme.
+func serveThemeFrontend(w http.ResponseWriter, r *http.Request) {
+	id, name, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, themeFrontendPrefix), "/")
+	if !ok || !catalogIDPattern.MatchString(id) || path.Clean(name) != name || !filepath.IsLocal(name) {
+		http.NotFound(w, r)
+		return
+	}
+	manifest, ok := installedTheme(id)
+	if !ok || manifest.Entry == "" {
+		http.NotFound(w, r)
+		return
+	}
+	contentType := map[string]string{
+		".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+		".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+		".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
+		".svg": "image/svg+xml", ".avif": "image/avif", ".gif": "image/gif",
+		".woff": "font/woff", ".woff2": "font/woff2", ".json": "application/json",
+	}[filepath.Ext(name)]
+	if contentType == "" || (filepath.Ext(name) == ".html" && name != manifest.Entry) || name == "plugin.json" {
+		http.NotFound(w, r)
+		return
+	}
+	dir, err := ThemesDir()
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	root, err := filepath.EvalSymlinks(filepath.Join(dir, id))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	filename, err := filepath.EvalSymlinks(filepath.Join(root, name))
+	relative, relErr := filepath.Rel(root, filename)
+	if err != nil || relErr != nil || !filepath.IsLocal(relative) {
+		http.NotFound(w, r)
+		return
+	}
+	file, err := os.Open(filename)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Access-Control-Allow-Origin", "null")
+	// WebKit serves themes under the custom wails:// scheme. A sandboxed
+	// document needs that scheme spelled out: 'self' alone does not allow the
+	// package's own script under current WebKitGTK.
+	w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-inline' wails:; style-src 'self' 'unsafe-inline' wails:; img-src 'self' https: data: blob:; font-src 'self' data:; media-src 'self' https: blob:; form-action 'none'; base-uri 'none'")
+	http.ServeContent(w, r, info.Name(), info.ModTime(), file)
 }
 
 // serveThemeStylesheet returns the stylesheet declared by an installed theme.
@@ -157,7 +226,7 @@ func (c *App) serveThemeStylesheet(writer http.ResponseWriter, request *http.Req
 	}
 	dir := filepath.Join(themesDir, id)
 	manifest, err := pluginhost.ReadManifestFile(filepath.Join(dir, "plugin.json"))
-	if err != nil || manifest.Kind != pluginapi.KindTheme {
+	if err != nil || manifest.Kind != pluginapi.KindTheme || manifest.Style == "" {
 		http.NotFound(writer, request)
 		return
 	}
@@ -230,14 +299,20 @@ func (c *App) bigPictureThemeAvailable(theme string) bool {
 // themeFromManifest builds the UI view of an installed theme. The version in
 // the URL defeats the WebView cache after an update.
 func themeFromManifest(manifest pluginapi.Manifest) Theme {
-	return Theme{
+	theme := Theme{
 		ID:          ThemePluginPrefix + manifest.ID,
 		Name:        manifest.Name,
 		Version:     manifest.Version,
 		Description: manifest.Description,
 		Surface:     string(themeSurface(manifest)),
-		Stylesheet:  themeAssetPrefix + manifest.ID + ".css?v=" + manifest.Version,
 	}
+	if manifest.Style != "" {
+		theme.Stylesheet = themeAssetPrefix + manifest.ID + ".css?v=" + manifest.Version
+	}
+	if manifest.Entry != "" {
+		theme.Entry = themeFrontendPrefix + manifest.ID + "/" + manifest.Entry + "?v=" + manifest.Version
+	}
+	return theme
 }
 
 // themeSurface reads the declared surface; a theme that leaves it empty

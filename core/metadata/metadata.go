@@ -153,7 +153,14 @@ func (s *Service) EnrichPrioritized(ctx context.Context, game, official *models.
 			if official == nil {
 				continue
 			}
+			// The store snapshot can contain the same raw ROM filename as the
+			// imported game. Give metadata providers a chance to resolve it first.
+			namePending := pending["name"]
+			delete(pending, "name")
 			applied = applyFields(game, official, pending) || applied
+			if namePending {
+				pending["name"] = true
+			}
 			continue
 		}
 		plugin := s.pluginByID(source)
@@ -168,6 +175,15 @@ func (s *Service) EnrichPrioritized(ctx context.Context, game, official *models.
 		if meta != nil {
 			applied = applyMetadata(game, meta, plugin.Fields(), pending) || applied
 		}
+	}
+	// If no metadata source found a canonical title, retain the store's official
+	// name as the last fallback when the store was selected.
+	if pending["name"] && official != nil && strings.TrimSpace(official.Name) != "" &&
+		containsSource(sources, SourceStore) {
+		game.Name = official.Name
+		game.SortingName = official.Name
+		delete(pending, "name")
+		applied = true
 	}
 	if !applied && len(failures) > 0 {
 		return errors.Join(failures...)
@@ -229,6 +245,15 @@ func (s *Service) pluginByID(id string) pluginapi.MetadataPlugin {
 	return nil
 }
 
+func containsSource(sources []string, source string) bool {
+	for _, candidate := range sources {
+		if candidate == source {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Service) canServe(pending map[string]bool) bool {
 	for _, plugin := range s.Plugins {
 		if plugin != nil && plugin.Configured() && hasPending(plugin.Fields(), pending) {
@@ -272,6 +297,10 @@ func hasPending(fields []string, pending map[string]bool) bool {
 func pendingFields(game *models.Game, policy map[string]string) map[string]bool {
 	pending := make(map[string]bool, len(Fields))
 	for _, field := range Fields {
+		if field.ID == "name" {
+			pending[field.ID] = true
+			continue
+		}
 		if policy == nil {
 			if !field.present(game) {
 				pending[field.ID] = true
@@ -293,7 +322,7 @@ func pendingFields(game *models.Game, policy map[string]string) map[string]bool 
 func pendingFieldsForMode(game *models.Game, mode string) map[string]bool {
 	pending := make(map[string]bool, len(Fields))
 	for _, field := range Fields {
-		if mode == ModeReplace || !field.present(game) {
+		if field.ID == "name" || mode == ModeReplace || !field.present(game) {
 			pending[field.ID] = true
 		}
 	}
@@ -335,6 +364,7 @@ func applyMetadata(game *models.Game, meta *pluginapi.Metadata, declared []strin
 
 func gameFromMetadata(meta *pluginapi.Metadata) *models.Game {
 	game := &models.Game{
+		Name:            strings.TrimSpace(meta.Name),
 		Description:     strings.TrimSpace(meta.Description),
 		Genres:          meta.Genres,
 		Tags:            meta.Tags,

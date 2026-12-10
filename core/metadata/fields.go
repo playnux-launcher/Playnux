@@ -12,6 +12,7 @@ type Field struct {
 }
 
 var Fields = []Field{
+	{"name", "Name", func(g *models.Game) bool { return g.Name != "" }, func(d, s *models.Game) { d.Name, d.SortingName = s.Name, s.Name }},
 	{"description", "Description", func(g *models.Game) bool { return g.Description != "" }, func(d, s *models.Game) { d.Description = s.Description }},
 	{"release_date", "Release date", func(g *models.Game) bool { return g.ReleaseDate != nil || g.ReleaseYear > 0 }, func(d, s *models.Game) { d.ReleaseDate, d.ReleaseYear = s.ReleaseDate, s.ReleaseYear }},
 	{"genres", "Genres", func(g *models.Game) bool { return len(g.Genres) > 0 }, func(d, s *models.Game) { d.Genres = s.Genres }},

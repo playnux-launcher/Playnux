@@ -31,7 +31,7 @@ const (
 	// KindUtility offers auxiliary features without providing games.
 	KindUtility Kind = "utility"
 	// KindTheme restyles the interface. A theme is a package with plugin.json
-	// and one stylesheet; it never ships code.
+	// and a stylesheet or a browser frontend. It never ships native code.
 	KindTheme Kind = "theme"
 )
 
@@ -221,6 +221,7 @@ type Manifest struct {
 	Version      string            `json:"version"`
 	Description  string            `json:"description,omitempty"`
 	Kind         Kind              `json:"kind"`
+	Entry        string            `json:"entry,omitempty"`
 	Style        string            `json:"style,omitempty"`
 	Surface      Surface           `json:"surface,omitempty"`
 	Capabilities []Capability      `json:"capabilities,omitempty"`
@@ -241,6 +242,7 @@ var (
 
 	slotPattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
 	versionPattern = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$`)
+	entryPattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*\.html$`)
 	stylePattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*\.css$`)
 )
 
@@ -273,8 +275,8 @@ func (m Manifest) Validate() error {
 		if err := m.validateTheme(); err != nil {
 			return err
 		}
-	} else if m.Style != "" || m.Surface != "" {
-		return fmt.Errorf("%w: %s declares a style but is not a theme", ErrInvalidManifest, m.ID)
+	} else if m.Entry != "" || m.Style != "" || m.Surface != "" {
+		return fmt.Errorf("%w: %s declares frontend assets but is not a theme", ErrInvalidManifest, m.ID)
 	}
 
 	capabilities := make(map[Capability]bool, len(m.Capabilities))
@@ -358,11 +360,14 @@ func (m Manifest) Validate() error {
 	return nil
 }
 
-// validateTheme keeps a theme to its one job: a stylesheet with a name. A
+// validateTheme validates the frontend entry and optional palette. A
 // package that wants capabilities, settings, slots, or data fields is a plugin,
 // not a theme.
 func (m Manifest) validateTheme() error {
-	if !stylePattern.MatchString(m.Style) {
+	if m.Entry != "" && !entryPattern.MatchString(m.Entry) {
+		return fmt.Errorf("%w: %s must declare a root HTML entry file such as \"index.html\"", ErrInvalidManifest, m.ID)
+	}
+	if (m.Entry == "" || m.Style != "") && !stylePattern.MatchString(m.Style) {
 		return fmt.Errorf("%w: %s must declare a style file such as \"theme.css\"", ErrInvalidManifest, m.ID)
 	}
 	if m.Surface != "" && !m.Surface.Valid() {

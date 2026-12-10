@@ -15,6 +15,7 @@ type dataStore interface {
 	sessionStore
 	settingStore
 	emulatorStore
+	compatibilityCacheStore
 	Close() error
 }
 
@@ -26,6 +27,7 @@ type gameStore interface {
 	GetGame(ctx context.Context, id string) (*models.Game, error)
 	UpdateGameMetadata(ctx context.Context, game *models.Game) error
 	UpdateGameDetails(ctx context.Context, game *models.Game) error
+	SetGameFavorite(ctx context.Context, id string, favorite bool) error
 	SetGameArtwork(ctx context.Context, id, field, image string) error
 	DeleteGamesByGameIDPrefix(ctx context.Context, source, prefix string) (int64, error)
 	StoreMetadata(ctx context.Context, pluginID, gameID string) (*models.Game, error)
@@ -47,4 +49,9 @@ type emulatorStore interface {
 	ListCustomEmulators(ctx context.Context) ([]database.EmulatorRecord, error)
 	SaveCustomEmulator(ctx context.Context, record database.EmulatorRecord) error
 	DeleteCustomEmulator(ctx context.Context, id string) error
+}
+
+type compatibilityCacheStore interface {
+	GetPluginData(ctx context.Context, pluginID, entity, entityID, key string) ([]byte, error)
+	PutPluginData(ctx context.Context, pluginID, entity, entityID, key string, value []byte) error
 }

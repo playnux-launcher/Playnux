@@ -50,23 +50,24 @@ type ApplicationStatus struct {
 
 // App is the facade used by the Wails service.
 type App struct {
-	artworkDir    string
-	dataDir       string
-	db            dataStore
-	manager       *auth.Manager
-	providers     map[string]store.StoreProvider
-	plugins       *pluginhost.Registry
-	apps          *applications.Registry
-	launcher      *launcher.Launcher
-	metadataMu    sync.Mutex
-	downloadMu    sync.Mutex
-	libraryMu     sync.RWMutex
-	library       LibrarySettings
-	metadata      *metadata.Service
-	artwork       *metadata.ArtworkManager
-	compatibility []pluginapi.CompatibilityPlugin
-	configured    map[string]bool
-	catalogClient *http.Client
+	artworkDir             string
+	dataDir                string
+	db                     dataStore
+	manager                *auth.Manager
+	providers              map[string]store.StoreProvider
+	plugins                *pluginhost.Registry
+	apps                   *applications.Registry
+	launcher               *launcher.Launcher
+	metadataMu             sync.Mutex
+	compatibilityRefreshes sync.Map
+	downloadMu             sync.Mutex
+	libraryMu              sync.RWMutex
+	library                LibrarySettings
+	metadata               *metadata.Service
+	artwork                *metadata.ArtworkManager
+	compatibility          []pluginapi.CompatibilityPlugin
+	configured             map[string]bool
+	catalogClient          *http.Client
 }
 
 // DefaultDBPath returns ~/.config/playnux/playnux.db (or the XDG equivalent).
