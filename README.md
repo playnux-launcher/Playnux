@@ -113,7 +113,8 @@ Run `make dev-view` from this repository to open the browser preview on
 when present. Otherwise it uses demo games and public Steam artwork. Use
 `screen` with `plugins`, `installed`, `downloads`, `settings`, `library`,
 `properties`, `grid`, `big-picture`, or `notifications` to open a specific view.
-Add `scale=140` to preview larger text or `empty=1` to show an
+With the SDK checkout beside Playnux, use `/?theme=theme-example` to preview an
+independent theme frontend. Add `scale=140` to preview larger text or `empty=1` to show an
 empty library (for example, `/?empty=1&screen=grid`).
 
 Run `make dev` to build and launch the native application with its data isolated

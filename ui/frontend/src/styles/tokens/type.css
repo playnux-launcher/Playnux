@@ -9,5 +9,5 @@
   --font-xs: .6875rem;
   --font-sm: .75rem;
   --font-md: .8125rem;
-  font-size: calc(100% * var(--ui-text-scale, 1));
+  font-size: calc(100% * var(--ui-text-scale, 1) * var(--ui-app-scale, 1.2));
 }

@@ -41,7 +41,7 @@ const TIER_LABELS: Record<string, string> = {
 
 function normalized(value: string): string {
   return value.toLowerCase()
-    .replace(/-(?:x86_64|arm64)\b/g, "")
+    .replace(/-(?:x86_64(?:_v\d+)?|arm64|aarch64)\b/g, "")
     .replace(/\s*\([^)]*\)\s*$/, "")
     .replace(/[^a-z0-9.]/g, "");
 }
@@ -65,14 +65,19 @@ export function recommendationText(intel?: ProtonIntelligence | null, runtime = 
   const native = /^Native Linux/i.test(runtime);
   const prefix = native ? t("Launches natively on Linux.")
     : intel?.native_available || intel?.tier === "native" ? t("A native Linux edition is available.") : "";
-  if (intel?.recommended) {
-    const sample = intel.positive_reports && intel.sample_size
-      ? t("  ({0} positive out of {1} recent reports)", intel.positive_reports, intel.sample_size) : "";
-    const label = prefix ? t("Alternative for the Windows edition") : t("Highest-rated recent Proton version");
-    return [prefix, `${label}: ${intel.recommended}${sample}.`].filter(Boolean).join(" ");
+  if (intel?.recommended && (intel.positive_reports ?? 0) >= 8) {
+    const label = prefix ? t("Alternative for the Windows edition") : t("Build reported working");
+    const evidence = intel.positive_reports
+      ? t("{0} Gold or Platinum reports for this build in the past year.", intel.positive_reports) : "";
+    return [prefix, `${label}: ${intel.recommended}.`, evidence].filter(Boolean).join(" ");
   }
-  if (prefix) return prefix;
-  return intel?.available ? t("No specific version stands out in the reports.") : t("Reports unavailable.");
+  if (!intel?.available) return prefix || t("Reports unavailable.");
+  const builds = [...new Set((intel.recent ?? []).map((report) => report.proton_version).filter(Boolean))].slice(0, 3);
+  return [
+    prefix,
+    t("There is not enough recent evidence to recommend an exact build."),
+    builds.length ? t("Versions mentioned in reports: {0}.", builds.join(", ")) : "",
+  ].filter(Boolean).join(" ");
 }
 
 export const officialProtonDownloads = new Map([
@@ -86,10 +91,15 @@ export const officialProtonDownloads = new Map([
 ]);
 
 export function protonDownload(version: string): { label: string; url: string } {
+  const ge = /^ge-proton[ -]?(\d+-\d+)$/i.exec(version);
+  if (ge) return {
+    label: t("Open GE-Proton release…"),
+    url: `https://github.com/GloriousEggroll/proton-ge-custom/releases/tag/GE-Proton${ge[1]}`,
+  };
   const family = /^proton[ -]+(\d+\.\d+)/i.exec(version);
   const appID = officialProtonDownloads.get(family ? `Proton ${family[1]}` : version);
   return appID
-    ? { label: t("Download on Steam…"), url: `steam://install/${appID}` }
+    ? { label: t("Download Proton branch on Steam…"), url: `steam://install/${appID}` }
     : { label: t("Get ProtonUp-Qt…"), url: "https://flathub.org/apps/net.davidotek.pupgui2" };
 }
 
@@ -105,13 +115,7 @@ export function renderProtonCard(
   const badge = document.createElement("span");
   const native = /^Native Linux/i.test(runtime);
   const nativeAvailable = intel?.native_available || intel?.tier === "native";
-  const knownProton = /^(?:GE-)?Proton[ -]/i.test(runtime) && !/undetected|unavailable/i.test(runtime);
-  const comparison = intel?.recommended ?? "";
-  const branch = /^proton[ -]+(\d+\.\d+)(?:\s*\([^)]*\))?$/i.exec(runtime);
-  const reportBranch = /^proton[ -]+(\d+\.\d+)-/i.exec(comparison);
-  const sameBranch = Boolean(branch && reportBranch && branch[1] === reportBranch[1]);
-  const mismatch = knownProton && Boolean(comparison) && !sameBranch && !runnerMatches(comparison, runtime);
-  badge.className = `proton-version-tag ${native ? "tag-native" : mismatch ? "tag-warning" : "tag-normal"}`;
+  badge.className = `proton-version-tag ${native ? "tag-native" : "tag-normal"}`;
   const label = document.createElement("span");
   label.className = "proton-label";
   label.textContent = runtime ? t("Runtime") : "ProtonDB";
@@ -119,13 +123,6 @@ export function renderProtonCard(
   value.textContent = native ? t("Native Linux") : runtimeLabel(runtime) ||
     (nativeAvailable ? t("Native Linux available") : intel?.available ? TIER_LABELS[intel.tier] ?? intel.tier : t("No reports"));
   badge.append(label, value);
-  if (mismatch) {
-    const flag = document.createElement("span");
-    flag.className = "proton-report-flag";
-    flag.textContent = t("Differs from reports");
-    badge.append(flag);
-  }
-
   const tooltip = document.createElement("div");
   tooltip.className = "compat-tooltip";
   const title = document.createElement("strong");

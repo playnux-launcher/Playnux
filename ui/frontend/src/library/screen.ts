@@ -1,0 +1,740 @@
+/**
+ * The library screen: sidebar list, details panel, poster grid, and drawer.
+ *
+ * Data comes from the Core, the snapshot lives in `app/state.ts`, and commands
+ * live in `lifecycle.ts`. This module only decides what is on screen: which view
+ * is active, which game is selected, and how each region renders the snapshot.
+ */
+
+import * as HostService from "../../bindings/github.com/playnux/ui/host/host.js";
+import type { Game } from "../../bindings/github.com/playnux/core/models/models.js";
+import type { PlaynuxGameCardElement } from "../components/game-card";
+import { byId } from "../components/ui";
+import { t, language } from "../i18n";
+import {
+  canLaunch,
+  formatPlaytime,
+  formatSize,
+  initials,
+  launchBlockReason,
+  lastPlayedLabel,
+  sourceLabel,
+} from "../shared/format";
+import { remoteImage, sampleBackdrop, setArtworkImage } from "../shared/artwork-images";
+import { messageOf, showToast } from "../shared/feedback";
+import { pluginSupports, state, type ViewMode } from "../app/state";
+import { runtime } from "../app/runtime";
+import { renderCompatibility } from "./compatibility";
+import { renderGameInformation } from "./game-information";
+import {
+  detailsBg,
+  detailsBody,
+  detailsCompatibility,
+  detailsCount,
+  detailsDescription,
+  detailsFacts,
+  detailsHero,
+  detailsList,
+  detailsLogo,
+  detailsPlaceholder,
+  detailsPlay,
+  detailsScores,
+  detailsUninstall,
+  detailsTitle,
+  detailsTrailer,
+  detailsView,
+  drawer,
+  drawerClose,
+  drawerCompatibility,
+  drawerCover,
+  drawerDescription,
+  drawerFacts,
+  drawerInitial,
+  drawerInstalled,
+  drawerPlay,
+  drawerSource,
+  drawerTitle,
+  drawerTrailer,
+  drawerUninstall,
+  empty,
+  emptyAction,
+  emptyText,
+  emptyTitle,
+  filterButtons,
+  gameCount,
+  gameGrid,
+  gridView,
+  sectionTitle,
+  sidebarToggle,
+  skeleton,
+  sourceFilter,
+  viewModeButtons,
+} from "../app/elements";
+import { installGame, launchGame, setUninstallButton, uninstallGame } from "./lifecycle";
+
+const FILTER_TITLES: Record<string, string> = {
+  all: t("All games"),
+  installed: t("Installed"),
+  favorites: t("Favorites"),
+  recent: t("Recent"),
+};
+
+// ── Header and empty state ──────────────────────────────────────────────────
+
+export function updateCounts(): void {
+  const counts: Record<string, number> = {
+    all: state.allGames.length,
+    installed: 0,
+    favorites: 0,
+    recent: 0,
+  };
+  for (const game of state.allGames) {
+    if (game.is_installed) {
+      counts.installed++;
+    }
+    if (game.favorite) {
+      counts.favorites++;
+    }
+    if (game.last_activity) {
+      counts.recent++;
+    }
+  }
+  document.querySelectorAll<HTMLElement>("[data-count]").forEach((item) => {
+    const key = item.dataset.count || "";
+    item.textContent = String(counts[key] || 0);
+  });
+}
+
+export function updateSectionTitle(): void {
+  const title = state.searchQuery.trim() ? t("Search results") : FILTER_TITLES[state.activeFilter] || t("Library");
+  const origin = sourceFilter.value ? sourceFilter.selectedOptions[0]?.label : "";
+  sectionTitle.textContent = origin ? `${title} · ${origin}` : title;
+}
+
+export function updateFilterButtons(): void {
+  for (const button of filterButtons) {
+    const active = (button.dataset.filter || "all") === state.activeFilter;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-pressed", String(active));
+  }
+}
+
+function updateEmpty(games: Game[]): void {
+  const inDetails = state.viewMode === "details";
+  const placeholderCopy = byId("details-placeholder-copy");
+  const show = !state.libraryLoading && games.length === 0;
+  if (inDetails) {
+    if (empty.parentElement !== detailsPlaceholder) detailsPlaceholder.append(empty);
+    placeholderCopy.hidden = show;
+  } else if (empty.parentElement !== gridView) {
+    gridView.insertBefore(empty, skeleton);
+  }
+  byId("empty-start-actions").hidden = true;
+  if (!show) {
+    empty.hidden = true;
+    return;
+  }
+  empty.hidden = false;
+  if (state.searchQuery.trim()) {
+    state.emptyMode = "clear";
+    emptyTitle.textContent = t("Nothing found");
+    emptyText.textContent = t("No game matches “{0}”. Try another search.", state.searchQuery.trim());
+    emptyAction.textContent = t("Clear search");
+    return;
+  }
+  if (state.activeFilter !== "all" || sourceFilter.value) {
+    state.emptyMode = "all";
+    emptyTitle.textContent = t("No games in this category");
+    emptyText.textContent = t("No games match this filter. View the entire library or add a game.");
+    emptyAction.textContent = t("View all games");
+    return;
+  }
+  state.emptyMode = "manual";
+  emptyTitle.textContent = t("Your library starts here");
+  emptyText.textContent = t("Add a game or connect a source to bring your libraries together.");
+  emptyAction.textContent = t("Add game");
+  byId("empty-start-actions").hidden = false;
+}
+
+function setLoading(value: boolean): void {
+  state.libraryLoading = value;
+  gameGrid.setAttribute("aria-busy", String(value));
+  skeleton.style.display = value && state.viewMode === "grid" && state.visibleGames.length === 0 ? "grid" : "none";
+  updateEmpty(state.visibleGames);
+}
+
+// ── View switch ─────────────────────────────────────────────────────────────
+
+export function renderView(): void {
+  const isDetails = state.viewMode === "details";
+  sidebarToggle.setAttribute("aria-expanded", String(isDetails && !byId("details-sidebar").hidden));
+  sidebarToggle.title = t(!isDetails || byId("details-sidebar").hidden ? "Show game sidebar" : "Hide game sidebar");
+  detailsView.hidden = !isDetails;
+  gridView.hidden = isDetails;
+  for (const button of viewModeButtons) {
+    const active = (button.dataset.viewMode || "details") === state.viewMode;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-pressed", String(active));
+  }
+  if (!isDetails) detailsTrailer.stop();
+  if (!isDetails && state.gridDirty) {
+    renderGrid();
+  }
+  updateEmpty(state.visibleGames);
+  if (isDetails) {
+    renderDetailsList();
+    renderDetails();
+  }
+}
+
+/** Persists the List/Grid choice so the next launch opens the same view. */
+export function setViewMode(mode: ViewMode, persist = true): void {
+  state.viewMode = mode;
+  localStorage.setItem("playnux:view", mode);
+  renderView();
+  if (persist) {
+    state.ui = { ...state.ui, view_mode: mode, language: state.ui.language ?? language };
+    void HostService.SaveUISettings(state.ui).catch(() => undefined);
+  }
+}
+
+// ── Poster grid ─────────────────────────────────────────────────────────────
+
+const gridCards = new Map<string, PlaynuxGameCardElement>();
+
+export function renderGrid(): void {
+  if (!state.gridDirty) return;
+  const sorted = [...state.visibleGames];
+  switch (byId<HTMLSelectElement>("grid-sort").value) {
+    case "name": sorted.sort((a, b) => a.name.localeCompare(b.name, language, { numeric: true })); break;
+    case "playtime": sorted.sort((a, b) => b.playtime - a.playtime); break;
+    case "recent": sorted.sort((a, b) => (Date.parse(b.last_activity || "") || 0) - (Date.parse(a.last_activity || "") || 0)); break;
+  }
+  const next = new Set(sorted.map((game) => game.id));
+  for (const [id, card] of gridCards) {
+    if (!next.has(id)) {
+      card.remove();
+      gridCards.delete(id);
+    }
+  }
+  let anchor = gameGrid.firstElementChild;
+  for (const game of sorted) {
+    let card = gridCards.get(game.id);
+    if (!card) {
+      card = document.createElement("playnux-game-card") as PlaynuxGameCardElement;
+      card.classList.toggle("is-selected", game.id === state.selectedGridId);
+      gridCards.set(game.id, card);
+    }
+    if (card.game !== game) card.game = game;
+    if (card !== anchor) gameGrid.insertBefore(card, anchor);
+    anchor = card.nextElementSibling;
+  }
+  gameGrid.hidden = state.visibleGames.length === 0;
+  gameCount.textContent = state.visibleGames.length === 1 ? t("1 game") : t("{0} games", state.visibleGames.length);
+  state.gridDirty = false;
+}
+
+function selectGridCard(id: string): void {
+  gridCards.get(state.selectedGridId)?.classList.remove("is-selected");
+  state.selectedGridId = id;
+  gridCards.get(state.selectedGridId)?.classList.add("is-selected");
+}
+
+function openLibraryRowMenu(trigger: HTMLButtonElement, game: Game): void {
+  const menu = byId("library-row-menu");
+  function item(label: string, action: () => void): HTMLButtonElement {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.addEventListener("click", () => {
+      menu.hidePopover();
+      action();
+    });
+    return button;
+  }
+  menu.replaceChildren(
+    ...(canLaunch(game) ? [item(t("Play"), () => void launchGame(game))] : []),
+    ...(!game.is_installed && pluginSupports(game, "install") ? [item(t("Install"), () => void installGame(game))] : []),
+    item(t("Properties"), () => runtime.openProperties(game, "general")),
+    ...(game.is_installed && pluginSupports(game, "uninstall") ? [item(t("Uninstall"), () => void uninstallGame(game))] : []),
+  );
+  const anchor = trigger.getBoundingClientRect();
+  menu.showPopover();
+  menu.style.left = `${Math.max(8, anchor.right - menu.offsetWidth)}px`;
+  menu.style.top = `${anchor.bottom + menu.offsetHeight + 8 > innerHeight
+    ? Math.max(8, anchor.top - menu.offsetHeight - 4)
+    : anchor.bottom + 4}px`;
+  menu.querySelector("button")?.focus({ preventScroll: true });
+}
+
+// ── Sidebar list ────────────────────────────────────────────────────────────
+
+function renderDetailsList(): void {
+  if (state.viewMode !== "details") return;
+  detailsCount.textContent = state.visibleGames.length === 1 ? "1" : String(state.visibleGames.length);
+  if (state.visibleGames.length === 0) {
+    const message = document.createElement("p");
+    message.className = "details-list-empty";
+    message.textContent = t("No games to display.");
+    detailsList.replaceChildren(message);
+    return;
+  }
+
+  const nodes: HTMLElement[] = [];
+  for (const game of state.visibleGames) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "details-row";
+    button.dataset.gameId = game.id;
+    button.style.setProperty("--custom-contextmenu-data", game.id);
+    button.classList.toggle("is-selected", state.detailsGame?.id === game.id);
+    button.classList.toggle("is-uninstalled", !game.is_installed);
+    button.setAttribute("aria-label", t("View {0}", game.name));
+    button.title = game.name;
+
+    const thumb = document.createElement("span");
+    thumb.className = "details-row-thumb";
+    const imageSource = remoteImage(game.icon);
+    if (imageSource) {
+      const image = document.createElement("img");
+      image.alt = "";
+      image.loading = "lazy";
+      setArtworkImage(image, imageSource, "icon");
+      image.addEventListener("error", () => {
+        image.remove();
+        thumb.textContent = initials(game.name);
+      });
+      thumb.append(image);
+    } else {
+      thumb.textContent = initials(game.name);
+    }
+
+    const copy = document.createElement("span");
+    copy.className = "details-row-copy";
+    const name = document.createElement("strong");
+    name.textContent = game.name;
+    const meta = document.createElement("span");
+    meta.textContent = [sourceLabel(game), formatPlaytime(game.playtime)].filter(Boolean).join(" · ");
+    copy.append(name, meta);
+
+    const favorite = document.createElement("span");
+    favorite.className = "details-row-favorite";
+    favorite.textContent = "★";
+    favorite.hidden = !game.favorite;
+    favorite.title = t("Favorite");
+    favorite.setAttribute("role", "img");
+    favorite.setAttribute("aria-label", t("Favorite"));
+
+    const pip = document.createElement("span");
+    pip.className = "details-row-pip";
+    pip.hidden = !game.is_installed;
+    pip.title = t("Installed");
+
+    button.setAttribute("aria-pressed", String(state.detailsGame?.id === game.id));
+    button.append(thumb, copy, favorite, pip);
+    button.addEventListener("click", () => {
+      void selectDetails(game);
+    });
+    const row = document.createElement("div");
+    row.className = "details-row-item";
+    const more = document.createElement("button");
+    more.className = "details-row-more";
+    more.type = "button";
+    more.textContent = "⋯";
+    more.setAttribute("aria-label", t("Actions for {0}", game.name));
+    more.setAttribute("aria-controls", "library-row-menu");
+    more.addEventListener("click", () => openLibraryRowMenu(more, game));
+    row.append(button, more);
+    nodes.push(row);
+  }
+  detailsList.replaceChildren(...nodes);
+}
+
+function ensureDetailsSelection(): void {
+  const updated = state.visibleGames.find((game) => game.id === state.detailsGame?.id);
+  if (updated) {
+    state.detailsGame = updated;
+    renderDetails();
+    renderDetailsList();
+    return;
+  }
+  state.detailsGame = state.visibleGames[0] || null;
+  if (state.detailsGame) {
+    void selectDetails(state.detailsGame);
+  } else {
+    renderDetails();
+    renderDetailsList();
+  }
+}
+
+// ── Screen render ───────────────────────────────────────────────────────────
+
+export function renderLibrary(): void {
+  updateSectionTitle();
+  updateCounts();
+  runtime.publishTheme();
+  state.gridDirty = true;
+  if (state.viewMode === "grid") {
+    renderGrid();
+  }
+  ensureDetailsSelection();
+  const updatedDrawer = state.allGames.find((game) => game.id === state.selectedGame?.id);
+  if (updatedDrawer) {
+    state.selectedGame = updatedDrawer;
+    renderDrawer(updatedDrawer);
+  }
+  renderView();
+  if (runtime.bigPictureOpen()) {
+    runtime.setBigPictureGames(state.visibleGames);
+  }
+}
+
+// ── Loading ─────────────────────────────────────────────────────────────────
+
+export async function loadGames(filter: string, query: string): Promise<void> {
+  const sequence = ++state.loadSequence;
+  setLoading(true);
+  try {
+    const trimmed = query.trim();
+    const result = trimmed
+      ? await HostService.SearchGames(trimmed)
+      : await HostService.GetGames(filter);
+    if (sequence !== state.loadSequence) {
+      return;
+    }
+    const games = cleanGames(result);
+    if (!trimmed && filter === "all") {
+      state.allGames = games;
+      renderOrigins();
+    }
+    state.visibleGames = filterByOrigin(trimmed ? filterSearchResults(games, filter) : games);
+    renderLibrary();
+  } catch (error) {
+    if (sequence === state.loadSequence) {
+      state.visibleGames = [];
+      renderLibrary();
+      showToast(messageOf(error), true);
+    }
+  } finally {
+    if (sequence === state.loadSequence) {
+      setLoading(false);
+    }
+  }
+}
+
+export async function reloadAll(notify: boolean, discoverNew = false): Promise<void> {
+  const known = discoverNew ? new Set(state.allGames.map((game) => game.id)) : null;
+  const sequence = ++state.loadSequence;
+  setLoading(true);
+  try {
+    const [all, storeState] = await Promise.all([
+      HostService.GetGames("all"),
+      HostService.GetStores(),
+    ]);
+    if (sequence !== state.loadSequence) {
+      return;
+    }
+    state.allGames = cleanGames(all);
+    state.storeList = storeState || [];
+    runtime.refreshStores();
+    renderOrigins();
+
+    const query = state.searchQuery.trim();
+    const result = query ? filterSearchResults(cleanGames(await HostService.SearchGames(query)), state.activeFilter)
+      : state.activeFilter !== "all" ? cleanGames(await HostService.GetGames(state.activeFilter)) : state.allGames;
+    if (sequence !== state.loadSequence) {
+      return;
+    }
+    state.visibleGames = filterByOrigin(result);
+    renderLibrary();
+    if (known) {
+      runtime.downloadGames(state.allGames.filter((game) => !known.has(game.id)).map((game) => game.id));
+    }
+    if (notify) {
+      showToast(t("Library updated with {0} games.", state.allGames.length));
+    }
+  } catch (error) {
+    if (sequence === state.loadSequence) {
+      showToast(messageOf(error), true);
+    }
+  } finally {
+    if (sequence === state.loadSequence) {
+      setLoading(false);
+    }
+  }
+}
+
+function cleanGames(games: (Game | null)[] | null | undefined): Game[] {
+  return (games || []).filter((game): game is Game => game !== null && typeof game === "object");
+}
+
+function renderOrigins(): void {
+  const selected = sourceFilter.value;
+  const origins = new Map<string, string>();
+  for (const game of state.allGames) {
+    const id = game.plugin_id;
+    if (id && !origins.has(id)) {
+      origins.set(id, state.storeList.find((store) => store.id === id)?.name || sourceLabel(game));
+    }
+  }
+  const entries = Array.from(origins).sort((a, b) => a[1].localeCompare(b[1], language));
+  sourceFilter.replaceChildren(new Option(t("All sources"), ""), ...entries.map(([id, label]) => new Option(label, id)));
+  sourceFilter.value = origins.has(selected) ? selected : "";
+}
+
+function filterByOrigin(games: Game[]): Game[] {
+  const id = sourceFilter.value;
+  return id ? games.filter((game) => game.plugin_id === id) : games;
+}
+
+function filterSearchResults(games: Game[], filter: string): Game[] {
+  switch (filter) {
+    case "installed": return games.filter((game) => game.is_installed);
+    case "favorites": return games.filter((game) => game.favorite);
+    case "recent": return games.filter((game) => game.last_activity);
+    default: return games;
+  }
+}
+
+// ── Details panel ───────────────────────────────────────────────────────────
+
+export async function selectDetails(game: Game, fetch = true): Promise<void> {
+  state.detailsGame = game;
+  renderDetails();
+  renderDetailsList();
+  if (!fetch || state.viewMode !== "details") {
+    return;
+  }
+  try {
+    const full = await HostService.GetGame(game.id);
+    if (full && state.detailsGame?.id === game.id) {
+      state.detailsGame = full;
+      renderDetails();
+      renderDetailsList();
+    }
+  } catch {
+    // The summary already has enough for the panel.
+  }
+}
+
+/** Keeps the details and drawer trailers in step with the current panel. */
+export function refreshBackgroundTrailers(): void {
+  const enabled = state.ui.background_trailer && !state.launching && !runtime.bigPictureOpen();
+  const drawerOpen = drawer.classList.contains("is-open");
+  detailsTrailer.set(state.detailsGame, enabled && state.viewMode === "details" && !drawerOpen);
+  drawerTrailer.set(state.selectedGame, enabled && drawerOpen);
+}
+
+function renderDetailsScores(game: Game): void {
+  const scores: [string, number][] = [
+    [t("Critics"), game.critic_score],
+    [t("Community"), game.community_score],
+    [t("Your score"), game.user_score],
+  ].filter((entry): entry is [string, number] => typeof entry[1] === "number" && Number.isFinite(entry[1]));
+  detailsScores.hidden = scores.length === 0;
+  detailsScores.replaceChildren(...scores.map(([label, value]) => {
+    const chip = document.createElement("div");
+    chip.className = "hero-score";
+    chip.dataset.score = value >= 75 ? "positive" : value >= 50 ? "mixed" : "negative";
+    chip.title = t("{0}: {1}/100", label, value);
+    const number = document.createElement("strong");
+    number.textContent = String(value);
+    const caption = document.createElement("span");
+    caption.textContent = label;
+    chip.append(number, caption);
+    return chip;
+  }));
+}
+
+export function renderDetails(): void {
+  if (state.viewMode !== "details") return;
+  const game = state.detailsGame;
+  if (!game) {
+    detailsHero.classList.add("is-empty");
+    detailsPlaceholder.hidden = false;
+    detailsBody.hidden = true;
+    detailsBg.removeAttribute("src");
+    detailsTrailer.stop();
+    detailsScores.hidden = true;
+    detailsScores.replaceChildren();
+    renderCompatibility(detailsCompatibility, null, detailsDescription);
+    return;
+  }
+
+  detailsHero.classList.remove("is-empty");
+  detailsPlaceholder.hidden = true;
+  detailsBody.hidden = false;
+
+  const backdrop = game.background_image || game.cover_image || "";
+  const previousBackdrop = detailsBg.getAttribute("src");
+  detailsBg.onload = () => {
+    detailsBg.classList.remove("is-loading");
+    sampleBackdrop(detailsBg, detailsCompatibility);
+  };
+  setArtworkImage(detailsBg, backdrop, "banner");
+  if (detailsBg.getAttribute("src") !== previousBackdrop) {
+    delete detailsCompatibility.dataset.backdrop;
+    detailsBg.classList.toggle("is-loading", !detailsBg.complete || !detailsBg.naturalWidth);
+  }
+  detailsTitle.textContent = game.name;
+
+  const previousLogo = detailsLogo.getAttribute("src");
+  detailsLogo.onload = () => {
+    detailsLogo.hidden = false;
+    detailsTitle.hidden = true;
+  };
+  detailsLogo.onerror = () => {
+    detailsLogo.hidden = true;
+    detailsTitle.hidden = false;
+  };
+  setArtworkImage(detailsLogo, game.logo_image, "logo");
+  detailsLogo.alt = game.name;
+  if (!game.logo_image || detailsLogo.getAttribute("src") !== previousLogo) {
+    detailsLogo.hidden = !game.logo_image || !detailsLogo.complete || !detailsLogo.naturalWidth;
+    detailsTitle.hidden = !detailsLogo.hidden;
+  }
+  renderDetailsScores(game);
+
+  const launchable = canLaunch(game);
+  detailsPlay.disabled = state.launching || state.installing;
+  if (!game.is_installed) {
+    detailsPlay.textContent = state.installing ? t("INSTALLING…") : t("INSTALL");
+    detailsPlay.title = pluginSupports(game, "install")
+      ? t("Install {0}", game.name)
+      : t("Install {0} through its client or add an executable", game.name);
+    detailsPlay.classList.add("is-install");
+    detailsPlay.classList.toggle("is-disabled", !pluginSupports(game, "install"));
+  } else {
+    detailsPlay.textContent = state.launching ? t("STARTING…") : launchable ? t("▶ PLAY") : t("UNAVAILABLE");
+    detailsPlay.title = launchable ? t("Play {0}", game.name) : launchBlockReason(game);
+    detailsPlay.classList.remove("is-install");
+    detailsPlay.classList.toggle("is-disabled", !launchable);
+  }
+  const stats = [
+    [t("Install size"), game.install_size ? formatSize(game.install_size) : ""],
+    [t("Last played"), game.last_activity ? lastPlayedLabel(game.last_activity) : ""],
+    [t("Time played"), formatPlaytime(game.playtime)],
+  ];
+  byId("details-action-facts").replaceChildren(...stats.filter(([, value]) => value).map(([label, value]) => {
+    const stat = document.createElement("div");
+    const key = document.createElement("dt");
+    const text = document.createElement("dd");
+    key.textContent = label;
+    text.textContent = value;
+    stat.append(key, text);
+    return stat;
+  }));
+  setUninstallButton(detailsUninstall, game);
+
+  renderGameInformation(game, detailsDescription, detailsFacts, byId("details-tags"));
+
+  refreshBackgroundTrailers();
+
+  renderCompatibility(detailsCompatibility, game, detailsDescription);
+
+  // Restart the subtle hero fade when switching games without rebuilding the
+  // whole panel (keeps scrolling and focus stable).
+  detailsBody.classList.remove("is-entering");
+  void detailsBody.offsetWidth;
+  detailsBody.classList.add("is-entering");
+}
+
+// ── Drawer ──────────────────────────────────────────────────────────────────
+
+export function setDrawerPlayButton(game: Game): void {
+  const launchable = canLaunch(game);
+  drawerPlay.disabled = state.launching || state.installing;
+  setUninstallButton(drawerUninstall, game);
+  if (!game.is_installed) {
+    drawerPlay.textContent = state.installing ? t("Installing…") : t("Install");
+    drawerPlay.title = pluginSupports(game, "install")
+      ? t("Install {0}", game.name)
+      : t("Install {0} through its client or add an executable", game.name);
+    drawerPlay.classList.add("secondary");
+    return;
+  }
+  drawerPlay.classList.toggle("secondary", !launchable);
+  if (!launchable) {
+    drawerPlay.textContent = t("Unavailable");
+    drawerPlay.title = launchBlockReason(game);
+    return;
+  }
+  drawerPlay.textContent = state.launching ? t("Launching…") : t("▶ Play");
+  drawerPlay.title = t("Play {0}", game.name);
+}
+
+export function renderDrawer(game: Game): void {
+  drawerSource.textContent = sourceLabel(game);
+  drawerTitle.textContent = game.name;
+  drawerInitial.textContent = initials(game.name);
+
+  drawerCover.alt = "";
+  drawerCover.hidden = true;
+  drawerCover.onload = () => {
+    drawerCover.hidden = false;
+    sampleBackdrop(drawerCover, drawerCompatibility);
+  };
+  drawerCover.onerror = () => {
+    drawerCover.hidden = true;
+  };
+  const backdrop = game.background_image || game.cover_image;
+  if (!backdrop) delete drawerCompatibility.dataset.backdrop;
+  setArtworkImage(drawerCover, backdrop, "banner");
+  if (drawerCover.complete && drawerCover.naturalWidth) drawerCover.hidden = false;
+
+  const size = formatSize(game.install_size);
+
+  if (!canLaunch(game)) {
+    drawerInstalled.textContent = game.plugin_id === "xbox" ? t("Library only (Xbox)") : t("Emulator not found");
+  } else if (game.is_installed) {
+    drawerInstalled.textContent = size ? t("Installed · {0}", size) : t("Installed");
+  } else {
+    drawerInstalled.textContent = t("Not installed");
+  }
+
+  renderGameInformation(game, drawerDescription, drawerFacts, byId("drawer-tags"));
+
+  refreshBackgroundTrailers();
+  setDrawerPlayButton(game);
+  renderCompatibility(drawerCompatibility, game, drawerDescription);
+}
+
+export async function openDrawer(game: Game): Promise<void> {
+  selectGridCard(game.id);
+  state.lastFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  state.selectedGame = game;
+  drawer.classList.add("is-open");
+  drawer.setAttribute("aria-hidden", "false");
+  renderDrawer(game);
+  try {
+    const full = await HostService.GetGame(game.id);
+    if (full && state.selectedGame?.id === game.id) {
+      state.selectedGame = full;
+      renderDrawer(full);
+    }
+  } catch {
+    // The summary already has enough to open the drawer.
+  }
+  if (!drawer.classList.contains("is-open")) {
+    return;
+  }
+  if (drawerPlay.disabled && drawerClose) {
+    drawerClose.focus({ preventScroll: true });
+  } else {
+    drawerPlay.focus({ preventScroll: true });
+  }
+}
+
+export function closeDrawer(): void {
+  if (!drawer.classList.contains("is-open")) {
+    return;
+  }
+  drawer.classList.remove("is-open");
+  drawer.setAttribute("aria-hidden", "true");
+  state.selectedGame = null;
+  refreshBackgroundTrailers();
+  if (state.lastFocused && state.lastFocused.isConnected) {
+    state.lastFocused.focus({ preventScroll: true });
+  }
+  state.lastFocused = null;
+}

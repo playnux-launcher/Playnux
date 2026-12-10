@@ -45,7 +45,7 @@ The screen decides the context; a theme name is not a screen.
 | `grid.css` | Grid container, library header and tools, empty state, skeletons. |
 | `cards.css` | One card: cover, play overlay, title block. |
 | `drawer.css` | The game drawer. |
-| `big-picture.css` | Big Picture, kept separate from the normal view. |
+| `big-picture.css` | Big Picture: the recent shelf, the Library poster grid, the game menu, and the controller hints. |
 
 A theme package overrides these rules from its own stylesheet, which loads after
 the bundle. Widths, columns, positions, gaps, and heights are part of the theme
@@ -54,7 +54,9 @@ surface on these screens.
 Named themes are not in this folder. A theme is an installed package
 (`plugin.json` plus `theme.css`) that the app loads after the bundle, so it
 overrides the tokens and the free screens' rules without touching the files here.
-Only Playnite Dark ships inside the app. See `src/theme/README.md`.
+Only Playnux Dark ships inside the app; its rules in this folder are the
+complete reference implementation. See `src/theme/README.md` and the SDK's
+`docs/THEMES.md`.
 
 ## Rules
 
@@ -63,5 +65,5 @@ Only Playnite Dark ships inside the app. See `src/theme/README.md`.
 - A screen never sets a color, a radius, or a control height of its own.
 - A system screen reads only the `--system-*` tokens; a theme cannot change its
   layout.
-- No `!important`, except the three switches that must win: `[hidden]`, the motion
-  toggle, and Deep Sleep.
+- No `!important`, except the switches that must win: `[hidden]`, the motion
+  toggle (`motion.css`), and Deep Sleep.

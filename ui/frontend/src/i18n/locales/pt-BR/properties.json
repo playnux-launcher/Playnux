@@ -87,5 +87,11 @@
   "YouTube, MP4, or WebM link": "Link do YouTube, MP4 ou WebM",
   "{0} client": "Cliente {0}",
   "{0} images found.": "{0} imagens encontradas.",
-  "{0} was not found on this computer. Check installed runners after downloading it.": "{0} não foi encontrado no computador. Verifique as instalações depois de baixar."
+  "{0} was not found on this computer. Check installed runners after downloading it.": "{0} não foi encontrado no computador. Verifique as instalações depois de baixar.",
+  "Build reported working": "Versão com relatos de funcionamento",
+  "{0} Gold or Platinum reports for this build in the past year.": "{0} relatos Gold ou Platinum para esta versão no último ano.",
+  "There is not enough recent evidence to recommend an exact build.": "Não há evidência recente suficiente para recomendar uma versão exata.",
+  "Versions mentioned in reports: {0}.": "Versões mencionadas nos relatos: {0}.",
+  "Open GE-Proton release…": "Abrir versão do GE-Proton…",
+  "Download Proton branch on Steam…": "Baixar a linha do Proton na Steam…"
 }

@@ -2,6 +2,16 @@ type ArtworkRole = "icon" | "cover" | "banner" | "big-banner" | "logo" | "logo-h
 
 const originalSources = new WeakMap<HTMLImageElement, string>();
 
+/**
+ * Keeps only artwork the webview can load: HTTPS, data, blob, or the host's own
+ * `/artwork/` route. Anything else becomes an empty string, so a screen can test
+ * it before building an <img>.
+ */
+export function remoteImage(value: string | null | undefined): string {
+  const source = (value || "").trim();
+  return /^(https?:|data:|blob:|\/artwork\/)/i.test(source) ? source : "";
+}
+
 export function setArtworkImage(image: HTMLImageElement, raw: string | null | undefined, role: ArtworkRole): void {
   const source = raw?.trim() ?? "";
   const current = originalSources.get(image);

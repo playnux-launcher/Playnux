@@ -1,15 +1,17 @@
 # Frontend layout
 
-`main.ts` is the composition root: it loads the library, creates the dialogs, and
-passes data and callbacks down. Everything else lives in one of these folders.
+`main.ts` is the composition root: it creates Big Picture, the theme frame, the
+dialogs, and the runtime registry, wires the events, and starts the app. The
+screens themselves live in one of these folders.
 
 | Folder | Responsibility |
 | --- | --- |
+| `app/` | Shared application plumbing: `state.ts` (the mutable library snapshot, selection, view mode, and operation flags), `runtime.ts` (Big Picture, the theme frame, Settings, Properties, and error reporting, registered by `main.ts`), and `elements.ts` (the element registry every screen reads). |
 | `components/` | Reusable DOM builders (`ui.ts`) and library widgets (`game-card`, `store-chip`). No screen-specific logic, no backend calls. |
 | `i18n/` | Language switch, `t()`, static translation, and one dictionary per screen in `locales/pt-BR/`. |
-| `library/` | **Normal UI (free for themes):** details, grid, Big Picture, media, compatibility, game information. These screens receive their data from `main.ts`. |
+| `library/` | **Normal UI (free for themes):** `screen.ts` (sidebar list, details panel, poster grid, drawer, loading), `lifecycle.ts` (launch, install, uninstall), Big Picture (`big-picture.ts` plus `gamepad.ts`), media, compatibility, game information, and the Add game dialog (`manual-add.ts`). Screens read `app/state.ts` and call `app/runtime.ts`. |
 | `plugins/` | UI contributed by plugins: settings forms built from manifests, per-store HTML views, and store login helpers. |
-| `shared/` | Pure helpers shared by screens (`format`, `artwork-images`). |
+| `shared/` | Pure helpers shared by screens: `format`, `artwork-images`, and `feedback` (the error text plus the single toast). |
 | `styles/` | **The CSS**, split by the two screen contexts: `theme/` (free for a theme) and `system/` (fixed layout; a theme changes color and text font only). `tokens/` is the only place with a color value inside the bundle; an installed theme supplies its own values. |
 | `system/` | **System UI (fixed):** the Settings dialog in `system/settings/`, the Game Properties dialog, notifications, updates, Deep Sleep, background downloads, and the first-run tour. |
 | `system/settings/` | Settings dialog only: `index.ts` owns data and commands, `nav.ts` renders the horizontal tabs and the dropdown rail, `plugins.ts` renders the Store and Installed lists. |

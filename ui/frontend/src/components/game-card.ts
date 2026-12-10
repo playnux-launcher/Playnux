@@ -1,7 +1,7 @@
 import { t } from "../i18n";
 import type { Game } from "../../bindings/github.com/playnux/core/models/models";
 import { setArtworkImage } from "../shared/artwork-images";
-import { canLaunch, formatPlaytime, initials, launchBlockReason, sourceClass, sourceLabel } from "../shared/format";
+import { canLaunch, initials, launchBlockReason, sourceClass, sourceLabel } from "../shared/format";
 
 // Grid card. It uses light DOM on purpose: global CSS already styles the
 // library and the card stays accessible to layout tests.
@@ -17,12 +17,13 @@ export class PlaynuxGameCardElement extends HTMLElement {
   private readonly fallback: HTMLElement;
   private readonly fallbackText: HTMLElement;
   private readonly coverShade: HTMLElement;
-  private readonly badge: HTMLElement;
+  private readonly favorite: HTMLElement;
+  private readonly controls: HTMLElement;
   private readonly playButton: HTMLButtonElement;
+  private readonly infoButton: HTMLButtonElement;
   private readonly heading: HTMLElement;
   private readonly icon: HTMLImageElement;
   private readonly source: HTMLElement;
-  private readonly playtime: HTMLElement;
   private readonly sourceDot: HTMLElement;
   private readonly installedPip: HTMLElement;
   private lastCover = "";
@@ -53,8 +54,12 @@ export class PlaynuxGameCardElement extends HTMLElement {
     this.coverShade = document.createElement("div");
     this.coverShade.className = "game-shade";
 
-    this.badge = document.createElement("span");
-    this.badge.className = "game-badge";
+    this.favorite = document.createElement("span");
+    this.favorite.className = "game-favorite";
+    this.favorite.textContent = "♥";
+    this.favorite.title = t("Favorite");
+    this.favorite.setAttribute("role", "img");
+    this.favorite.setAttribute("aria-label", t("Favorite"));
 
     this.playButton = document.createElement("button");
     this.playButton.className = "game-play";
@@ -62,7 +67,18 @@ export class PlaynuxGameCardElement extends HTMLElement {
     this.playButton.textContent = "▶";
     this.playButton.setAttribute("aria-label", t("Play"));
 
-    this.cover.append(this.image, this.fallback, this.coverShade, this.badge, this.playButton);
+    this.infoButton = document.createElement("button");
+    this.infoButton.className = "game-info";
+    this.infoButton.type = "button";
+    this.infoButton.textContent = "i";
+    this.infoButton.title = t("Details");
+    this.infoButton.setAttribute("aria-label", t("Open details for {0}", ""));
+
+    this.controls = document.createElement("div");
+    this.controls.className = "game-controls";
+    this.controls.append(this.playButton, this.infoButton);
+
+    this.cover.append(this.image, this.fallback, this.coverShade, this.favorite, this.controls);
 
     const body = document.createElement("div");
     body.className = "game-body";
@@ -74,8 +90,6 @@ export class PlaynuxGameCardElement extends HTMLElement {
     subtitle.className = "game-sub";
     this.source = document.createElement("span");
     this.source.className = "game-source";
-    this.playtime = document.createElement("span");
-    this.playtime.className = "game-playtime";
 
     this.sourceDot = document.createElement("span");
     this.sourceDot.className = "source-dot";
@@ -86,7 +100,7 @@ export class PlaynuxGameCardElement extends HTMLElement {
     this.installedPip.title = t("Installed");
     this.installedPip.setAttribute("role", "img");
 
-    subtitle.append(this.sourceDot, this.source, this.playtime, this.installedPip);
+    subtitle.append(this.sourceDot, this.source, this.installedPip);
     this.icon = document.createElement("img");
     this.icon.className = "game-library-icon";
     this.icon.alt = "";
@@ -101,11 +115,13 @@ export class PlaynuxGameCardElement extends HTMLElement {
     this.frame.append(this.cover, body);
 
     this.image.addEventListener("load", () => {
+      this.frame.classList.add("has-cover");
       this.image.classList.remove("is-missing");
       this.fallback.classList.add("is-hidden");
       this.cover.classList.remove("is-loading");
     });
     this.image.addEventListener("error", () => {
+      this.frame.classList.remove("has-cover");
       this.image.classList.add("is-missing");
       this.fallback.classList.remove("is-hidden");
       this.cover.classList.remove("is-loading");
@@ -120,6 +136,10 @@ export class PlaynuxGameCardElement extends HTMLElement {
         event.preventDefault();
         this.open();
       }
+    });
+    this.infoButton.addEventListener("click", (event) => {
+      event.stopPropagation();
+      this.open();
     });
     this.playButton.addEventListener("click", (event) => {
       event.stopPropagation();
@@ -183,14 +203,12 @@ export class PlaynuxGameCardElement extends HTMLElement {
       this.icon.removeAttribute("src");
     }
     this.source.textContent = sourceLabel(game);
-    this.playtime.textContent = formatPlaytime(game.playtime);
-    this.playtime.hidden = !this.playtime.textContent;
     const installed = game.is_installed ? t("Installed") : t("Not installed");
     this.installedPip.title = installed;
     this.installedPip.setAttribute("aria-label", installed);
 
     this.sourceDot.className = `source-dot ${sourceClass(game)}`;
-    this.badge.textContent = sourceLabel(game);
+    this.favorite.hidden = !game.favorite;
 
     const launchable = canLaunch(game);
     this.playButton.disabled = game.is_installed && !launchable;
@@ -206,10 +224,13 @@ export class PlaynuxGameCardElement extends HTMLElement {
       this.playButton.setAttribute("aria-label", t("Play {0}", game.name));
     }
     this.frame.setAttribute("aria-label", t("Open details for {0}", game.name));
+    this.frame.title = game.name;
+    this.infoButton.setAttribute("aria-label", t("Open details for {0}", game.name));
 
     this.fallbackText.textContent = initials(game.name);
     if (game.cover_image !== this.lastCover) {
       this.lastCover = game.cover_image;
+      this.frame.classList.remove("has-cover");
       this.cover.classList.toggle("is-loading", Boolean(game.cover_image));
       this.fallback.classList.remove("is-hidden");
       this.image.classList.add("is-missing");

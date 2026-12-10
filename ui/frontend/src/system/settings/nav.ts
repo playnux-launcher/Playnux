@@ -54,6 +54,15 @@ export function createSettingsNav(railRoot: HTMLElement, actions: NavigationActi
       el("span", { class: "settings-rail-label", text: label }),
       options.badge ? el("span", { class: "settings-rail-badge", text: options.badge }) : null,
     ) as HTMLButtonElement;
+    if (["appearance", "library", "catalog", "installed", "downloads"].includes(panel)) {
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+      svg.classList.add("settings-icon");
+      svg.setAttribute("aria-hidden", "true");
+      use.setAttribute("href", `#settings-icon-${panel}`);
+      svg.append(use);
+      control.prepend(svg);
+    }
     control.addEventListener("click", () => actions.select(panel, options.store));
     return control;
   }
@@ -95,6 +104,7 @@ export function createSettingsNav(railRoot: HTMLElement, actions: NavigationActi
     return [
       railItem("appearance", t("Appearance and performance")),
       railItem("library", t("Library and merging")),
+      railItem("report", t("Report")),
     ];
   }
 

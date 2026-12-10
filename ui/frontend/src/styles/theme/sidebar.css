@@ -70,6 +70,7 @@
   white-space: nowrap;
 }
 .details-row-copy span { color: var(--muted); font-size: var(--font-2xs); }
+.details-row-favorite { margin-left: auto; flex: none; color: var(--library-focus); font-size: var(--font-xs); }
 .details-list-empty { padding: 1.25rem .9rem; color: var(--muted); font-size: var(--font-xs); }
 
 /* Narrow screens: the list becomes a short strip above the details. */
@@ -79,3 +80,54 @@
   .details-list { padding-bottom: 5px; }
   .details-row { padding-top: 4px; padding-bottom: 4px; }
 }
+
+.details-row-item { position: relative; }
+.details-row-item .details-row { padding-inline-end: 2rem; }
+
+.details-row-more {
+  position: absolute;
+  inset: 50% .28rem auto auto;
+  transform: translateY(-50%);
+  width: 1.6rem;
+  min-height: 1.7rem;
+  border: 0;
+  border-radius: var(--control-radius);
+  background: transparent;
+  color: var(--muted);
+  font-weight: 700;
+  opacity: 0;
+}
+.details-row-item:hover .details-row-more,
+.details-row-item:focus-within .details-row-more { opacity: 1; }
+@media (hover: none) { .details-row-more { opacity: 1; } }
+.details-row-more:hover, .details-row-more:focus-visible { color: var(--bright); background: var(--control-bg-hover); }
+.library-row-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  min-width: 10rem;
+  padding: .25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel-strong);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+.library-row-menu button {
+  display: block;
+  width: 100%;
+  padding: .42rem .55rem;
+  border: 0;
+  border-radius: var(--control-radius);
+  background: transparent;
+  text-align: left;
+}
+.library-row-menu button:hover, .library-row-menu button:focus-visible { background: var(--panel-soft); }
+
+/* The compact list leaves the metadata in the detail panel. */
+.details-row { gap: .5rem; min-height: 1.85rem; padding-block: .19rem; }
+.details-row-thumb { width: 1.15rem; height: 1.15rem; }
+.details-row-copy span, .details-row-pip { display: none; }
+.details-row-favorite { font-size: var(--font-2xs); }
+.details-row-copy strong { font-size: var(--font-sm); }
+.details-row-more { width: 1.35rem; min-height: 1.35rem; }

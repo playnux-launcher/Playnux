@@ -31,6 +31,7 @@ export interface ThemeInfo {
   /** app, big-picture, or both. */
   surface?: string;
   stylesheet?: string;
+  entry?: string;
   builtin: boolean;
 }
 
@@ -42,6 +43,11 @@ export const MAX_FONT_SCALE = 160;
 /** setThemes stores the list the next stylesheet lookup reads. */
 export function setThemes(themes: ThemeInfo[]): void {
   knownThemes = themes;
+}
+
+export function themeFrontendURL(settings: UISettingsLike, bigPicture: boolean): string | undefined {
+  const selected = bigPicture ? settings.big_picture_theme || settings.theme : settings.theme;
+  return knownThemes.find((theme) => theme.id === selected && !theme.builtin)?.entry;
 }
 
 function isBigPictureSurface(surface: string | undefined): boolean {

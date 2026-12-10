@@ -1,11 +1,14 @@
 import { DEFAULT_UI_SETTINGS, type UISettingsLike } from "../src/theme/appearance";
 
 const params = new URLSearchParams(location.search);
+const steamPreview = ["steam", "steam-like", "steam-theme"].includes(params.get("theme") ?? "");
 const empty = params.has("empty");
 const savedLanguage = localStorage.getItem("playnux:language") || "en";
 let settings: UISettingsLike = {
   ...DEFAULT_UI_SETTINGS,
   language: savedLanguage,
+  theme: params.get("theme") === "theme-example" ? "theme-example"
+    : steamPreview ? "theme-steam-theme" : DEFAULT_UI_SETTINGS.theme,
   font_scale: Number(params.get("scale")) || DEFAULT_UI_SETTINGS.font_scale,
 };
 let librarySettings = { unify: true, priority: ["steam", "gog", "linux"] };
@@ -87,15 +90,32 @@ function demoLibrary() {
   }));
 }
 
+function fillPreviewMetadata(games: Awaited<ReturnType<typeof demoLibrary>>) {
+  return games.map((game, index) => ({
+    last_activity: new Date(Date.now() - (index + 1) * 86400000).toISOString(),
+    ...game,
+    playtime: game.playtime || (index + 2) * 4080,
+    install_size: (index + 3) * 1073741824,
+    description: game.description && !game.description.startsWith("Sample metadata")
+      ? game.description
+      : "Explore a world of hidden routes, optional challenges, and discoveries. Pick up where you left off or start a new run to try a different approach. Sample description for the Playnux preview.",
+    developers: game.developers?.length ? game.developers : ["Demo Studio"],
+    publishers: ["Demo Publishing"],
+  }));
+}
+
 async function loadLibrary() {
   if (empty) return [];
   try {
     const response = await fetch("/__playnux-preview/library.json");
-    if (response.ok) return await response.json() as Awaited<ReturnType<typeof demoLibrary>>;
+    if (response.ok) {
+      const prepared = await response.json() as Awaited<ReturnType<typeof demoLibrary>>;
+      return [...fillPreviewMetadata(prepared), ...extraGames()];
+    }
   } catch {
     // The local sample is optional for other installs of the project.
   }
-  return demoLibrary();
+  return [...fillPreviewMetadata(await demoLibrary()), ...extraGames()];
 }
 
 const library = loadLibrary();
@@ -103,6 +123,118 @@ const stores = sources.map((name) => ({
   id: name.toLowerCase(), name, connected: name !== "GOG", authenticated: name === "Steam",
   supports_import: true,
 }));
+
+// The preview mirrors the manifests the Core reports for loaded stores. The
+// Linux source intentionally has no install/uninstall capability.
+const plugins = [
+  { id: "steam", name: "Steam", kind: "store", capabilities: ["library", "launch", "install", "uninstall"] },
+  { id: "gog", name: "GOG", kind: "store", capabilities: ["library", "launch", "install", "uninstall"] },
+  { id: "epic", name: "Epic Games", kind: "store", capabilities: ["library", "launch", "install", "uninstall"] },
+  { id: "emulation", name: "Emulation", kind: "store", capabilities: ["library", "launch"] },
+  { id: "linux", name: "Linux", kind: "store", capabilities: ["library", "launch"] },
+  { id: "xbox", name: "Xbox", kind: "store", capabilities: ["library", "launch"] },
+];
+
+// Three clearly named fixtures make the capability states easy to check without
+// changing the games prepared in .playnux-preview/library.json.
+function extraGames() {
+  const base = {
+    sorting_name: "", favorite: false, hidden: false, is_custom_game: false,
+    playtime: 0, play_count: 0, release_year: 0, developers: [], publishers: [],
+    platforms: ["PC"], features: [], tags: [], categories: [], variants: [],
+  };
+  return [
+    {
+      ...base, id: "preview-install", game_id: "preview-install", name: "Preview Installable",
+      source: "GOG", plugin_id: "gog", is_installed: false, sorting_name: "Preview Installable",
+      description: "A mock GOG game. Install is available and never runs a real command in the preview.",
+      cover_image: artwork(310, true), background_image: artwork(310, false),
+      logo_image: "", icon: "", genres: ["Adventure"], developers: ["Preview Studio"],
+    },
+    {
+      ...base, id: "preview-remove", game_id: "preview-remove", name: "Preview Uninstallable",
+      source: "Steam", plugin_id: "steam", is_installed: true, sorting_name: "Preview Uninstallable",
+      description: "A mock installed Steam game. Uninstall asks the host for confirmation first.",
+      cover_image: artwork(118, true), background_image: artwork(118, false),
+      logo_image: "", icon: "", genres: ["RPG"], developers: ["Preview Studio"],
+    },
+    {
+      ...base, id: "preview-unavailable", game_id: "preview-unavailable", name: "Preview Unavailable",
+      source: "Xbox", plugin_id: "xbox", is_installed: false, sorting_name: "Preview Unavailable",
+      description: "A mock Xbox library entry. It cannot launch natively or be installed by Playnux.",
+      cover_image: artwork(28, true), background_image: artwork(28, false),
+      logo_image: "", icon: "", genres: ["Sports"], developers: ["Preview Studio"],
+    },
+  ];
+}
+
+const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
+
+function pluginPayload(index: number) {
+  if (index === 0) {
+    return {
+      blocks: [
+        {
+          plugin_id: "protondb", name: "ProtonDB",
+          fields: [{
+            key: "protondb", label: "ProtonDB", type: "json", slot: "compatibility", priority: 20,
+            value: {
+              app_id: "1145360", tier: "platinum", confidence: "strong", total: 142,
+              recommended: "Proton 9.0-4", basis: "Based on the latest Platinum reports.",
+              url: "https://www.protondb.com/app/1145360", recent: ["platinum", "platinum", "gold"],
+            },
+          }],
+        },
+        {
+          plugin_id: "anticheat", name: "Anti-Cheat",
+          fields: [{
+            key: "anticheat", label: "Anti-Cheat", type: "json", slot: "compatibility", priority: 10,
+            value: { found: true, status: "Supported", risk: "safe", warning: false, anticheats: ["Easy Anti-Cheat"], notes: ["Enabled for all modes."] },
+          }],
+        },
+        {
+          plugin_id: "session-notes", name: "Session Notes",
+          fields: [{ key: "note", label: "Session note", type: "text", value: "Finished the first run. Try the alternate ending next." }],
+        },
+      ],
+    };
+  }
+  if (index === 1) {
+    // Mirrors the values returned by Playnux-SDK/templates/example-misc, so the
+    // example theme rendering can be checked without loading a native plugin in
+    // the browser preview.
+    return {
+      blocks: [{
+        plugin_id: "misc-example",
+        name: "Compatibility / Utility Example",
+        fields: [
+          { key: "demo_status", label: "Demo status", type: "text", slot: "compatibility", priority: 10,
+            value: "Active (read-only demo)" },
+          { key: "demo_details", label: "Demo details", type: "json", slot: "compatibility", priority: 20,
+            value: {
+              game: "Hollow Knight", game_id: "367520", source: "steam", plugin_version: "1.1.0",
+              read_only: true, checks: ["no-network", "no-filesystem"],
+            } },
+        ],
+      }],
+    };
+  }
+  if (index === 2) {
+    return { blocks: [{ plugin_id: "protondb", name: "ProtonDB", error: "The report service is temporarily unavailable.", fields: [] }] };
+  }
+  if (index === 4) {
+    return {
+      blocks: [{
+        plugin_id: "protondb", name: "ProtonDB",
+        fields: [{
+          key: "protondb", label: "ProtonDB", type: "json", slot: "compatibility", priority: 20,
+          value: { tier: "silver", recommended: "Proton Experimental", basis: "Older reports are mixed.", url: "https://www.protondb.com/app/588650" },
+        }],
+      }],
+    };
+  }
+  return { blocks: [] };
+}
 
 const entries = [
   ["steam", "Steam", "store", "Import your Steam library and discover games already installed on this computer."],
@@ -113,21 +245,26 @@ const entries = [
   ["steamgriddb", "SteamGridDB", "metadata", "Find alternative covers, backgrounds, logos, and icons."],
   ["protondb", "ProtonDB", "metadata", "See community compatibility reports for Linux and Steam Deck."],
   ["session-notes", "Session Notes", "misc", "Keep small notes alongside the games in your library."],
-  ["steam-theme", "Steam Theme", "theme", "A cool blue palette for the library and menus."],
+  ["steam-theme", "Steam-like", "theme", "A recreation of the Steam client for the library and Big Picture."],
   ["playnite-light", "Playnite Light", "theme", "A light palette with neutral surfaces."],
-  ["big-picture-cinema", "Big Picture Cinema", "theme", "Larger cover art for browsing from the couch."],
 ];
 const catalog = entries.map(([id, name, category, description]) => ({
-  id, name, category, description, version: "1.0.0", author: "Playnux Team",
-  installed: ["steam", "igdb", "big-picture-cinema"].includes(id),
-  update_available: false,
+  id, name, category, description,
+  version: id === "steam" ? "1.2.0" : id === "steam-theme" ? "2.2.2" : "1.0.0",
+  author: id === "session-notes" ? "Community" : "Playnux Team",
+  installed: ["steam", "igdb", "protondb", "playnite-light", "steam-theme"].includes(id),
+  installed_version: id === "steam" ? "1.1.0" : "",
+  updated: "2026-12-04",
+  update_available: id === "steam",
 }));
 const themes = [
-  { id: "theme-playnite-dark", name: "Playnite Dark", surface: "both", builtin: true },
+  { id: "theme-playnite-dark", name: "Playnux Dark", surface: "both", builtin: true },
+  { id: "theme-example", name: "Example Theme", surface: "both", builtin: false,
+    entry: "/__playnux-preview/frontend/index.html" },
   ...catalog.filter((item) => item.category === "theme" && item.installed).map((item) => ({
-    id: `theme-${item.id}`, name: item.name, builtin: false,
-    surface: item.id === "big-picture-cinema" ? "big-picture" : "both",
+    id: `theme-${item.id}`, name: item.name, builtin: false, surface: "both",
     stylesheet: `/__playnux-preview/theme/${item.id}.css`,
+    ...(item.id === "steam-theme" ? { entry: `/theme-view/steam-theme/index.html?v=${item.version}` } : {}),
   })),
 ];
 
@@ -136,13 +273,14 @@ function changePlugin(id: string, installed: boolean): void {
   if (!item) return;
   item.installed = installed;
   item.update_available = false;
+  item.installed_version = installed ? item.version : "";
   const index = themes.findIndex((theme) => theme.id === `theme-${id}`);
   if (index >= 0) themes.splice(index, 1);
   if (installed && item.category === "theme") {
     themes.push({
-      id: `theme-${id}`, name: item.name, builtin: false,
-      surface: id === "big-picture-cinema" ? "big-picture" : "both",
+      id: `theme-${id}`, name: item.name, builtin: false, surface: "both",
       stylesheet: `/__playnux-preview/theme/${id}.css`,
+      ...(id === "steam-theme" ? { entry: `/theme-view/steam-theme/index.html?v=${item.version}` } : {}),
     });
   }
 }
@@ -155,7 +293,7 @@ export async function call(method: string, ...args: unknown[]): Promise<unknown>
     case "GetThemes": return [...themes];
     case "GetOnboardingStatus": return true;
     case "GetPluginCatalog": return { items: catalog.map((item) => ({ ...item })) };
-    case "GetPlugins": return [];
+    case "GetPlugins": return plugins.map((plugin) => ({ ...plugin, capabilities: [...plugin.capabilities] }));
     case "GetStores": return stores;
     case "GetGames": return (await library).filter((game) => {
       switch (args[0]) {
@@ -167,9 +305,44 @@ export async function call(method: string, ...args: unknown[]): Promise<unknown>
     });
     case "SearchGames": return (await library).filter((game) => game.name.toLowerCase().includes(String(args[0]).toLowerCase()));
     case "GetGame": return (await library).find((game) => game.id === args[0]) ?? null;
-    case "GetGameCompatibility":
+    case "SetGameFavorite": {
+      const game = (await library).find((entry) => entry.id === args[0]);
+      if (!game) throw new Error("Game not found in the preview library.");
+      game.favorite = Boolean(args[1]);
+      return game;
+    }
+    case "GetGameCompatibility": {
+      const id = String(args[0]);
+      const game = (await library).find((entry) => entry.id === id);
+      if (!game) throw new Error("Game not found in the preview library.");
+      const index = (await library).indexOf(game);
+      // The delayed response lets the theme demonstrate stale-response handling.
+      await wait(index === 4 ? 1400 : 280);
+      return pluginPayload(index);
+    }
     case "GetGameRuntime":
     case "GetLaunchOptions": return {};
+    case "LaunchGame": {
+      const game = (await library).find((entry) => entry.id === args[0]);
+      if (!game) throw new Error("Game not found in the preview library.");
+      if (!game.is_installed) throw new Error("This game is not installed.");
+      await wait(260);
+      return;
+    }
+    case "InstallGame": {
+      const game = (await library).find((entry) => entry.id === args[0]);
+      if (!game) throw new Error("Game not found in the preview library.");
+      await wait(900);
+      game.is_installed = true;
+      return;
+    }
+    case "UninstallGame": {
+      const game = (await library).find((entry) => entry.id === args[0]);
+      if (!game) throw new Error("Game not found in the preview library.");
+      await wait(900);
+      game.is_installed = false;
+      return;
+    }
     case "GetLibrarySettings": return librarySettings;
     case "SaveLibrarySettings": librarySettings = args[0] as typeof librarySettings; return;
     case "GetMetadataSettings": return { policy: metadataPolicy, sources: [] };
@@ -184,8 +357,14 @@ export async function call(method: string, ...args: unknown[]): Promise<unknown>
     case "GetRomFolders":
     case "GetEmulators":
     case "GetEmulationFolderProfiles": return [];
-    case "InstallPlugin": changePlugin(String(args[0]), true); return;
-    case "RemovePlugin": changePlugin(String(args[0]), false); return;
+    case "InstallPlugin":
+      await wait(1400);
+      changePlugin(String(args[0]), true);
+      return;
+    case "RemovePlugin":
+      await wait(700);
+      changePlugin(String(args[0]), false);
+      return;
     case "SetInterfaceLanguage":
     case "SetLanguage":
     case "CompleteOnboarding": return;

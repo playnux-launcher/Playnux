@@ -27,3 +27,5 @@
 @import "./system/plugins.css";
 @import "./theme/notifications.css";
 @import "./motion.css";
+
+@import "./system/theme-host.css";

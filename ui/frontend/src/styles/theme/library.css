@@ -2,7 +2,7 @@
    and the hero (details.css). A theme may rewrite this layout to move the list
    below the hero, hide it, or change its width. */
 .details-view {
-  --details-sidebar-default: 302px;
+  --details-sidebar-default: 236px;
   display: grid;
   grid-template-columns: min(var(--details-sidebar-width, var(--details-sidebar-default)), 45%) 5px minmax(0, 1fr);
   flex: 1;
@@ -11,10 +11,10 @@
 .details-view.is-sidebar-hidden { grid-template-columns: minmax(0, 1fr); }
 
 @media (max-width: 1120px) {
-  .details-view { --details-sidebar-default: 262px; }
+  .details-view { --details-sidebar-default: 222px; }
 }
 @media (max-width: 900px) {
-  .details-view { --details-sidebar-default: 230px; }
+  .details-view { --details-sidebar-default: 205px; }
 }
 @media (max-width: 720px) {
   .details-view { grid-template-columns: 1fr; }

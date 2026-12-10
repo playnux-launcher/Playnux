@@ -25,6 +25,7 @@
   /* Accent: selection, focus, checkboxes, and the primary button share one
      color. Black, gray, and white only, so the theme stays monochrome. */
   --accent: #ffffff;
+  --library-focus: #83adf4;
 
   /* States: each one has a text, a soft background, and a border. */
   --success: #56d364;
@@ -53,6 +54,9 @@
   --primary-text: #0c0c0d;
 
   /* Overlays: modal backdrop, hover tint, text selection, scrollbar. */
+  --cover-scrim: #08090a;
+  --cover-caption: #fafafa;
+  --cover-caption-muted: #d4d5d8;
   --overlay: rgba(4, 4, 4, .78);
   --tint: rgba(255, 255, 255, .05);
   --scrollbar-thumb: #424242;

@@ -2,7 +2,7 @@ import { t } from "../i18n";
 const sidebarMin = 185;
 const sidebarMax = 440;
 
-export function configureDetailsSidebar(view: HTMLElement, button: HTMLButtonElement): void {
+export function configureDetailsSidebar(view: HTMLElement, button: HTMLButtonElement, openList: () => void): void {
   const sidebar = view.querySelector<HTMLElement>("#details-sidebar")!;
   const handle = view.querySelector<HTMLElement>("#details-sidebar-resize")!;
   const widthKey = "playnux:details-sidebar-width";
@@ -23,10 +23,15 @@ export function configureDetailsSidebar(view: HTMLElement, button: HTMLButtonEle
 
   const stored = Number(localStorage.getItem(widthKey));
   if (stored > 0) resize(stored);
-  else handle.setAttribute("aria-valuenow", "302");
+  else handle.setAttribute("aria-valuenow", "236");
   setHidden(localStorage.getItem(visibilityKey) === "true");
   button.addEventListener("click", () => {
-    setHidden(!sidebar.hidden);
+    if (view.hidden) {
+      setHidden(false);
+      openList();
+    } else {
+      setHidden(!sidebar.hidden);
+    }
     localStorage.setItem(visibilityKey, String(sidebar.hidden));
   });
 
@@ -55,19 +60,43 @@ export function configureGridCards(grid: HTMLElement): void {
   const options = document.querySelector<HTMLDetailsElement>("#grid-card-options")!;
   const ratio = options.querySelector<HTMLSelectElement>("#grid-cover-ratio")!;
   const fields = options.querySelectorAll<HTMLInputElement>("[data-grid-field]");
+  const columns = options.querySelector<HTMLSelectElement>("#grid-columns")!;
+  const zoom = document.querySelector<HTMLInputElement>("#grid-zoom")!;
+  const viewport = document.querySelector<HTMLElement>("#grid-view")!;
+  const columnKey = "playnux:grid-columns";
+  const columnsSaved = localStorage.getItem(columnKey);
+  if (columnsSaved && [...columns.options].some((item) => item.value === columnsSaved)) columns.value = columnsSaved;
+  function applyColumns(): void {
+    const wanted = Number(columns.value);
+    const style = getComputedStyle(viewport);
+    const available = viewport.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const fit = Math.max(1, Math.floor((available + 12) / 118));
+    zoom.disabled = Boolean(wanted);
+    if (wanted) viewport.style.setProperty("--library-columns", `repeat(${Math.min(wanted, fit)}, minmax(0, 1fr))`);
+    else viewport.style.removeProperty("--library-columns");
+  }
+  new ResizeObserver(applyColumns).observe(viewport);
   const ratioKey = "playnux:grid-cover-ratio";
   const stored = localStorage.getItem(ratioKey);
   if (stored && [...ratio.options].some((option) => option.value === stored)) ratio.value = stored;
   function apply(): void {
+    applyColumns();
     grid.dataset.ratio = ratio.value;
     for (const field of fields) grid.classList.toggle(`hide-${field.dataset.gridField}`, !field.checked);
   }
-  for (const field of fields) field.checked = localStorage.getItem(`playnux:grid-field:${field.dataset.gridField}`) !== "off";
+  function fieldKey(field: HTMLInputElement): string {
+    return field.dataset.gridField === "title" ? "playnux:grid-title-on-covers" : `playnux:grid-field:${field.dataset.gridField}`;
+  }
+  for (const field of fields) {
+    const saved = localStorage.getItem(fieldKey(field));
+    if (saved !== null) field.checked = saved === "on";
+  }
   apply();
   options.addEventListener("change", () => {
     apply();
     localStorage.setItem(ratioKey, ratio.value);
-    for (const field of fields) localStorage.setItem(`playnux:grid-field:${field.dataset.gridField}`, field.checked ? "on" : "off");
+    localStorage.setItem(columnKey, columns.value);
+    for (const field of fields) localStorage.setItem(fieldKey(field), field.checked ? "on" : "off");
   });
   options.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && options.open) {

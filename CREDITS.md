@@ -49,6 +49,18 @@ SOFTWARE.
 
 ---
 
+## Store integration icons
+
+The [Steam](https://github.com/JosefNemec/PlayniteExtensions/blob/886468f65724e6fd104f3a09847a17ba57cfb430/source/Libraries/SteamLibrary/Resources/steamicon.png),
+[Epic Games](https://github.com/JosefNemec/PlayniteExtensions/blob/886468f65724e6fd104f3a09847a17ba57cfb430/source/Libraries/EpicLibrary/Resources/epicicon.png),
+and [GOG](https://github.com/JosefNemec/PlayniteExtensions/blob/886468f65724e6fd104f3a09847a17ba57cfb430/source/Libraries/GogLibrary/Resources/gogicon.png)
+icons come from the PlayniteExtensions repository. The icons identify their
+respective stores. Playnux's integrations are unofficial and are not affiliated
+with or endorsed by Valve, Epic Games, or GOG. The logos and trademarks belong
+to their respective owners.
+
+---
+
 ## 🐧 Linux compatibility runners (Wine & Proton)
 
 Running Windows games on Linux can use the following tools.

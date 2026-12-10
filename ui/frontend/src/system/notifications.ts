@@ -80,12 +80,12 @@ export function setupNotifications(
   });
   render();
 
-  return (game: string, action: string, message: string) => {
+  return (game: string, action: string, message: string, time = Date.now()) => {
     notices.unshift({
       game: game.slice(0, 240),
       action,
       message: message.slice(0, 2500),
-      time: Date.now(),
+      time,
     });
     notices = notices.slice(0, limit);
     save();

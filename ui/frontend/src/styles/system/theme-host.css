@@ -1,0 +1,32 @@
+/* Playnux retains access to fixed settings and an exit from Big Picture. */
+.theme-frontend {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: var(--bg);
+}
+.theme-frontend iframe { display: block; width: 100%; height: 100%; border: 0; }
+.theme-system-controls {
+  position: absolute;
+  inset: auto .75rem .75rem auto;
+  display: flex;
+  gap: .4rem;
+}
+.theme-system-controls[hidden] { display: none; }
+
+/* The host covers the window while it changes fullscreen and swaps the theme
+   frontend. It sits above both the native Big Picture and an external theme, so
+   the switch never flashes the library in between. */
+.big-picture-transition {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .18s ease;
+}
+.big-picture-transition.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+}

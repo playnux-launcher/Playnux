@@ -1,7 +1,9 @@
-/* The details view hero: background artwork or trailer, logo, title, and the
-   action row. A theme may rewrite this file, including the hero height and the
-   position of every element, because the view belongs to the theme. */
+/* The details view hero: background artwork or trailer, logo, title, the score
+   badge, the action bar with the game stats, and the two content columns. A
+   theme may rewrite this file, including the hero height and the position of
+   every element, because the view belongs to the theme. */
 .details-hero {
+  --hero-height: clamp(14rem, 32vh, 21rem);
   container-type: inline-size;
   position: relative;
   min-width: 0;
@@ -17,7 +19,7 @@
   opacity: .88;
   transition: opacity .45s ease, transform .8s ease;
 }
-.hero-media img[src=""] { opacity: 0; }
+.hero-media img:is([src=""], .is-loading, :not([src])) { opacity: 0; transition: none; }
 
 .background-trailer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .background-trailer > :is(video, iframe) {
@@ -39,18 +41,27 @@
     linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--bg) 20%, transparent) 35%, color-mix(in srgb, var(--bg) 85%, transparent) 75%, var(--bg) 100%),
     linear-gradient(90deg, color-mix(in srgb, var(--bg) 65%, transparent) 0%, color-mix(in srgb, var(--bg) 20%, transparent) 40%, transparent 70%);
 }
-.hero-body { position: relative; z-index: 1; max-width: 1240px; min-height: 100%; padding: 0 42px 50px; }
+.hero-body {
+  position: relative;
+  z-index: 1;
+  max-width: 1240px;
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 0 42px 46px;
+}
 .hero-header {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
+  align-items: flex-start;
+  gap: .85rem;
   min-height: calc(var(--hero-height) - 2.25rem);
   padding-top: 2rem;
 }
 .hero-art { display: flex; align-items: flex-end; min-height: 86px; }
 .hero-art img {
-  width: min(400px, 82%);
-  height: clamp(80px, 15vh, 124px);
+  width: min(320px, 78%);
+  height: clamp(58px, 11vh, 100px);
   object-fit: contain;
   object-position: left bottom;
   filter: drop-shadow(0 8px 22px var(--shadow-color));
@@ -64,7 +75,44 @@
   line-height: 1.05;
   text-shadow: var(--text-shadow);
 }
-.hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-top: 1.4rem; }
+
+/* Review scores next to the title, each one a small badge like the store
+   score in the reference. Colors are state tokens, never literals. */
+.hero-scores { display: flex; flex-wrap: wrap; gap: .4rem; }
+.hero-score {
+  display: grid;
+  gap: .1rem;
+  min-width: 3.4rem;
+  padding: .32rem .55rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--panel-strong) 82%, transparent);
+}
+.hero-score strong { color: var(--bright); font-size: 1.05rem; line-height: 1; }
+.hero-score span { color: var(--muted); font-size: var(--font-2xs); letter-spacing: .07em; text-transform: uppercase; }
+.hero-score[data-score="positive"] strong { color: var(--success-text); }
+.hero-score[data-score="positive"] { border-color: var(--success-border); }
+.hero-score[data-score="mixed"] strong { color: var(--warning-text); }
+.hero-score[data-score="mixed"] { border-color: var(--warning-border); }
+.hero-score[data-score="negative"] strong { color: var(--danger-text); }
+.hero-score[data-score="negative"] { border-color: var(--danger-border); }
+
+/* The action bar below the artwork, full width of the content column: the
+   primary actions on the left and one stat block per fact on the right. */
+.hero-playbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .85rem 1.25rem;
+  margin-top: 1.35rem;
+  padding: .55rem .7rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--panel-strong) 86%, transparent);
+  backdrop-filter: blur(8px);
+}
+.hero-primary-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
 
 .play-button {
   display: inline-flex;
@@ -93,6 +141,49 @@
 .play-button.is-install:hover { border-color: var(--bright); background: var(--tint); }
 .play-button:disabled, .play-button.is-disabled { background: var(--panel-soft); color: var(--muted); box-shadow: none; cursor: not-allowed; }
 
+.details-stats { display: flex; flex-wrap: wrap; margin: 0; }
+.details-stats:empty { display: none; }
+.details-stats > div {
+  padding: 0 clamp(.7rem, 1.8vw, 1.3rem);
+  border-left: 1px solid var(--border-soft);
+}
+.details-stats > div:first-child { padding-left: 0; border-left: 0; }
+.details-stats dt {
+  color: var(--muted);
+  font-size: var(--font-2xs);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.details-stats dd { margin: .14rem 0 0; color: var(--bright); font-size: var(--font-sm); }
+
+/* Content: the description column and the details panel column. */
+.details-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(15rem, 21rem);
+  gap: 1rem;
+  align-items: start;
+  margin-top: 1rem;
+}
+.details-main, .details-side { display: grid; gap: 1rem; min-width: 0; }
+.details-panel {
+  min-width: 0;
+  padding: 1rem 1.15rem;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+.details-panel-title {
+  margin: 0 0 .7rem;
+  padding-bottom: .5rem;
+  border-bottom: 1px solid var(--border-soft);
+  color: var(--muted-strong);
+  font-size: var(--font-xs);
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.details-about .game-synopsis { max-width: 60rem; }
+
 .hero-placeholder {
   position: relative;
   z-index: 1;
@@ -105,17 +196,17 @@
 }
 .hero-placeholder h1 { margin: 0 0 8px; color: var(--bright); font-size: 1.75rem; font-weight: 300; }
 .hero-placeholder > div > p { margin: 0; max-width: 420px; color: var(--muted); font-size: .72rem; line-height: 1.6; }
+.hero-placeholder .empty { margin: 0; }
 
-@media (max-width: 1120px) {
-  .hero-body { padding-left: 30px; padding-right: 30px; }
+@container (max-width: 900px) {
+  .details-columns { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 1120px) {
   .hero-body { padding-left: 30px; padding-right: 30px; }
 }
 @media (max-width: 720px) {
   .hero-body { padding: 0 20px 40px; }
-  .details-hero { --hero-height: 380px; }
   .hero-art h1 { font-size: 1.875rem; }
+  .hero-playbar { align-items: flex-start; }
+  .details-stats > div { padding-left: 0; padding-right: .8rem; border-left: 0; }
 }
-
-.hero-placeholder .empty { margin: 0; }

@@ -2,16 +2,27 @@
 
 ## Where a theme comes from
 
-Only Playnite Dark ships inside the app. Every other theme is an installed
-package: a folder under `~/.local/share/playnux/themes/<id>/` with `plugin.json`
-(`"kind": "theme"`, `"style": "theme.css"`) and the stylesheet. The Core serves
-it at `/plugin-theme/<id>.css`, and `src/theme/appearance.ts` loads it into scoped styles
-when the saved value is `theme-<id>`. Removing the package falls
-back to the builtin theme on the next launch.
+Playnux Dark is the built-in frontend and the complete reference theme. Its
+real List, Grid, and Big Picture code lives in `library/` and `styles/theme/`.
+Big Picture has two local views — the recent shelf and the Library poster grid —
+while the rest of the screen keeps the selected game. An installed theme has a
+`plugin.json` manifest and can provide an HTML `entry`, a CSS `style`, or both. HTML themes own their content and
+navigation inside the library and Big Picture. Playnux hosts them in an isolated
+frame and sends public game data, capabilities, and UI preferences through the
+versioned theme bridge in `frontend.ts`. Themes request plugin compatibility
+data for the selected game explicitly; the host validates every action and keeps
+uninstall confirmation, operation locking, and error notifications. See the
+SDK's `docs/THEMES.md` for the message contract, public fields, actions, and
+remaining limitations. The SDK's `templates/example-theme` package is the
+minimal development fixture, not a default app theme.
+
+CSS themes continue to style the built-in frontend. An HTML theme can also
+declare a stylesheet to give the fixed Playnux dialogs a matching palette.
+Removing a theme falls back to Playnux Dark.
 
 Declare palette variables on `:root`. View rules can select elements inside
 the Playnux shell, game drawer, and notifications. Big Picture has a separate
-scope and can also use Playnite Dark independently. The frontend copies only
+scope and can also use Playnux Dark independently. The frontend copies only
 allowed color and typography values to the fixed dialogs.
 
 ## Two slots
@@ -26,7 +37,10 @@ Appearance has two independent choices:
 
 A Big Picture theme keeps every selector under `.big-picture`, so the library
 never changes with it. The picker filters by surface, and the Core refuses to
-save a theme that does not match the slot.
+save a theme that does not match the slot. The host covers the window, enters
+full screen, waits for the external theme's `ready` message, and only then
+reveals the screen; the reverse happens on exit. Big Picture Cinema is retired
+as a package, and its larger-cover tuning is part of the built-in theme.
 
 ## The two CSS contexts
 

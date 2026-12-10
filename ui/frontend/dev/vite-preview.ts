@@ -7,7 +7,14 @@ const artTypes: Record<string, string> = {
   png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
   webp: "image/webp", gif: "image/gif", avif: "image/avif",
 };
-const themeFiles = new Set(["steam-theme", "playnite-light", "big-picture-cinema"]);
+const themeFiles = new Set(["steam-theme", "playnite-light"]);
+const themeTypes: Record<string, string> = {
+  html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8",
+  css: "text/css; charset=utf-8", json: "application/json",
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp",
+  svg: "image/svg+xml", gif: "image/gif", avif: "image/avif",
+  woff: "font/woff", woff2: "font/woff2",
+};
 
 export function browserPreview(): Plugin {
   return {
@@ -23,6 +30,27 @@ export function browserPreview(): Plugin {
       ].join("\n");
     },
     configureServer(server) {
+      server.middlewares.use("/__playnux-preview/frontend", async (request, response) => {
+        const files: Record<string, string> = {
+          "/index.html": "text/html", "/theme.css": "text/css", "/theme.js": "text/javascript",
+        };
+        const name = request.url ?? "";
+        if (Object.hasOwn(files, name)) {
+          try {
+            const file = new URL(`../../../../Playnux-SDK/templates/example-theme${name}`, import.meta.url);
+            const payload = await readFile(file);
+            response.setHeader("Content-Type", files[name]);
+            response.setHeader("Access-Control-Allow-Origin", "null");
+            response.setHeader("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https: data:; base-uri 'none'");
+            response.end(payload);
+            return;
+          } catch {
+            // The SDK checkout is optional.
+          }
+        }
+        response.statusCode = 404;
+        response.end();
+      });
       server.middlewares.use("/__playnux-preview/library.json", async (_request, response) => {
         try {
           const sample = await readFile(new URL("library.json", snapshot));
@@ -48,6 +76,32 @@ export function browserPreview(): Plugin {
         }
         response.statusCode = 404;
         response.end();
+      });
+      // A theme frontend is served from the external plugin checkout with the
+      // same /theme-view/<id>/<file> shape the Core uses, so dev-view runs the
+      // real package instead of a copy.
+      server.middlewares.use("/theme-view", async (request, response) => {
+        const match = /^\/([\w-]+)\/([\w][\w./-]*)$/.exec(decodeURIComponent((request.url ?? "").split("?")[0]));
+        const name = match?.[2] ?? "";
+        const extension = name.split(".").pop() ?? "";
+        if (!match || !themeFiles.has(match[1]) || name.split("/").includes("..") || !Object.hasOwn(themeTypes, extension)) {
+          response.statusCode = 404;
+          response.end();
+          return;
+        }
+        try {
+          const file = new URL(`../../../../Playnux-Plugins/themes/${match[1]}/${name}`, import.meta.url);
+          const payload = await readFile(file);
+          response.setHeader("Content-Type", themeTypes[extension]);
+          response.setHeader("Cache-Control", "no-store");
+          // The sandbox gives the frame an opaque origin, like the Core route.
+          // Its module scripts are cross-origin requests from "null".
+          response.setHeader("Access-Control-Allow-Origin", "null");
+          response.end(payload);
+        } catch {
+          response.statusCode = 404;
+          response.end();
+        }
       });
       server.middlewares.use("/__playnux-preview/theme", async (request, response) => {
         const match = /^\/([\w-]+)\.css$/.exec(request.url ?? "");

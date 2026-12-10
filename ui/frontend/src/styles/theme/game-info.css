@@ -3,9 +3,9 @@
 .game-information {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(205px, 31%);
-  gap: 26px;
+  gap: 16px;
   margin-top: 26px;
-  padding: 20px;
+  padding: 14px;
   border: 1px solid var(--border);
   background: var(--panel-strong);
 }
@@ -49,8 +49,23 @@
   font-size: var(--font-xs);
 }
 
-/* The hero drops to one column when the details pane gets narrow. */
-@container (max-width: 630px) {
-  .hero-body .game-information { grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 2.8rem; padding: 14px; }
-  .hero-body .game-facts { border-left: 0; border-top: 1px solid var(--border); padding: 14px 0 0; }
+/* The details side panel stacks the fact groups as titled sections, like the
+   reference's details column. The drawer keeps the same group styling. */
+.details-facts-panel .game-facts { border-left: 0; padding-left: 0; }
+.details-side .game-data-group h3 {
+  color: var(--muted-strong);
+  font-size: var(--font-2xs);
+  letter-spacing: .1em;
+  text-transform: uppercase;
 }
+.details-side .game-data-group + .game-data-group { margin-top: .9rem; padding-top: .75rem; }
+.details-side .game-data-group dl { grid-template-columns: minmax(5.5rem, max-content) minmax(0, 1fr); gap: 5px 10px; }
+
+/* The drawer keeps the two-column layout; it does not use the hero grid. */
+@container (max-width: 630px) {
+  .game-information { grid-template-columns: minmax(0, 1fr); }
+  .game-information .game-facts { border-left: 0; border-top: 1px solid var(--border); padding: 14px 0 0; }
+}
+
+/* Preview community panels are exposed only by themes that lay them out. */
+.details-community { display: none; }

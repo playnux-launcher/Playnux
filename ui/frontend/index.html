@@ -7,13 +7,20 @@
   <title>Playnux</title>
 </head>
 <body>
+  <svg class="toolbar-icon-defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="toolbar-icon-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="5.5"/><path d="m14 14 5 5"/></symbol>
+    <symbol id="toolbar-icon-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.1M4 12h.1M4 18h.1"/></symbol>
+    <symbol id="toolbar-icon-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></symbol>
+    <symbol id="toolbar-icon-sidebar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14"/></symbol>
+    <symbol id="toolbar-icon-notices" viewBox="0 0 24 24"><path d="M6 16h12l-2-3V9a4 4 0 0 0-8 0v4Zm4 3h4"/></symbol>
+    <symbol id="toolbar-icon-fullscreen" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></symbol>
+  </svg>
   <div class="shell">
     <header class="topbar">
       <!-- 1. Vertical system menu with the logo -->
       <div class="system-menu-dropdown">
         <button id="system-menu-trigger" class="system-menu-button" type="button" aria-haspopup="true" aria-expanded="false" data-tour="menu">
-          <span class="system-logo-mark" aria-hidden="true">P</span>
-          <strong>Playnux</strong>
+          <strong class="system-brand"><img class="system-logo-mark" src="/playnux-icon.svg" alt="" aria-hidden="true"><span>laynux</span></strong>
           <span class="system-caret" aria-hidden="true">▾</span>
         </button>
         <div id="system-menu-popover" class="system-menu-popover" hidden>
@@ -32,7 +39,7 @@
 
       <!-- 2. Search bar -->
       <label class="search" for="search">
-        <span aria-hidden="true">⌕</span>
+        <svg class="toolbar-icon" aria-hidden="true"><use href="#toolbar-icon-search"/></svg>
         <input id="search" type="search" placeholder="Search library…" autocomplete="off" spellcheck="false"/>
         <kbd>/</kbd>
       </label>
@@ -50,16 +57,14 @@
       <!-- 4. View switcher (List / Grid) and Big Picture -->
       <div class="toolbar">
         <div class="view-switch" role="group" aria-label="View mode">
-          <button class="view-mode is-active" data-view-mode="details" type="button" title="List and details view">List</button>
-          <button class="view-mode" data-view-mode="grid" type="button" title="Cover grid view">Grid</button>
+          <button class="view-mode is-active" data-view-mode="details" type="button" title="List and details view" aria-label="List"><svg class="toolbar-icon" aria-hidden="true"><use href="#toolbar-icon-list"/></svg></button>
+          <button class="view-mode" data-view-mode="grid" type="button" title="Cover grid view" aria-label="Grid"><svg class="toolbar-icon" aria-hidden="true"><use href="#toolbar-icon-grid"/></svg></button>
         </div>
-        <button id="details-sidebar-toggle" class="ghost-button compact" type="button" aria-controls="details-sidebar" aria-expanded="true" title="Hide game sidebar">Game sidebar</button>
+        <button id="details-sidebar-toggle" class="ghost-button compact" type="button" aria-controls="details-sidebar" aria-expanded="true" title="Hide game sidebar" aria-label="Game sidebar"><svg class="toolbar-icon" aria-hidden="true"><use href="#toolbar-icon-sidebar"/></svg></button>
         <button id="notifications-open" class="ghost-button compact" type="button" title="Game notifications">
-          <span aria-hidden="true">◉</span><span id="notifications-count" hidden></span>
+          <svg class="toolbar-icon" aria-hidden="true"><use href="#toolbar-icon-notices"/></svg><span id="notifications-count" hidden></span>
         </button>
-        <button id="big-picture-open" class="ghost-button compact" type="button" title="Big Picture mode">
-          ⛶
-        </button>
+        <button id="big-picture-open" class="ghost-button compact" type="button" title="Big Picture mode" aria-label="Big Picture mode"><svg class="toolbar-icon" aria-hidden="true"><use href="#toolbar-icon-fullscreen"/></svg></button>
       </div>
 
       <!-- Background download notification -->
@@ -100,23 +105,32 @@
                 <img id="details-logo" alt="" hidden />
                 <h1 id="details-title">—</h1>
               </div>
-              <div class="hero-actions">
+              <div id="details-scores" class="hero-scores" hidden></div>
+            </div>
+            <div class="hero-playbar">
+              <div class="hero-primary-actions">
                 <button id="details-play" class="play-button" type="button">▶ PLAY</button>
-                <button id="details-uninstall" class="ghost-button compact danger-button" type="button" hidden>Uninstall</button>
                 <button id="details-launch-options" class="ghost-button compact" type="button">Properties</button>
+                <button id="details-uninstall" class="ghost-button compact danger-button" type="button" hidden>Uninstall</button>
                 <button id="details-trailer-sound" class="ghost-button compact" type="button" hidden>Trailer sound</button>
               </div>
-              <div id="details-compatibility" class="compatibility-banners" data-plugin-slot="compatibility" aria-live="polite" hidden></div>
+              <dl id="details-action-facts" class="details-stats"></dl>
             </div>
-            <div class="game-information">
-              <section class="game-about" aria-labelledby="details-about-title">
-                <h2 id="details-about-title">About the game</h2>
-                <p id="details-description" class="game-synopsis"></p>
-                <div id="details-tags" class="game-tag-section" hidden></div>
-              </section>
-              <div class="game-facts">
-                <div id="details-facts"></div>
+            <div id="details-compatibility" class="compatibility-banners" data-plugin-slot="compatibility" aria-live="polite" hidden></div>
+            <div class="details-columns">
+              <div class="details-main">
+                <section class="details-panel details-about" aria-labelledby="details-about-title">
+                  <h2 id="details-about-title" class="details-panel-title">About the game</h2>
+                  <p id="details-description" class="game-synopsis"></p>
+                  <div id="details-tags" class="game-tag-section" hidden></div>
+                </section>
+                <div id="details-community" class="details-community" hidden></div>
               </div>
+              <aside class="details-side" aria-label="Game details">
+                <section class="details-panel details-facts-panel">
+                  <div id="details-facts" class="game-facts"></div>
+                </section>
+              </aside>
             </div>
           </div>
         </article>
@@ -129,12 +143,18 @@
             <h1 id="section-title">All games</h1>
           </div>
           <div class="library-tools">
+            <label class="grid-toolbar-control">Sort by
+              <select id="grid-sort"><option value="default">Library order</option><option value="name">Name</option><option value="playtime">Playtime</option><option value="recent">Last played</option></select>
+            </label>
             <label class="zoom-control" for="grid-zoom">
-              Size <input id="grid-zoom" type="range" min="130" max="240" step="10" value="170"/>
+              Card size <input id="grid-zoom" type="range" min="120" max="280" step="5" value="170"/>
             </label>
             <details id="grid-card-options" class="grid-card-options">
               <summary class="ghost-button compact">Cards</summary>
               <div class="grid-options-panel">
+                <label>Columns
+                  <select id="grid-columns"><option value="auto">Automatic</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="8">8</option></select>
+                </label>
                 <label>Cover aspect ratio
                   <select id="grid-cover-ratio">
                     <option value="portrait">Portrait (2:3)</option>
@@ -142,10 +162,10 @@
                     <option value="wide">Landscape (16:9)</option>
                   </select>
                 </label>
-                <label><input type="checkbox" data-grid-field="title" checked> Name</label>
-                <label><input type="checkbox" data-grid-field="source" checked> Source</label>
-                <label><input type="checkbox" data-grid-field="playtime" checked> Playtime</label>
-                <label><input type="checkbox" data-grid-field="installed" checked> Installation indicator</label>
+                <label><input type="checkbox" data-grid-field="title"> Always show game names</label>
+                <label><input type="checkbox" data-grid-field="source"> Source</label>
+                <label><input type="checkbox" data-grid-field="installed"> Installation indicator</label>
+                <label><input type="checkbox" data-grid-field="favorite"> Favorites</label>
               </div>
             </details>
             <span id="game-count" class="game-count">—</span>
@@ -228,6 +248,17 @@
     </footer>
   </dialog>
 
+  <svg class="settings-icon-defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="settings-icon-appearance" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></symbol>
+    <symbol id="settings-icon-library" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+    <symbol id="settings-icon-catalog" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M9 8V6a3 3 0 0 1 6 0v2M4 12h16"/></symbol>
+    <symbol id="settings-icon-installed" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/></symbol>
+    <symbol id="settings-icon-downloads" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 17v3h16v-3"/></symbol>
+    <symbol id="settings-icon-personalization" viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h6m4 0h8"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="11" cy="18" r="2"/></symbol>
+    <symbol id="settings-icon-visual" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m3 17 5-5 4 4 3-3 6 6"/><circle cx="15" cy="9" r="1.5"/></symbol>
+    <symbol id="settings-icon-performance" viewBox="0 0 24 24"><path d="M5 19a9 9 0 1 1 14 0M12 15l4-5"/><circle cx="12" cy="15" r="1"/></symbol>
+  </svg>
+
   <dialog id="integrations-dialog" class="dialog desktop-dialog settings-root integrations-dialog" aria-labelledby="integrations-title">
     <header class="desktop-title">
       <h2 id="integrations-title">Settings</h2>
@@ -238,15 +269,25 @@
         <nav id="settings-rail" class="integration-tree" aria-label="Settings sections"></nav>
         <div class="integrations-content" id="integration-content">
         <section data-integration-panel="appearance" hidden>
-          <div class="settings-panel-header">
-            <div>
+          <div class="settings-panel-header appearance-header">
+            <div class="appearance-heading">
+              <svg class="settings-icon" aria-hidden="true"><use href="#settings-icon-appearance"/></svg>
+              <div>
               <h3>Appearance and performance</h3>
               <p>Language, theme, text size, and visual effects.</p>
+              </div>
             </div>
+            <button id="appearance-reset" class="ghost-button" type="button">Restore defaults</button>
           </div>
           <form id="appearance-form" class="settings-appearance-form">
-            <fieldset class="desktop-group">
-              <legend>Interface</legend>
+            <section class="appearance-section" aria-labelledby="appearance-interface-title">
+              <header class="appearance-section-heading">
+                <svg class="settings-icon" aria-hidden="true"><use href="#settings-icon-appearance"/></svg>
+                <div>
+                  <h4 id="appearance-interface-title">Interface</h4>
+                  <p>Choose a language and a theme for each view.</p>
+                </div>
+              </header>
               <div class="settings-field-grid">
                 <label class="field" for="appearance-language">Language
                   <select id="appearance-language">
@@ -256,23 +297,23 @@
                 </label>
                 <label class="field" for="appearance-theme">Theme
                   <select id="appearance-theme">
-                    <option value="theme-playnite-dark">Playnite Dark</option>
+                    <option value="theme-playnite-dark">Playnux Dark</option>
                   </select>
                 </label>
                 <label class="field" for="appearance-big-picture-theme">Big Picture theme
                   <select id="appearance-big-picture-theme"></select>
                 </label>
               </div>
-            </fieldset>
-            <fieldset class="desktop-group settings-toggle-group">
-              <legend>Personalization</legend>
-              <div class="settings-replay-tour">
+            </section>
+            <section class="appearance-section" aria-labelledby="appearance-personalization-title">
+              <header class="appearance-section-heading">
+                <svg class="settings-icon" aria-hidden="true"><use href="#settings-icon-personalization"/></svg>
                 <div>
-                  <strong>Welcome tour</strong>
-                  <small>Replay the first-run tour at any time.</small>
+                  <h4 id="appearance-personalization-title">Personalization</h4>
+                  <p>Adjust text size and motion.</p>
                 </div>
-                <button id="appearance-replay-tutorial" class="ghost-button" type="button">Replay tutorial</button>
-              </div>
+              </header>
+              <div class="appearance-control-grid">
               <div class="settings-scale">
                 <div>
                   <label for="appearance-font-size">Text scale</label>
@@ -287,30 +328,50 @@
                 </div>
                 <small id="appearance-scale-limits" class="settings-scale-limits">80% to 160%</small>
               </div>
+              <div class="appearance-control-stack">
               <label class="settings-toggle">
                 <span>Reduce visual effects</span><input id="appearance-transitions" type="checkbox" role="switch">
               </label>
-            </fieldset>
-            <fieldset class="desktop-group settings-toggle-group">
-              <legend>Background trailers</legend>
+              <div class="settings-replay-tour">
+                <div>
+                  <strong>Welcome tour</strong>
+                  <small>Replay the first-run tour at any time.</small>
+                </div>
+                <button id="appearance-replay-tutorial" class="ghost-button" type="button">Replay tutorial</button>
+              </div>
+              </div>
+              </div>
+            </section>
+            <section class="appearance-section" aria-labelledby="appearance-visual-title">
+              <header class="appearance-section-heading">
+                <svg class="settings-icon" aria-hidden="true"><use href="#settings-icon-visual"/></svg>
+                <div>
+                  <h4 id="appearance-visual-title">Visual features</h4>
+                  <p>Choose where trailers play automatically.</p>
+                </div>
+              </header>
+              <div class="appearance-control-grid">
               <label class="settings-toggle">
-                <span>Game details</span><input id="appearance-bg-trailer" type="checkbox" role="switch">
+                <span>Trailers in game details</span><input id="appearance-bg-trailer" type="checkbox" role="switch">
               </label>
               <label class="settings-toggle">
-                <span>Big Picture</span><input id="appearance-bp-trailer" type="checkbox" role="switch">
+                <span>Trailers in Big Picture</span><input id="appearance-bp-trailer" type="checkbox" role="switch">
               </label>
-            </fieldset>
-            <fieldset class="desktop-group settings-toggle-group">
-              <legend>Performance</legend>
+              </div>
+            </section>
+            <section class="appearance-section" aria-labelledby="appearance-performance-title">
+              <header class="appearance-section-heading">
+                <svg class="settings-icon" aria-hidden="true"><use href="#settings-icon-performance"/></svg>
+                <div>
+                  <h4 id="appearance-performance-title">Performance</h4>
+                  <p>Choose how Playnux renders the interface.</p>
+                </div>
+              </header>
               <label class="settings-toggle">
                 <span>GPU acceleration <small>Applies after restarting Playnux.</small></span>
                 <input id="appearance-gpu" type="checkbox" role="switch">
               </label>
-            </fieldset>
-            <p id="appearance-status" class="properties-status" role="status"></p>
-            <div class="desktop-actions">
-              <button type="submit" class="primary-button" id="appearance-save">Save appearance</button>
-            </div>
+            </section>
           </form>
         </section>
         <section data-integration-panel="library" hidden>
@@ -334,6 +395,15 @@
             </div>
           </fieldset>
           <fieldset class="desktop-group settings-section">
+            <legend>Synchronization</legend>
+            <p>Run these again whenever a store changed. Sync all stores reimports every connected library; fetch data downloads metadata and artwork for the whole library.</p>
+            <div class="desktop-actions">
+              <button type="button" class="ghost-button" id="library-sync-stores">Sync all stores</button>
+              <button type="button" class="ghost-button" id="library-fetch-data">Fetch data…</button>
+            </div>
+            <p id="library-sync-status" class="properties-status" role="status"></p>
+          </fieldset>
+          <fieldset class="desktop-group settings-section">
             <legend>Add and remove</legend>
             <p>Add detected apps, an executable, or a folder. Clearing the library removes all games and local sources.</p>
             <div class="desktop-actions">
@@ -341,6 +411,30 @@
               <button type="button" class="ghost-button danger-button" id="library-clear">Clear library…</button>
             </div>
           </fieldset>
+        </section>
+        <section data-integration-panel="report" hidden>
+          <div class="settings-panel-header">
+            <div>
+              <h3>Report a problem</h3>
+              <p>Describe what went wrong. The report opens a GitHub issue with your system details already filled in.</p>
+            </div>
+          </div>
+          <fieldset class="desktop-group settings-section">
+            <legend>What happened</legend>
+            <label class="field field-wide" for="report-problem">
+              <textarea id="report-problem" rows="7" maxlength="4000" placeholder="What did you expect, what happened, and how can it be reproduced?"></textarea>
+            </label>
+            <p class="settings-note">Include the game or integration involved and the message shown in Game notifications when there is one.</p>
+          </fieldset>
+          <fieldset class="desktop-group settings-section">
+            <legend>System details</legend>
+            <dl class="desktop-properties" id="report-system"></dl>
+            <p class="settings-note">These fields are added to the issue automatically. Attach the Playnux log or the terminal output after opening it if you have them.</p>
+          </fieldset>
+          <div class="desktop-actions">
+            <button type="button" class="primary-button" id="report-open">Open issue on GitHub</button>
+          </div>
+          <p id="report-status" class="properties-status" role="status"></p>
         </section>
         <section data-integration-panel="stores">
           <div class="settings-panel-header">
@@ -365,6 +459,7 @@
             <button id="plugin-catalog-install-file" class="ghost-button" type="button">Install from file…</button>
           </div>
           <p id="plugin-catalog-status" class="properties-status" role="status"></p>
+          <progress id="plugin-catalog-progress" class="plugin-operation-progress" aria-label="Plugin operation in progress" hidden></progress>
           <div id="plugin-catalog" class="plugin-catalog"></div>
         </section>
         <section data-integration-panel="downloads" hidden>
@@ -379,6 +474,7 @@
             </div>
           </div>
           <p id="plugin-installed-status" class="settings-note" role="status"></p>
+          <progress id="plugin-installed-progress" class="plugin-operation-progress" aria-label="Plugin operation in progress" hidden></progress>
           <div id="plugin-installed" class="plugin-catalog"></div>
         </section>
       </div>
@@ -386,6 +482,8 @@
     </div>
     <footer class="desktop-footer">
       <p id="integrations-status" role="status"></p>
+      <p id="appearance-status" class="properties-status" role="status" hidden></p>
+      <button type="submit" form="appearance-form" class="primary-button" id="appearance-save" hidden>Save appearance</button>
       <button type="button" class="ghost-button" id="sync-libraries">Sync all</button>
       <button type="button" class="primary-button" id="integrations-restart" hidden>Restart Playnux</button>
     </footer>
@@ -674,9 +772,17 @@
     <div id="big-video" class="big-video background-trailer" aria-hidden="true"></div>
     <div class="big-overlay"></div>
     <header class="big-top">
-      <div class="big-brand">PLAYNUX <span>BIG PICTURE</span></div>
+      <div class="big-top-start">
+        <div class="big-brand"><img class="big-brand-icon" src="/playnux-icon.svg" alt="" aria-hidden="true"><span>laynux</span></div>
+        <div class="big-views" role="tablist" aria-label="Big Picture views">
+          <button id="big-view-recent" class="big-view is-active" type="button" role="tab" aria-selected="true">Recent</button>
+          <button id="big-view-grid" class="big-view" type="button" role="tab" aria-selected="false">Library</button>
+        </div>
+      </div>
       <div class="big-top-actions">
+        <time id="big-clock" class="big-clock"></time>
         <button id="big-trailer-sound" class="big-close" type="button" hidden>Trailer sound</button>
+        <button id="big-menu-open" class="big-close" type="button" aria-haspopup="menu" aria-expanded="false" title="Game menu">☰ Menu</button>
         <button id="big-close" class="big-close" type="button">✕ Exit</button>
       </div>
     </header>
@@ -685,15 +791,46 @@
       <img id="big-logo" class="big-logo" alt="" hidden />
       <h1 id="big-title">—</h1>
       <p id="big-meta" class="big-meta"></p>
-      <button id="big-play" class="big-play" type="button">▶ PLAY</button>
+      <p id="big-compatibility" class="big-compatibility" hidden></p>
+      <p id="big-status" class="big-status"></p>
+      <div class="big-playbar">
+        <div class="big-actions">
+          <button id="big-play" class="big-play" type="button">▶ PLAY</button>
+          <button id="big-properties" class="big-secondary" type="button" aria-label="Game options">Properties</button>
+          <button id="big-settings" class="big-secondary" type="button" aria-label="Settings">Settings</button>
+        </div>
+        <dl id="big-stats" class="big-stats"></dl>
+      </div>
+      <div class="big-detail">
+        <div class="big-cover"><img id="big-cover" alt="" /></div>
+        <p id="big-description" class="big-description"></p>
+        <dl id="big-facts" class="big-facts"></dl>
+      </div>
+    </div>
+    <div id="big-grid" class="big-grid" hidden>
+      <div id="big-grid-cards" class="big-grid-cards"></div>
     </div>
     <div class="big-bottom">
       <div id="big-carousel" class="big-carousel"></div>
-      <div class="big-hint"><span id="big-position" aria-live="polite"></span> <span>← → Navigate · PgUp/PgDn Jump · Controller: LB/RB Jump, A Play, X Sound, B Exit</span></div>
+      <div class="big-hint"><span id="big-position" aria-live="polite"></span> <span id="big-hint-keys">← → Browse · ↑ Actions · ☰ Menu · A Select · B Exit</span></div>
+    </div>
+    <div id="big-menu" class="big-menu" hidden>
+      <div class="big-menu-panel" role="dialog" aria-modal="false" aria-labelledby="big-menu-title">
+        <header class="big-menu-head">
+          <span class="eyebrow">GAME MENU</span>
+          <h2 id="big-menu-title">—</h2>
+        </header>
+        <div id="big-menu-actions" class="big-menu-actions" role="menu"></div>
+      </div>
     </div>
   </section>
 
+  <div id="library-row-menu" class="library-row-menu" popover="auto" role="group" aria-label="Game actions"></div>
+
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <div id="theme-frontend" class="theme-frontend" hidden></div>
+  <div id="big-picture-transition" class="big-picture-transition" aria-hidden="true"></div>
 
   <div id="sleep-overlay" class="sleep-overlay" aria-hidden="true">
     <div class="sleep-content">

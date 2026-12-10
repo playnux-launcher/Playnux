@@ -133,3 +133,42 @@
   .search { width: 100%; order: 2; }
   .toolbar { width: 100%; order: 1; justify-content: flex-end; }
 }
+
+/* Shared toolbar rhythm for List and Grid. */
+.toolbar-icon-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+.toolbar-icon {
+  display: block;
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.topbar .system-menu-button, .topbar .search, .top-source-select, .toolbar > button { min-height: 2rem; }
+.topbar .search { flex: 0 1 min(19rem, 24vw); width: auto; min-width: 6rem; }
+.topbar .top-filters { gap: .25rem; }
+.top-filter-btn { min-height: 2rem; border-color: transparent; }
+.top-filter-btn.is-active { border-color: transparent; }
+.top-source-select { min-width: 6rem; max-width: 10rem; margin-inline-start: .2rem; }
+.toolbar { gap: .35rem; }
+.view-switch { padding: .12rem; gap: .1rem; border-radius: var(--control-radius); }
+.view-mode, .toolbar > button { display: inline-flex; align-items: center; justify-content: center; gap: .3rem; }
+.view-mode { width: 1.95rem; min-height: 1.65rem; padding: 0; }
+.toolbar > button { min-width: 2rem; padding: .15rem .4rem; }
+.toolbar #notifications-count { display: inline; }
+.toolbar > #details-sidebar-toggle { margin-inline-start: .1rem; }
+
+@media (max-width: 940px) {
+  .topbar { flex-wrap: wrap; gap: .3rem .55rem; padding: .3rem .65rem; }
+  .topbar .search { order: 0; flex: 1 1 8rem; width: auto; }
+  .topbar .toolbar { order: 1; width: auto; justify-content: flex-end; }
+  .topbar .top-filters { order: 2; flex: 1 0 100%; }
+  .topbar .background-downloads { order: 3; }
+}
+@media (max-width: 420px) {
+  .topbar .system-brand span { display: none; }
+  .topbar .toolbar { gap: .15rem; }
+}

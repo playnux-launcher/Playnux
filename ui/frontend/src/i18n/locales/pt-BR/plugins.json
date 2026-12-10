@@ -90,5 +90,12 @@
   "Tools": "Ferramentas",
   "{0} plugins": "{0} plugins",
   "No plugins match your search.": "Nenhum plugin corresponde à busca.",
-  "Explore extensions for your library, artwork, and Playnux interface.": "Explore extensões para sua biblioteca, imagens e interface do Playnux."
+  "Explore extensions for your library, artwork, and Playnux interface.": "Explore extensões para sua biblioteca, imagens e interface do Playnux.",
+  "Unofficial integration": "Integração não oficial",
+  "All statuses": "Todos os estados",
+  "Available": "Disponíveis",
+  "Updates": "Atualizações",
+  "Plugin status": "Estado do plugin",
+  "Plugin operation in progress": "Operação de plugin em andamento",
+  "Updating {0}…": "Atualizando {0}…"
 }

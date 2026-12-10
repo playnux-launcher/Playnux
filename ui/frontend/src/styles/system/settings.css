@@ -14,7 +14,7 @@
 .integrations-dialog {
   box-sizing: border-box;
   width: min(64rem, calc(100vw - 1.5rem));
-  height: min(45rem, calc(100vh - 1.5rem));
+  height: min(48rem, calc(100vh - 1.5rem));
   max-width: calc(100vw - 1.5rem);
   max-height: calc(100vh - 1.5rem);
   padding: 0;
@@ -192,17 +192,8 @@
 .settings-store-overview .desktop-actions { margin-top: .65rem; }
 
 /* Appearance form: fields, the switch rows, and the text scale. */
-#appearance-form { display: grid; gap: .8rem; padding: 0; }
-#appearance-form > fieldset {
-  padding: .25rem 0 .65rem;
-  border: 0;
-  border-bottom: 1px solid var(--system-border);
-  border-radius: 0;
-  background: transparent;
-}
-#appearance-form > fieldset > legend { padding: 0; margin-bottom: .35rem; font-size: var(--font-md); }
-#appearance-form > .properties-status:empty { display: none; }
-#appearance-form > .desktop-actions { margin-top: 0; justify-content: flex-end; }
+#appearance-form { display: grid; gap: .85rem; padding: 0; container-type: inline-size; }
+#appearance-status:empty { display: none; }
 .settings-field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem .85rem; }
 .settings-field-grid .field { margin: 0; }
 .settings-toggle-group { display: grid; gap: .2rem; }
@@ -326,3 +317,58 @@
 }
 #settings-downloads .desktop-group legend { padding: 0; }
 #settings-downloads .desktop-footer { margin-top: .75rem; padding-inline: 0; background: transparent; }
+
+/* Appearance uses the same icon grid in navigation, headings, and panels. */
+.settings-icon-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+.settings-icon {
+  display: block;
+  flex: none;
+  width: 1.2rem;
+  height: 1.2rem;
+  color: var(--system-muted);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.settings-rail-item .settings-icon { width: 1rem; height: 1rem; }
+.settings-rail-item.is-active .settings-icon { color: var(--system-text-strong); }
+.appearance-header { align-items: center; margin-bottom: 1.15rem; }
+.appearance-heading, .appearance-section-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: .65rem;
+}
+.appearance-heading > div, .appearance-section-heading > div { min-width: 0; }
+.appearance-heading .settings-icon { width: 1.65rem; height: 1.65rem; margin-top: .05rem; }
+.appearance-section {
+  min-width: 0;
+  padding: .85rem .95rem;
+  border: 1px solid var(--system-border);
+  border-radius: var(--radius-lg);
+  background: var(--system-surface-raised);
+}
+.appearance-section-heading { margin-bottom: .75rem; }
+.appearance-section-heading .settings-icon { margin-top: .08rem; }
+.appearance-section-heading h4 { margin: 0; color: var(--system-text-strong); font-size: .95rem; line-height: 1.25; }
+.appearance-section-heading p { margin: .15rem 0 0; color: var(--system-muted); font-size: var(--font-sm); line-height: 1.4; }
+.appearance-control-grid, .appearance-control-stack { display: grid; gap: .6rem; min-width: 0; }
+.appearance-control-grid { align-items: start; }
+.appearance-control-stack { align-content: start; }
+.appearance-section .settings-toggle { min-height: 2.3rem; gap: .55rem; padding: 0; }
+.appearance-section .settings-scale {
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+}
+.appearance-section .settings-scale-controls { flex-wrap: nowrap; }
+.appearance-section .settings-scale-controls input[type=range] { flex: 1; min-width: 3rem; }
+.appearance-section .settings-replay-tour { padding: .45rem 0 0; border-top: 1px solid var(--system-border); }
+.appearance-section .settings-field-grid { grid-template-columns: minmax(0, 1fr); }
+@container (min-width: 30rem) {
+  .appearance-control-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+  .appearance-control-grid > :nth-child(2) { padding-inline-start: .95rem; border-inline-start: 1px solid var(--system-border); }
+}
+@container (min-width: 34rem) {
+  .appearance-section .settings-field-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

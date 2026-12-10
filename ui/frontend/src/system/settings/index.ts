@@ -1,3 +1,5 @@
+import { Browser } from "@wailsio/runtime";
+
 import * as Host from "../../../bindings/github.com/playnux/ui/host/host.js";
 import type { Game } from "../../../bindings/github.com/playnux/core/models/models.js";
 import type { CatalogItem, LibrarySettings, MetadataSettings, StoreInfo, Theme } from "../../../bindings/github.com/playnux/core/app/models.js";
@@ -59,6 +61,9 @@ export function setupSettings(options: Options) {
   const appearanceStatus = byId("appearance-status");
   const appearanceSave = byId<HTMLButtonElement>("appearance-save");
   const syncLibraries = byId<HTMLButtonElement>("sync-libraries");
+  const reportProblem = byId<HTMLTextAreaElement>("report-problem");
+  const reportSystem = byId("report-system");
+  const reportStatus = byId("report-status");
   let appearanceRequest = 0;
   let savedFontScale = DEFAULT_UI_SETTINGS.font_scale;
   let savedGPU = DEFAULT_UI_SETTINGS.gpu_acceleration;
@@ -69,12 +74,14 @@ export function setupSettings(options: Options) {
   const railRoot = byId("settings-rail");
   const installedList = byId("plugin-installed");
   const installedStatus = byId("plugin-installed-status");
+  const installedProgress = byId("plugin-installed-progress");
   const policyForm = byId<HTMLFormElement>("metadata-policy");
   const sourceList = byId("metadata-sources");
   const automatic = byId<HTMLInputElement>("metadata-auto");
   const storeConfig = byId("integration-store-config");
   const catalogList = byId("plugin-catalog");
   const catalogStatus = byId("plugin-catalog-status");
+  const catalogProgress = byId("plugin-catalog-progress");
   const catalogInstallFile = byId<HTMLButtonElement>("plugin-catalog-install-file");
   const content = byId("integration-content");
   const restartButton = byId<HTMLButtonElement>("integrations-restart");
@@ -128,6 +135,7 @@ export function setupSettings(options: Options) {
     content.scrollTop = 0;
     status.textContent = "";
     syncLibraries.hidden = panel !== "stores" && panel !== "library";
+    appearanceSave.hidden = appearanceStatus.hidden = panel !== "appearance";
     renderStores(enteringStores);
     dialog.querySelectorAll<HTMLElement>("[data-integration-panel]").forEach((section) => {
       section.hidden = section.dataset.integrationPanel !== panel;
@@ -135,6 +143,7 @@ export function setupSettings(options: Options) {
     nav.render(navigationState());
     if ((panel === "catalog" || panel === "installed") && !catalogLoaded) void refreshPluginCatalog();
     if (panel === "library") void renderLibrarySettings();
+    if (panel === "report") void renderReport();
     if (panel === "appearance") void renderAppearance();
     if (panel === "catalog") void renderCatalog();
     if (panel === "installed") void renderInstalled();
@@ -339,6 +348,8 @@ export function setupSettings(options: Options) {
       "button:not(.desktop-close), input, select",
     )).filter((control) => !control.inert);
     target.setAttribute("aria-busy", "true");
+    const progress = feedback === catalogStatus ? catalogProgress : feedback === installedStatus ? installedProgress : null;
+    if (progress) progress.hidden = false;
     controls.forEach((control) => { control.inert = true; });
     try {
       await callback();
@@ -347,6 +358,7 @@ export function setupSettings(options: Options) {
     } finally {
       busy = false;
       target.removeAttribute("aria-busy");
+      if (progress) progress.hidden = true;
       controls.forEach((control) => { control.inert = false; });
     }
   }
@@ -436,12 +448,15 @@ export function setupSettings(options: Options) {
   }
 
   function installPlugin(item: CatalogItem): void {
+    const feedback = currentPanel === "installed" ? installedStatus : catalogStatus;
     void operation(async () => {
-      catalogStatus.textContent = t("Installing {0}…", item.name || item.id);
+      feedback.textContent = item.update_available
+        ? t("Updating {0}…", item.name || item.id)
+        : t("Installing {0}…", item.name || item.id);
       await Host.InstallPlugin(item.id);
       await reloadPlugins();
       requireRestart(t("Installed {0}.", item.name || item.id));
-    }, dialog, catalogStatus);
+    }, dialog, feedback);
   }
 
   async function installPluginFile(): Promise<void> {
@@ -465,12 +480,13 @@ export function setupSettings(options: Options) {
     if (!window.confirm(t("Remove {0}? It stops loading after Playnux restarts.", item.name || item.id))) {
       return;
     }
+    const feedback = currentPanel === "installed" ? installedStatus : catalogStatus;
     void operation(async () => {
-      catalogStatus.textContent = t("Removing {0}…", item.name || item.id);
+      feedback.textContent = t("Removing {0}…", item.name || item.id);
       await Host.RemovePlugin(item.id);
       await reloadPlugins();
       requireRestart(t("Removed {0}.", item.name || item.id));
-    }, dialog, catalogStatus);
+    }, dialog, feedback);
   }
 
   function renderStores(remount = false): void {
@@ -625,6 +641,78 @@ export function setupSettings(options: Options) {
     }
   }
 
+  // The report page fills a GitHub issue with what the user wrote plus the
+  // environment details that usually explain a bug.
+  const issueTracker = "https://github.com/Ywtoo/Playnux/issues/new";
+  let reportVersion = "";
+
+  function graphicsAdapter(): string {
+    try {
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("webgl");
+      if (!context) return "";
+      const info = context.getExtension("WEBGL_debug_renderer_info");
+      const value = info ? context.getParameter(info.UNMASKED_RENDERER_WEBGL) : context.getParameter(context.RENDERER);
+      return typeof value === "string" ? value : "";
+    } catch {
+      return "";
+    }
+  }
+
+  function reportFacts(): Array<[string, string]> {
+    const factsList: Array<[string, string]> = [
+      [t("Playnux version"), reportVersion],
+      [t("Operating system"), navigator.platform || ""],
+      [t("Processor threads"), navigator.hardwareConcurrency ? String(navigator.hardwareConcurrency) : ""],
+      [t("Graphics"), graphicsAdapter()],
+      [t("Screen"), `${window.screen.width}×${window.screen.height} @${window.devicePixelRatio || 1}x`],
+      [t("Language"), language],
+    ];
+    return factsList.filter(([, value]) => Boolean(value));
+  }
+
+  function reportBody(): string {
+    const problem = reportProblem.value.trim() || t("Describe the problem here.");
+    const details = reportFacts().map(([name, value]) => `- ${name}: ${value}`).join("\n");
+    return `${problem}\n\n### ${t("System")}\n${details}\n\n### ${t("Logs")}\n${t("Attach the Playnux log or the terminal output if you have it.")}`;
+  }
+
+  async function renderReport(): Promise<void> {
+    reportStatus.textContent = "";
+    if (!reportVersion) {
+      try {
+        reportVersion = await Host.GetVersion();
+      } catch {
+        reportVersion = "";
+      }
+    }
+    reportSystem.replaceChildren(...reportFacts().map(([name, value]) => {
+      const row = document.createElement("div");
+      const key = document.createElement("dt");
+      key.textContent = name;
+      const detail = document.createElement("dd");
+      detail.textContent = value;
+      row.append(key, detail);
+      return row;
+    }));
+  }
+
+  function openReport(): void {
+    if (!reportProblem.value.trim()) {
+      reportProblem.focus();
+      reportStatus.textContent = t("Describe the problem before opening the issue.");
+      return;
+    }
+    const title = reportProblem.value.trim().split("\n")[0].slice(0, 90) || t("Problem report");
+    const url = `${issueTracker}?title=${encodeURIComponent(title)}&body=${encodeURIComponent(reportBody())}`;
+    reportStatus.textContent = t("Opening GitHub…");
+    void Browser.OpenURL(url).then(() => {
+      reportStatus.textContent = t("GitHub opened in your browser.");
+    }).catch((error) => {
+      reportStatus.textContent = options.error(error);
+    });
+  }
+
   function openMetadata(game = options.selected()): void {
     showMetadataPolicy(game, true);
   }
@@ -675,11 +763,34 @@ export function setupSettings(options: Options) {
 
   catalogInstallFile.addEventListener("click", () => void installPluginFile());
   byId("library-save").addEventListener("click", () => void saveLibrarySettings());
+  byId("report-open").addEventListener("click", () => openReport());
+  byId("library-sync-stores").addEventListener("click", () => {
+    byId("library-sync-status").textContent = t("Syncing every connected library…");
+    options.report(t("Syncing every connected library…"));
+    queueLibrarySync(options.stores());
+  });
+  byId("library-fetch-data").addEventListener("click", () => {
+    byId("library-sync-status").textContent = t("Choose the scope to download metadata and artwork again.");
+    options.report(t("Fetching game data…"));
+    openMetadata(null);
+  });
   byId("library-add-game").addEventListener("click", () => {
     dialog.close();
     options.addGame();
   });
   byId("library-clear").addEventListener("click", () => void clearLibrary());
+
+  byId("appearance-reset").addEventListener("click", () => {
+    if (appearanceForm.inert || appearanceSave.disabled) return;
+    byId<HTMLSelectElement>("appearance-theme").value = DEFAULT_UI_SETTINGS.theme;
+    byId<HTMLSelectElement>("appearance-big-picture-theme").value = DEFAULT_UI_SETTINGS.big_picture_theme;
+    byId<HTMLInputElement>("appearance-transitions").checked = !DEFAULT_UI_SETTINGS.transitions;
+    byId<HTMLInputElement>("appearance-gpu").checked = DEFAULT_UI_SETTINGS.gpu_acceleration;
+    byId<HTMLInputElement>("appearance-bg-trailer").checked = DEFAULT_UI_SETTINGS.background_trailer;
+    byId<HTMLInputElement>("appearance-bp-trailer").checked = DEFAULT_UI_SETTINGS.big_picture_trailer;
+    previewFontScale(DEFAULT_UI_SETTINGS.font_scale);
+    appearanceStatus.textContent = t("Default appearance staged. Save to apply it.");
+  });
 
   appearanceScale.addEventListener("input", () => previewFontScale(appearanceScale.valueAsNumber));
   appearanceRange.addEventListener("input", () => previewFontScale(appearanceRange.valueAsNumber));

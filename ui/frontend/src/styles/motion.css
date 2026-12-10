@@ -54,7 +54,7 @@
 .game-grid playnux-game-card:nth-child(5n) { animation-delay: .054s; }
 .dialog[open] { animation: dialog-in .22s cubic-bezier(.22, .8, .3, 1) both; }
 .dialog[open]::backdrop { animation: backdrop-in .2s ease both; }
-.big-picture.is-open { animation: big-in .28s ease both; }
+.big-picture.is-open .big-content { animation: big-in .22s ease both; }
 .big-bg { transition: opacity .35s ease, transform .5s ease; }
 .big-content, .big-bottom { animation: hero-fade .4s cubic-bezier(.22, .8, .3, 1) both; }
 .toast { transition: opacity .2s ease, transform .2s cubic-bezier(.22, .8, .3, 1); }

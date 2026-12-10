@@ -77,3 +77,34 @@
 @media (max-width: 720px) {
   .compatibility-banners { margin-top: 14px; }
 }
+
+.compatibility-cache-note {
+  display: block;
+  flex-basis: 100%;
+  color: var(--muted-strong);
+  font-size: var(--font-xs);
+}
+
+.details-hero .compatibility-banners {
+  position: relative;
+  z-index: 3;
+  inset: auto;
+  flex-wrap: wrap;
+  margin-top: .55rem;
+}
+.details-hero .compatibility-banners .compat-tooltip { right: auto; left: 0; }
+
+.proton-version-tag, .anticheat-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .4rem;
+  min-height: 1.8rem;
+  padding: .25rem .6rem;
+  border-radius: var(--radius-sm);
+  background: var(--panel-strong);
+  box-shadow: none;
+}
+.anticheat-badge.badge-safe { color: var(--success-text); border-color: var(--success-border); }
+.anticheat-badge.badge-risk, .anticheat-badge.badge-warning { color: var(--warning-text); border-color: var(--warning-border); }
+.anticheat-chip:focus-visible .anticheat-badge { outline: 1px solid var(--muted-strong); outline-offset: 1px; }

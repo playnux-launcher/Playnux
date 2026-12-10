@@ -129,7 +129,7 @@ function iconFallback(item: Pick<CatalogItem, "id" | "category">, className: str
   const pluginSymbols: Record<string, string> = {
     steam: "◉", gog: "◎", epic: "◆", xbox: "✕", emulation: "✥",
     igdb: "≡", steamgriddb: "▦", protondb: "◈", anticheat: "⛨",
-    "steam-theme": "◒", "playnite-light": "☼", "big-picture-cinema": "▣",
+    "steam-theme": "◒", "playnite-light": "☼",
   };
   const symbols: Record<string, string> = {
     Libraries: "▤", Emulators: "✥", Integrations: "◇", Themes: "◐", Tools: "⚙",
@@ -141,12 +141,26 @@ function iconFallback(item: Pick<CatalogItem, "id" | "category">, className: str
   });
 }
 
-/** A catalog icon with the category symbol as fallback when it cannot load. */
-function pluginIcon(item: CatalogItem, className = "plugin-card-icon"): HTMLElement {
-  if (!item.icon) return iconFallback(item, className);
+const storefrontIcons = new Map([
+  ["steam", "/plugin-icons/steam.png"],
+  ["epic", "/plugin-icons/epic.png"],
+  ["gog", "/plugin-icons/gog.png"],
+]);
+
+function storefrontIcon(item: Pick<CatalogItem, "id" | "category">): string | undefined {
+  return item.category === "store" ? storefrontIcons.get(item.id) : undefined;
+}
+
+/** Bundled storefront icons work offline. Other plugins can supply a catalog icon. */
+function pluginIcon(
+  item: Pick<CatalogItem, "id" | "category" | "icon">,
+  className = "plugin-card-icon",
+): HTMLElement {
+  const source = storefrontIcon(item) || item.icon;
+  if (!source) return iconFallback(item, className);
   const image = el("img", {
     class: className,
-    src: item.icon,
+    src: source,
     alt: "",
     loading: "lazy",
   }) as HTMLImageElement;
@@ -212,7 +226,8 @@ function pluginCard(
   onOpen?: () => void,
 ): HTMLElement {
   const developer = catalog?.author || catalog?.repository?.split("/")[0];
-  const metadata = [item.version, developer].filter(Boolean).join(" · ");
+  const affiliation = storefrontIcon(item) ? t("Unofficial integration") : "";
+  const metadata = [item.version, developer, affiliation].filter(Boolean).join(" · ");
   const name = item.name || item.id;
   const body = el(onOpen ? "button" : "div", {
     type: onOpen ? "button" : undefined,
@@ -220,7 +235,7 @@ function pluginCard(
     "aria-label": onOpen ? name : undefined,
   },
     el("span", { class: "plugin-card-header" },
-      catalog ? pluginIcon(catalog) : iconFallback(item, "plugin-card-icon"),
+      pluginIcon(catalog ?? item),
       el("span", { class: "plugin-card-text" },
         el("strong", { text: name }),
         metadata ? el("span", { class: "plugin-catalog-version", text: metadata }) : null,
@@ -249,8 +264,8 @@ export function renderEmptyPluginStore(root: HTMLElement, message: string): void
   mount(root, emptyState(message));
 }
 
-const storeFilter = { query: "", category: "" };
-const installedFilter = { query: "", category: "" };
+const storeFilter = { query: "", category: "", status: "all" };
+const installedFilter = { query: "", category: "", status: "all" };
 
 export function renderPluginStore(root: HTMLElement, items: CatalogItem[], actions: PluginActions): void {
   renderPluginBrowser(root, items, storeFilter, (item) => pluginCard(
@@ -265,11 +280,13 @@ export function renderPluginStore(root: HTMLElement, items: CatalogItem[], actio
 function renderPluginBrowser<T extends Pick<CatalogItem, "id" | "category" | "name" | "description"> & {
   author?: string;
   repository?: string;
+  installed?: boolean;
+  update_available?: boolean;
   item?: CatalogItem;
 }>(
   root: HTMLElement,
   items: T[],
-  filter: { query: string; category: string },
+  filter: { query: string; category: string; status: string },
   renderCard: (item: T) => HTMLElement,
 ): void {
 
@@ -284,14 +301,37 @@ function renderPluginBrowser<T extends Pick<CatalogItem, "id" | "category" | "na
     "aria-label": t("Search plugins…"),
   }) as HTMLInputElement;
   search.value = filter.query;
+  const clear = el("button", { class: "ghost-button compact", type: "button", text: t("Clear search"), hidden: !search.value });
+  clear.addEventListener("click", () => {
+    search.value = filter.query = "";
+    renderResults();
+    search.focus();
+  });
+
+  const statusOptions = filter === storeFilter
+    ? [["all", "All statuses"], ["available", "Available"], ["installed", "Installed"], ["updates", "Updates"]]
+    : [["all", "All statuses"], ["updates", "Updates"]];
+  const status = el("select", { class: "plugin-status-filter", "aria-label": t("Plugin status") },
+    ...statusOptions.map(([value, label]) => el("option", { value, text: t(label) })),
+  ) as HTMLSelectElement;
+  status.value = filter.status;
+  status.addEventListener("change", () => {
+    filter.status = status.value;
+    renderResults();
+  });
   const filters = el("div", { class: "plugin-store-filters", role: "group", "aria-label": t("Plugin categories") });
   const results = el("div", { class: "plugin-store-grid" });
   const count = el("p", { class: "plugin-store-count", role: "status" });
 
   function renderResults(): void {
+    clear.hidden = !filter.query;
     const terms = filter.query.trim().toLocaleLowerCase().split(/\s+/);
     const matches = items.filter((item) => {
       if (filter.category && storeCategory(item) !== filter.category) return false;
+      const installed = item.installed ?? item.item?.installed ?? (filter === installedFilter);
+      if (filter.status === "installed" && !installed) return false;
+      if (filter.status === "available" && installed) return false;
+      if (filter.status === "updates" && !(item.update_available ?? item.item?.update_available)) return false;
       const searchable = [item.name, item.id, item.description, item.author ?? item.item?.author, item.repository ?? item.item?.repository, t(storeCategory(item))]
         .filter(Boolean).join(" ").toLocaleLowerCase();
       return terms.every((term) => searchable.includes(term));
@@ -317,7 +357,8 @@ function renderPluginBrowser<T extends Pick<CatalogItem, "id" | "category" | "na
     filter.query = search.value;
     renderResults();
   });
-  mount(root, el("div", { class: "plugin-store-toolbar" }, search, filters), count, results);
+  mount(root, el("div", { class: "plugin-store-toolbar" },
+    el("div", { class: "plugin-search-row" }, search, clear, status), filters), count, results);
   renderResults();
 }
 
@@ -330,7 +371,11 @@ export function renderPluginInfo(root: HTMLElement, item: CatalogItem, actions: 
   }) as HTMLButtonElement;
   back.addEventListener("click", actions.close);
 
-  const meta = [categoryLabel(item.category), t("Version {0}", item.version ?? "")].filter(Boolean).join(" · ");
+  const meta = [
+    categoryLabel(item.category),
+    t("Version {0}", item.version ?? ""),
+    storefrontIcon(item) ? t("Unofficial integration") : "",
+  ].filter(Boolean).join(" · ");
   const rows: HTMLElement[] = [];
   const detail = (label: string, ...values: (HTMLElement | string | null)[]): void => {
     const content = values.filter((value): value is HTMLElement | string => value !== null && value !== "");

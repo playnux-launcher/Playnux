@@ -18,5 +18,8 @@
   "{0} · {1} of {2}": "{0} · {1} de {2}",
   "Example notification from the browser preview.": "Notificação de exemplo da prévia no navegador.",
   "The source is temporarily unavailable.": "A origem está temporariamente indisponível.",
-  "The download was interrupted.": "O download foi interrompido."
+  "The download was interrupted.": "O download foi interrompido.",
+  "The game closed unexpectedly. Check its launch options.": "O jogo fechou inesperadamente. Verifique suas opções de inicialização.",
+  "The store client is not running.": "O cliente da loja não está em execução.",
+  "The selected runner is no longer installed.": "O executor selecionado não está mais instalado."
 }
