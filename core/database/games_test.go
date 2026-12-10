@@ -104,3 +104,40 @@ func TestListGamesAndGetGame(t *testing.T) {
 		t.Fatalf("expected ErrGameNotFound, got %v", err)
 	}
 }
+
+func TestSetGameFavoritePersistsOnlyTheFavoriteFlag(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "playnux.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	ctx := context.Background()
+	game := &models.Game{GameID: "favorite-1", PluginID: "steam", Source: "Steam", Name: "Favorite test", Description: "Keep metadata", Playtime: 900}
+	if err := db.UpsertGames(ctx, []*models.Game{game}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetGameFavorite(ctx, game.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := db.GetGame(ctx, game.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !updated.Favorite || updated.Description != game.Description || updated.Playtime != game.Playtime {
+		t.Fatalf("favorite update changed unexpected fields: %+v", updated)
+	}
+	if err := db.SetGameFavorite(ctx, game.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	updated, err = db.GetGame(ctx, game.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Favorite {
+		t.Fatalf("favorite = %t, want false", updated.Favorite)
+	}
+	if err := db.SetGameFavorite(ctx, "missing", true); !errors.Is(err, ErrGameNotFound) {
+		t.Fatalf("missing game error = %v, want ErrGameNotFound", err)
+	}
+}

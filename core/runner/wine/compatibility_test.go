@@ -119,3 +119,31 @@ type fakeLocations struct {
 
 func (f fakeLocations) Roots() []string              { return f.roots }
 func (f fakeLocations) LibraryDirectories() []string { return f.libraries }
+
+func TestDiscoverProtonUsesManifestAndExactBuild(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "custom-runner")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "proton")
+	for name, content := range map[string]string{
+		"proton":                "#!/bin/sh\n",
+		"version":               "1792432585 GE-Proton11-11-x86_64_v3\n",
+		"compatibilitytool.vdf": "\"display_name\" \"GE-Proton11-11\"\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runners := DiscoverRunners([]string{base})
+	for _, runner := range runners {
+		if runner.Kind == "proton" && runner.Path == path {
+			if runner.Name != "GE-Proton11-11" || runner.Version != "GE-Proton11-11" || RunnerName(path) != runner.Version {
+				t.Fatalf("unexpected Proton build: %+v", runner)
+			}
+			return
+		}
+	}
+	t.Fatalf("installed Proton was not found: %+v", runners)
+}

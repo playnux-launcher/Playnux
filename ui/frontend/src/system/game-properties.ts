@@ -546,7 +546,8 @@ export function setupGameProperties(options: Options) {
       ? runners.find((item) => item.kind === "proton")
       : undefined;
     const protonPath = selectedProton?.path || automaticProton?.path;
-    download.hidden = refreshRunners.hidden = !missing;
+    download.hidden = !missing;
+    refreshRunners.hidden = !windowsExecutable && !missing;
     save.disabled = localSettings.disabled || Boolean(missing) || (choice.runner !== "auto" && !windowsExecutable);
     if (missing) {
       download.textContent = protonDownload(missing).label;
@@ -687,7 +688,7 @@ export function setupGameProperties(options: Options) {
         reportDetails = protondb ?? null;
         recommendation.hidden = false;
         recommendation.textContent = `ProtonDB · ${recommendationText(protondb, effectiveRuntime)}`;
-        reportedVersion = protondb?.recommended ?? "";
+        reportedVersion = (protondb?.positive_reports ?? 0) >= 8 ? protondb?.recommended ?? "" : "";
         if (!localSettings.disabled) fillRunners();
       }).catch(() => undefined);
     }

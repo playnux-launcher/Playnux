@@ -340,6 +340,8 @@ func (r *Repo) UpdateMetadata(ctx context.Context, game *models.Game) error {
 
 	result, err := r.conn.ExecContext(ctx, `
 UPDATE games SET
+	name = COALESCE(NULLIF(?, ''), name),
+	sorting_name = COALESCE(NULLIF(?, ''), sorting_name),
 	description = COALESCE(NULLIF(?, ''), description),
 	release_date = COALESCE(?, release_date),
 	release_year = CASE WHEN ? > 0 THEN ? ELSE release_year END,
@@ -358,6 +360,8 @@ UPDATE games SET
 	logo_image = COALESCE(NULLIF(?, ''), logo_image),
 	modified = CURRENT_TIMESTAMP
 WHERE id = ?;`,
+		game.Name,
+		game.SortingName,
 		game.Description,
 		game.ReleaseDate,
 		game.ReleaseYear, game.ReleaseYear,
@@ -442,6 +446,24 @@ WHERE id = ?;`,
 	)
 	if err != nil {
 		return fmt.Errorf("update properties for %s: %w", game.Name, err)
+	}
+	if affected, err := result.RowsAffected(); err == nil && affected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SetFavorite updates the user's favorite flag without rewriting game metadata.
+func (r *Repo) SetFavorite(ctx context.Context, id string, favorite bool) error {
+	if strings.TrimSpace(id) == "" {
+		return fmt.Errorf("invalid game ID")
+	}
+	result, err := r.conn.ExecContext(ctx,
+		`UPDATE games SET favorite = ?, modified = CURRENT_TIMESTAMP WHERE id = ?;`,
+		favorite, id,
+	)
+	if err != nil {
+		return fmt.Errorf("update game favorite: %w", err)
 	}
 	if affected, err := result.RowsAffected(); err == nil && affected == 0 {
 		return ErrNotFound

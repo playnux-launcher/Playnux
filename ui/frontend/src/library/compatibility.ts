@@ -5,7 +5,8 @@ import { t } from "../i18n";
 import { renderAntiCheatBanner, type AntiCheatInfo } from "../plugins/anticheat";
 import { renderProtonCard, type ProtonIntelligence } from "../plugins/protondb";
 
-const cache = new Map<string, GameCompatibility>();
+const cache = new Map<string, { payload: GameCompatibility; expires: number }>();
+const compatibilityViewTTL = 60_000;
 const pending = new Map<string, Promise<GameCompatibility>>();
 const fallbacks = new WeakMap<HTMLElement, HTMLElement>();
 
@@ -13,16 +14,16 @@ function emptyPayload(): GameCompatibility {
   return { blocks: [] };
 }
 
-async function fetchCompatibility(game: Game): Promise<GameCompatibility> {
+export async function fetchCompatibility(game: Game): Promise<GameCompatibility> {
   const cached = cache.get(game.id);
-  if (cached) return cached;
+  if (cached && cached.expires > Date.now()) return cached.payload;
   const running = pending.get(game.id);
   if (running) return running;
 
   const request = Host.GetGameCompatibility(game.id)
     .then((payload) => {
       const value = payload ?? emptyPayload();
-      cache.set(game.id, value);
+      cache.set(game.id, { payload: value, expires: Date.now() + compatibilityViewTTL });
       return value;
     })
     .finally(() => pending.delete(game.id));
@@ -123,10 +124,22 @@ export function renderCompatibility(container: HTMLElement, game: Game | null, d
 
     const bySlot = new Map<HTMLElement, HTMLElement[]>();
     const appended: HTMLElement[] = [];
+    const described = new Set<string>();
+    const dates = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
     let protonRendered = false;
     for (const { block, field } of entries) {
       const node = renderField(block.plugin_id, field, runtimeLabel);
       if (!node) continue;
+      if (block.stale && block.checked_at && !described.has(block.plugin_id)) {
+        const checked = new Date(block.checked_at);
+        if (Number.isFinite(checked.getTime())) {
+          const age = document.createElement("small");
+          age.className = "compatibility-cache-note";
+          age.textContent = t("{0}: saved report from {1}", block.name, dates.format(checked));
+          node.append(age);
+        }
+        described.add(block.plugin_id);
+      }
       protonRendered = protonRendered || (block.plugin_id === "protondb" && field.key === "protondb");
       const slot = slotContainer(container, field.slot ?? "", reserved);
       if (!slot) {

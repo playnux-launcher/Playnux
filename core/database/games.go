@@ -38,6 +38,11 @@ func (db *DB) UpdateGameDetails(ctx context.Context, game *models.Game) error {
 	return db.games.UpdateDetails(ctx, game)
 }
 
+// SetGameFavorite updates only the user's favorite flag.
+func (db *DB) SetGameFavorite(ctx context.Context, id string, favorite bool) error {
+	return db.games.SetFavorite(ctx, id, favorite)
+}
+
 // SetGameArtwork updates one explicitly selected artwork field.
 func (db *DB) SetGameArtwork(ctx context.Context, id, field, image string) error {
 	return db.games.SetArtwork(ctx, id, field, image)

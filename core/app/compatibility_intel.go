@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"time"
 
 	"github.com/playnux/core/pluginapi"
 )
@@ -22,10 +23,12 @@ type CompatibilityField struct {
 // decides where to render them: in the slot reserved by the theme or at the end
 // of the description.
 type CompatibilityBlock struct {
-	PluginID string               `json:"plugin_id"`
-	Name     string               `json:"name"`
-	Fields   []CompatibilityField `json:"fields"`
-	Error    string               `json:"error,omitempty"`
+	PluginID  string               `json:"plugin_id"`
+	Name      string               `json:"name"`
+	Fields    []CompatibilityField `json:"fields"`
+	Error     string               `json:"error,omitempty"`
+	CheckedAt *time.Time           `json:"checked_at,omitempty"`
+	Stale     bool                 `json:"stale,omitempty"`
 }
 
 // GameCompatibility gathers the game's compatibility blocks. Network failures
@@ -50,7 +53,7 @@ func (c *App) GameCompatibility(ctx context.Context, id string) (GameCompatibili
 	result := GameCompatibility{Blocks: []CompatibilityBlock{}}
 	for _, plugin := range c.compatibilityPlugins() {
 		manifest := plugin.Manifest()
-		values, lookupErr := plugin.Lookup(ctx, ref)
+		values, checkedAt, stale, lookupErr := c.lookupCompatibility(ctx, plugin, manifest, ref)
 		if lookupErr != nil {
 			result.Blocks = append(result.Blocks, CompatibilityBlock{
 				PluginID: manifest.ID,
@@ -59,7 +62,9 @@ func (c *App) GameCompatibility(ctx context.Context, id string) (GameCompatibili
 			})
 			continue
 		}
-		block := CompatibilityBlock{PluginID: manifest.ID, Name: manifest.Name}
+		block := CompatibilityBlock{
+			PluginID: manifest.ID, Name: manifest.Name, CheckedAt: checkedAt, Stale: stale,
+		}
 		for _, field := range manifest.DataFields {
 			if field.Entity != pluginapi.EntityGame {
 				continue

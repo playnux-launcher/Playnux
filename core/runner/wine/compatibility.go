@@ -45,7 +45,7 @@ func DiscoverRunners(toolDirectories []string, locations ...store.RuntimeLocatio
 		}
 		seen[path] = true
 		runners = append(runners, Runner{
-			Name:    filepath.Base(filepath.Dir(path)),
+			Name:    protonLabel(path),
 			Path:    path,
 			Kind:    "proton",
 			Version: protonBuild(path),
@@ -71,8 +71,9 @@ func DiscoverRunners(toolDirectories []string, locations ...store.RuntimeLocatio
 			continue
 		}
 		for _, entry := range entries {
-			if strings.Contains(strings.ToLower(entry.Name()), "proton") {
-				addProton(filepath.Join(base, entry.Name(), "proton"))
+			path := filepath.Join(base, entry.Name(), "proton")
+			if strings.Contains(strings.ToLower(entry.Name()), "proton") || protonBuild(path) != "" {
+				addProton(path)
 			}
 		}
 	}
@@ -112,7 +113,41 @@ func protonBuild(executable string) string {
 	if len(fields) < 2 {
 		return ""
 	}
-	return strings.TrimSuffix(strings.TrimSuffix(fields[1], "-x86_64"), "-arm64")
+	build := protonArchitecture.ReplaceAllString(fields[1], "")
+	if match := protonValveBuild.FindStringSubmatch(build); match != nil {
+		return "Proton " + match[1]
+	}
+	if match := protonGEBuild.FindStringSubmatch(build); match != nil {
+		return "GE-Proton" + match[1]
+	}
+	return ""
+}
+
+var (
+	protonArchitecture = regexp.MustCompile(`(?i)-(x86_64(?:_v[0-9]+)?|arm64|aarch64)$`)
+	protonValveBuild   = regexp.MustCompile(`(?i)^proton[- ](\d+\.\d+(?:-\d+[a-z0-9]*)?)$`)
+	protonGEBuild      = regexp.MustCompile(`(?i)^GE-Proton[ -]?(\d+-\d+[a-z0-9]*)$`)
+	protonDisplayName  = regexp.MustCompile(`(?im)^\s*"display_name"\s+"([^"
+]+)"`)
+)
+
+func protonLabel(executable string) string {
+	dir := filepath.Dir(executable)
+	manifest := filepath.Join(dir, "compatibilitytool.vdf")
+	if info, err := os.Stat(manifest); err == nil && info.Mode().IsRegular() && info.Size() <= 64<<10 {
+		if data, err := os.ReadFile(manifest); err == nil {
+			if match := protonDisplayName.FindSubmatch(data); match != nil {
+				return strings.TrimSpace(string(match[1]))
+			}
+		}
+	}
+	if name := filepath.Base(dir); strings.Contains(strings.ToLower(name), "proton") {
+		return name
+	}
+	if version := protonBuild(executable); version != "" {
+		return version
+	}
+	return filepath.Base(dir)
 }
 
 var stableProton = regexp.MustCompile(`(?i)^Proton (\d+)\.(\d+)$`)
@@ -332,8 +367,8 @@ func Apply(options *launcher.Options, game *models.Game, dataDir string, wiring 
 		return fmt.Errorf("could not locate this game's Windows executable")
 	}
 	info, err := os.Stat(protonPath)
-	if err != nil || info.IsDir() {
-		return fmt.Errorf("the selected Proton is no longer available")
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
+		return fmt.Errorf("the selected Proton is missing or is not executable")
 	}
 
 	prefix := filepath.Join(dataDir, "compatdata", prefixID(game.ID))
@@ -381,5 +416,15 @@ func RunnerName(path string) string {
 	if strings.TrimSpace(path) == "" {
 		return ""
 	}
-	return filepath.Base(filepath.Dir(path))
+	if filepath.Base(path) == "proton" {
+		if build := protonBuild(path); build != "" {
+			name := protonLabel(path)
+			if strings.Contains(strings.ToLower(name), "experimental") || strings.Contains(strings.ToLower(name), "hotfix") {
+				return name + " (" + build + ")"
+			}
+			return build
+		}
+		return protonLabel(path)
+	}
+	return filepath.Base(path)
 }
