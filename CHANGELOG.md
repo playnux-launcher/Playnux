@@ -2,6 +2,18 @@
 
 ## 0.2.0-alpha — Alpha
 
+### Plugin platform
+
+- Introduced the external plugin system: integrations can now be built and
+  versioned independently against the Playnux Core API.
+- Added the Playnux SDK with plugin and theme contracts, runnable examples, and
+  packaging tools, plus the signed-by-hash catalog workflow for official
+  packages.
+- Published the first nine official store, metadata, and compatibility
+  plugins. Plugin themes remain experimental and are not part of this release.
+- Added per-game plugin properties, including Steam app linking for ProtonDB,
+  and disabled/reporting behavior when a plugin fails at runtime.
+
 ### Library and Big Picture
 
 - Added controller-first Big Picture navigation, an on-screen keyboard, search,
@@ -14,10 +26,7 @@
 
 ### Game details and integrations
 
-- Added per-game plugin properties, including Steam app linking for ProtonDB.
 - Added game compatibility details and persistent theme preferences.
-- Disabled a plugin after a runtime failure, surfaced the failure in the app,
-  and added a direct reporting path.
 - Added process-level debug metrics and startup timing information.
 
 The release workflow publishes this section with the automatically generated
