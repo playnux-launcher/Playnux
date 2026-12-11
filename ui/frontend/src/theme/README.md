@@ -13,12 +13,40 @@ versioned theme bridge in `frontend.ts`. Themes request plugin compatibility
 data for the selected game explicitly; the host validates every action and keeps
 uninstall confirmation, operation locking, and error notifications. See the
 SDK's `docs/THEMES.md` for the message contract, public fields, actions, and
-remaining limitations. The SDK's `templates/example-theme` package is the
-minimal development fixture, not a default app theme.
+remaining limitations. The SDK ships three fixtures, none of which is a default
+app theme: `templates/minimal-theme` (one file, raw bridge),
+`templates/minimal-big-picture` (the minimum controller navigation and search),
+and `templates/example-theme` (the complete reference).
 
 CSS themes continue to style the built-in frontend. An HTML theme can also
 declare a stylesheet to give the fixed Playnux dialogs a matching palette.
 Removing a theme falls back to Playnux Dark.
+
+## Shared runtime
+
+`runtime/` holds the host-owned (optional) theme runtime that ships inside the
+app at `/theme-runtime/v1/`: a classic IIFE assigned to `window.PlaynuxTheme`
+plus its stylesheet. It is built by `dev/build-runtime.mjs` into
+`public/theme-runtime/v1/`, which Vite copies into `dist/`.
+
+| Module | Owner of |
+| --- | --- |
+| `bridge.ts` | Inbound validation, the published state, `ready`/`action`/`request`, and preference messages. |
+| `preferences.ts` | One small JSON object per theme, mirrored to the host. |
+| `i18n.ts` | The host language and the runtime's own vocabulary. |
+| `input.ts` | Pad reading and the keyboard→action mapping, with edge detection and repeat. It is shared with the native Big Picture. |
+| `nav.ts` | Pure grid walkers and focus helpers. |
+| `search.ts` | The Big Picture search overlay: open, filter, submit, close, and the query cleared on close. |
+| `glyphs.ts` | Controller glyphs, the shoulder symbols, and the keyboard icon. |
+| `settings.ts` | The settings drawer built from a row schema. |
+| `keyboard.ts` | The on-screen keyboard. |
+| `data.ts` | Filtering, sorting, the primary action, formatting, and artwork guards. |
+| `ui.ts` | Toast and clock. |
+| `base.css` | Default skin in the `playnux-runtime` layer; a theme's stylesheet always wins. |
+
+Adding to the runtime is additive: the contract version stays `v1` and the path
+stays `/theme-runtime/v1/`. A change that would break an existing theme needs a
+`v2` path.
 
 Declare palette variables on `:root`. View rules can select elements inside
 the Playnux shell, game drawer, and notifications. Big Picture has a separate

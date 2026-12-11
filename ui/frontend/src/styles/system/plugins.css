@@ -232,3 +232,18 @@ button.plugin-card-open:hover strong { text-decoration: underline; }
 .plugin-operation-progress { width: 100%; height: .3rem; accent-color: var(--system-accent); }
 .plugin-store-grid { grid-auto-rows: 1fr; }
 .plugin-card-header .plugin-card-icon { width: 2.85rem; height: 2.85rem; }
+.plugin-review-warning {
+  display: block;
+  padding: .45rem .6rem;
+  border-left: 3px solid var(--warning-border);
+  border-radius: var(--control-radius);
+  background: var(--warning-soft);
+  color: var(--warning-text);
+  font-size: var(--font-sm);
+}
+.plugin-failure-notice { position: fixed; z-index: 120; right: 1rem; bottom: 1rem; width: min(28rem, calc(100vw - 2rem)); padding: 1rem; border: 1px solid var(--system-border); border-radius: var(--radius-md); background: var(--system-surface); color: var(--system-text-strong); box-shadow: 0 12px 40px rgba(0,0,0,.4); }
+.plugin-failure-notice[hidden] { display: none; }
+.plugin-failure-item { display: grid; gap: .55rem; padding-top: .75rem; }
+.plugin-failure-item + .plugin-failure-item { margin-top: .75rem; border-top: 1px solid var(--system-border); }
+.plugin-failure-item p { margin: 0; color: var(--system-muted); font-size: .8rem; }
+.plugin-failure-item button { justify-self: start; }

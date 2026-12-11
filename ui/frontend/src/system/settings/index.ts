@@ -1,8 +1,6 @@
-import { Browser } from "@wailsio/runtime";
-
 import * as Host from "../../../bindings/github.com/playnux/ui/host/host.js";
 import type { Game } from "../../../bindings/github.com/playnux/core/models/models.js";
-import type { CatalogItem, LibrarySettings, MetadataSettings, StoreInfo, Theme } from "../../../bindings/github.com/playnux/core/app/models.js";
+import type { LibrarySettings, MetadataSettings, StoreInfo, Theme } from "../../../bindings/github.com/playnux/core/app/models.js";
 import type { Manifest } from "../../../bindings/github.com/playnux/core/pluginapi/models.js";
 
 import { applyFontScale, DEFAULT_UI_SETTINGS, MAX_FONT_SCALE, MIN_FONT_SCALE, type UISettingsLike } from "../../theme/appearance";
@@ -14,14 +12,9 @@ import { createPluginPanel } from "../../plugins/plugin-settings";
 import { language, setLanguage, translateStatic, t } from "../../i18n";
 import { storeLabel } from "../../shared/format";
 import { createSettingsNav, type NavigationState } from "./nav";
-import {
-  installedPlugins,
-  renderEmptyPluginStore,
-  renderInstalledPlugins,
-  renderPluginInfo,
-  renderPluginStore,
-  type InstalledPlugin,
-} from "./plugins";
+import { createSettingsReports } from "./reports";
+import { createPluginCatalogController } from "./plugin-catalog-controller";
+import { installedPlugins } from "./plugins";
 
 type Panel = string;
 
@@ -61,9 +54,6 @@ export function setupSettings(options: Options) {
   const appearanceStatus = byId("appearance-status");
   const appearanceSave = byId<HTMLButtonElement>("appearance-save");
   const syncLibraries = byId<HTMLButtonElement>("sync-libraries");
-  const reportProblem = byId<HTMLTextAreaElement>("report-problem");
-  const reportSystem = byId("report-system");
-  const reportStatus = byId("report-status");
   let appearanceRequest = 0;
   let savedFontScale = DEFAULT_UI_SETTINGS.font_scale;
   let savedGPU = DEFAULT_UI_SETTINGS.gpu_acceleration;
@@ -95,21 +85,43 @@ export function setupSettings(options: Options) {
   let pluginsLoaded = false;
   let libraryPriority: string[] = [];
   let pluginManifests: Manifest[] = [];
-  let catalogItems: CatalogItem[] = [];
-  /** Catalog plugin whose information screen is open. */
-  let detailsPlugin: CatalogItem | null = null;
-  let catalogMessage = "";
-  let catalogLoaded = false;
   /** A plugin was installed or removed and only loads on the next launch. */
   let restartPending = false;
   const downloads = createBackgroundDownloads(options.error);
+  const reports = createSettingsReports(options);
+
+  function requireRestart(message: string): void {
+    restartPending = true;
+    restartButton.hidden = false;
+    status.textContent = message;
+  }
 
   const nav = createSettingsNav(railRoot, {
     select: (panel, store) => {
       // Choosing a tab leaves the plugin information screen.
-      detailsPlugin = null;
+      pluginCatalog.clearDetails();
       showPanel(panel, store);
     },
+  });
+
+  const pluginCatalog = createPluginCatalogController({
+    catalogList,
+    catalogStatus,
+    installedList,
+    installedStatus,
+    installFileButton: catalogInstallFile,
+    currentPanel: () => currentPanel,
+    navigationState: () => navigationState(),
+    renderNavigation: () => nav.render(navigationState()),
+    runOperation: (task, feedback) => operation(task, dialog, feedback),
+    reloadPluginPanels: async () => {
+      pluginsLoaded = false;
+      await loadPluginPanels();
+    },
+    requireRestart,
+    showPanel,
+    report: (plugin) => void reports.openPluginReport(plugin),
+    error: options.error,
   });
 
   function navigationState(): NavigationState {
@@ -118,7 +130,7 @@ export function setupSettings(options: Options) {
       store: activeStore,
       stores: options.stores(),
       manifests: pluginManifests,
-      catalog: catalogItems,
+      catalog: pluginCatalog.items(),
       loadedPlugins: new Set(pluginManifests.map((manifest) => manifest.id)),
       localSources: new Set(Object.entries(libraryPlugins)
         .filter(([, plugin]) => plugin?.local)
@@ -141,12 +153,12 @@ export function setupSettings(options: Options) {
       section.hidden = section.dataset.integrationPanel !== panel;
     });
     nav.render(navigationState());
-    if ((panel === "catalog" || panel === "installed") && !catalogLoaded) void refreshPluginCatalog();
+    if ((panel === "catalog" || panel === "installed") && !pluginCatalog.loaded()) void pluginCatalog.refresh();
     if (panel === "library") void renderLibrarySettings();
-    if (panel === "report") void renderReport();
+    if (panel === "report") void reports.render();
     if (panel === "appearance") void renderAppearance();
-    if (panel === "catalog") void renderCatalog();
-    if (panel === "installed") void renderInstalled();
+    if (panel === "catalog") pluginCatalog.renderCatalog();
+    if (panel === "installed") pluginCatalog.renderInstalled();
     if (panel === "downloads") showMetadataPolicy(null, false);
   }
 
@@ -363,132 +375,6 @@ export function setupSettings(options: Options) {
     }
   }
 
-  // The Core checks SHA-256 and apiVersion before installing. The catalog is
-  // the single source for both plugin tabs: what can be installed and what is
-  // already installed, with or without the online registry.
-  async function refreshPluginCatalog(): Promise<void> {
-    catalogStatus.textContent = t("Loading…");
-    try {
-      const catalog = await Host.GetPluginCatalog();
-      catalogItems = catalog.items ?? [];
-      catalogMessage = catalog.warning
-        ? t("The official catalog could not be loaded. You can still install a plugin package from disk.")
-        : "";
-    } catch (error) {
-      catalogItems = [];
-      catalogMessage = options.error(error);
-    }
-    catalogLoaded = true;
-    catalogStatus.title = catalogMessage;
-    // Keep an open information screen on the refreshed item.
-    if (detailsPlugin) detailsPlugin = catalogItems.find((item) => item.id === detailsPlugin!.id) ?? null;
-    renderCatalog();
-    renderInstalled();
-    nav.render(navigationState());
-  }
-
-  const pluginActions = {
-    install: (item: CatalogItem) => installPlugin(item),
-    update: (item: CatalogItem) => installPlugin(item),
-    remove: (item: CatalogItem) => removePlugin(item),
-    openStore: () => showPanel("catalog"),
-    configure: (plugin: InstalledPlugin) => showPanel(plugin.panel, plugin.store),
-    open: (item: CatalogItem) => {
-      detailsPlugin = item;
-      renderCatalog();
-      renderInstalled();
-    },
-    close: () => {
-      detailsPlugin = null;
-      renderCatalog();
-      renderInstalled();
-    },
-  };
-
-  function renderCatalog(): void {
-    if (detailsPlugin) {
-      renderPluginInfo(catalogList, detailsPlugin, pluginActions);
-      catalogStatus.textContent = "";
-      return;
-    }
-    if (!catalogItems.length) {
-      renderEmptyPluginStore(catalogList, catalogMessage ||
-        t("No plugins are available in the catalog yet. Install a plugin package (.zip) from disk to add a store, metadata source, or compatibility plugin."));
-      catalogStatus.textContent = "";
-      return;
-    }
-    renderPluginStore(catalogList, catalogItems, pluginActions);
-    catalogStatus.textContent = catalogMessage;
-  }
-
-  function renderInstalled(): void {
-    const plugins = installedPlugins(navigationState());
-    if (detailsPlugin) renderPluginInfo(installedList, detailsPlugin, pluginActions);
-    else renderInstalledPlugins(installedList, plugins, pluginActions);
-    installedStatus.textContent = plugins.some((plugin) => !plugin.loaded)
-      ? t("Plugins marked “Restart to load” are installed; their code starts with the next Playnux launch.")
-      : "";
-  }
-
-  // Install and remove touch the plugin folder, so the manifest cache and the
-  // catalog must be rebuilt before the next screen render. Without this the new
-  // plugin stayed invisible until the app restarted.
-  async function reloadPlugins(): Promise<void> {
-    pluginsLoaded = false;
-    await loadPluginPanels();
-    await refreshPluginCatalog();
-  }
-
-  // Plugin code only loads on the next launch. The footer keeps a restart
-  // button available instead of a message telling the user to quit by hand.
-  function requireRestart(message: string): void {
-    restartPending = true;
-    restartButton.hidden = false;
-    status.textContent = message;
-  }
-
-  function installPlugin(item: CatalogItem): void {
-    const feedback = currentPanel === "installed" ? installedStatus : catalogStatus;
-    void operation(async () => {
-      feedback.textContent = item.update_available
-        ? t("Updating {0}…", item.name || item.id)
-        : t("Installing {0}…", item.name || item.id);
-      await Host.InstallPlugin(item.id);
-      await reloadPlugins();
-      requireRestart(t("Installed {0}.", item.name || item.id));
-    }, dialog, feedback);
-  }
-
-  async function installPluginFile(): Promise<void> {
-    let path = "";
-    try {
-      path = await Host.PickPluginPackage();
-    } catch (error) {
-      catalogStatus.textContent = options.error(error);
-      return;
-    }
-    if (!path) return;
-    await operation(async () => {
-      catalogStatus.textContent = t("Installing plugin package…");
-      await Host.InstallPluginPackage(path);
-      await reloadPlugins();
-      requireRestart(t("Plugin installed."));
-    }, dialog, catalogStatus);
-  }
-
-  function removePlugin(item: CatalogItem): void {
-    if (!window.confirm(t("Remove {0}? It stops loading after Playnux restarts.", item.name || item.id))) {
-      return;
-    }
-    const feedback = currentPanel === "installed" ? installedStatus : catalogStatus;
-    void operation(async () => {
-      feedback.textContent = t("Removing {0}…", item.name || item.id);
-      await Host.RemovePlugin(item.id);
-      await reloadPlugins();
-      requireRestart(t("Removed {0}.", item.name || item.id));
-    }, dialog, feedback);
-  }
-
   function renderStores(remount = false): void {
     const stores = options.stores();
     const selected = stores.find((store) => store.id === activeStore) ?? stores[0];
@@ -584,7 +470,9 @@ export function setupSettings(options: Options) {
     status.textContent = message;
     restartButton.hidden = !restartPending;
     if (!dialog.open) dialog.showModal();
-    if (panel === "catalog" || panel === "installed") void refreshPluginCatalog();
+    // showPanel starts the first load while the catalog is cold. Refresh here
+    // only after it has loaded, so opening the dialog does not issue two host calls.
+    if ((panel === "catalog" || panel === "installed") && pluginCatalog.loaded()) void pluginCatalog.refresh();
     void refreshProviders();
   }
 
@@ -641,78 +529,6 @@ export function setupSettings(options: Options) {
     }
   }
 
-  // The report page fills a GitHub issue with what the user wrote plus the
-  // environment details that usually explain a bug.
-  const issueTracker = "https://github.com/Ywtoo/Playnux/issues/new";
-  let reportVersion = "";
-
-  function graphicsAdapter(): string {
-    try {
-      const canvas = document.createElement("canvas");
-      const context = canvas.getContext("webgl");
-      if (!context) return "";
-      const info = context.getExtension("WEBGL_debug_renderer_info");
-      const value = info ? context.getParameter(info.UNMASKED_RENDERER_WEBGL) : context.getParameter(context.RENDERER);
-      return typeof value === "string" ? value : "";
-    } catch {
-      return "";
-    }
-  }
-
-  function reportFacts(): Array<[string, string]> {
-    const factsList: Array<[string, string]> = [
-      [t("Playnux version"), reportVersion],
-      [t("Operating system"), navigator.platform || ""],
-      [t("Processor threads"), navigator.hardwareConcurrency ? String(navigator.hardwareConcurrency) : ""],
-      [t("Graphics"), graphicsAdapter()],
-      [t("Screen"), `${window.screen.width}×${window.screen.height} @${window.devicePixelRatio || 1}x`],
-      [t("Language"), language],
-    ];
-    return factsList.filter(([, value]) => Boolean(value));
-  }
-
-  function reportBody(): string {
-    const problem = reportProblem.value.trim() || t("Describe the problem here.");
-    const details = reportFacts().map(([name, value]) => `- ${name}: ${value}`).join("\n");
-    return `${problem}\n\n### ${t("System")}\n${details}\n\n### ${t("Logs")}\n${t("Attach the Playnux log or the terminal output if you have it.")}`;
-  }
-
-  async function renderReport(): Promise<void> {
-    reportStatus.textContent = "";
-    if (!reportVersion) {
-      try {
-        reportVersion = await Host.GetVersion();
-      } catch {
-        reportVersion = "";
-      }
-    }
-    reportSystem.replaceChildren(...reportFacts().map(([name, value]) => {
-      const row = document.createElement("div");
-      const key = document.createElement("dt");
-      key.textContent = name;
-      const detail = document.createElement("dd");
-      detail.textContent = value;
-      row.append(key, detail);
-      return row;
-    }));
-  }
-
-  function openReport(): void {
-    if (!reportProblem.value.trim()) {
-      reportProblem.focus();
-      reportStatus.textContent = t("Describe the problem before opening the issue.");
-      return;
-    }
-    const title = reportProblem.value.trim().split("\n")[0].slice(0, 90) || t("Problem report");
-    const url = `${issueTracker}?title=${encodeURIComponent(title)}&body=${encodeURIComponent(reportBody())}`;
-    reportStatus.textContent = t("Opening GitHub…");
-    void Browser.OpenURL(url).then(() => {
-      reportStatus.textContent = t("GitHub opened in your browser.");
-    }).catch((error) => {
-      reportStatus.textContent = options.error(error);
-    });
-  }
-
   function openMetadata(game = options.selected()): void {
     showMetadataPolicy(game, true);
   }
@@ -761,9 +577,7 @@ export function setupSettings(options: Options) {
     );
   }
 
-  catalogInstallFile.addEventListener("click", () => void installPluginFile());
   byId("library-save").addEventListener("click", () => void saveLibrarySettings());
-  byId("report-open").addEventListener("click", () => openReport());
   byId("library-sync-stores").addEventListener("click", () => {
     byId("library-sync-status").textContent = t("Syncing every connected library…");
     options.report(t("Syncing every connected library…"));
@@ -869,11 +683,15 @@ export function setupSettings(options: Options) {
   void loadPluginPanels();
   // The catalog also lists plugins that are installed but not loaded yet, so
   // the Installed tab and its count are right on the first open.
-  void refreshPluginCatalog();
+  void pluginCatalog.refresh();
 
   return {
     open,
     openMetadata,
+    reportPlugin(pluginID: string) {
+      const plugin = installedPlugins(navigationState()).find((entry) => entry.id === pluginID);
+      if (plugin) void reports.openPluginReport(plugin);
+    },
     close: () => dialog.close(),
     isOpen: () => dialog.open,
     refreshStores: () => {

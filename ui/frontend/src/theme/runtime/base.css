@@ -1,0 +1,428 @@
+/*
+ * Playnux theme runtime — default skin.
+ *
+ * Everything here sits in the `playnux-runtime` cascade layer, so an unlayered
+ * theme stylesheet always wins. Tokens use the `--pn-` prefix and fall back to
+ * neutral values; a theme restyles by setting those tokens or by targeting the
+ * `pn-*` classes.
+ */
+@layer playnux-runtime {
+  :root {
+    --pn-pad-face: #1b2838;
+    --pn-pad-glyph: #f4f5f6;
+    --pn-pad-accept: #59bf40;
+    --pn-pad-back: #e35b66;
+    --pn-pad-options: #5c9ce6;
+    --pn-pad-view: #e6c25c;
+    --pn-accent: #66c0f4;
+    --pn-surface: rgba(16, 21, 26, 0.94);
+    --pn-surface-raised: rgba(255, 255, 255, 0.08);
+    --pn-surface-hover: rgba(255, 255, 255, 0.16);
+    --pn-border: rgba(255, 255, 255, 0.12);
+    --pn-text: #dfe3e6;
+    --pn-text-muted: #8f9ba6;
+    /* A selected key fills white and takes the theme colour for its letter,
+       the way the Steam keyboard reads. */
+    --pn-key-focus-bg: #ffffff;
+    --pn-key-focus-text: var(--pn-accent);
+    --pn-radius: 0.2857rem;
+    --pn-motion: 140ms;
+    /* Keys fill the row, the way the built-in keyboard does. */
+    --pn-key-min-size: 2rem;
+    --pn-key-height: clamp(2.9rem, 5vw, 4rem);
+    --pn-key-font-size: clamp(1.1rem, 1.8vw, 1.5rem);
+    --pn-key-gap: 0.2857rem;
+    /* The keyboard and the search panel it sits in span this width. 95% is the
+       Playnux Dark default, so every theme starts from the same size and only
+       overrides the token or its own container. */
+    --pn-keyboard-width: 95vw;
+
+    /* The bridge writes these from the host state message. */
+    --pn-text-scale: 1;
+  }
+
+  /* Fluid baseline: window size and the user's interface scale both matter. */
+  :root {
+    font-size: calc(clamp(13px, 0.42vw + 8.4px, 20px) * var(--pn-text-scale, 1));
+  }
+
+  html,
+  body {
+    min-width: 0;
+    min-height: 0;
+  }
+
+  :focus-visible {
+    outline: 0.1429rem solid var(--pn-accent);
+    outline-offset: 0.1429rem;
+  }
+
+  button {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  button svg,
+  .pn-pad-svg,
+  .pn-shoulder-svg,
+  .pn-keyboard-icon {
+    width: 1em;
+    height: 1em;
+    flex: none;
+    vertical-align: middle;
+  }
+
+  /* Hints ------------------------------------------------------------- */
+  .pn-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35em;
+    white-space: nowrap;
+  }
+
+  .pn-hint svg {
+    width: 1.15em;
+    height: 1.15em;
+  }
+
+  [data-pn-icon] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  [data-pn-icon] svg {
+    width: 1.15em;
+    height: 1.15em;
+  }
+
+  /* Status line ------------------------------------------------------- */
+  .pn-toast {
+    position: fixed;
+    left: 1.2857rem;
+    bottom: 1.2857rem;
+    z-index: 60;
+    margin: 0;
+    max-width: min(37rem, 70vw);
+    padding: 0.5714rem 0.8571rem;
+    border: 0.0714rem solid var(--pn-border);
+    border-radius: var(--pn-radius);
+    background: var(--pn-surface);
+    color: var(--pn-text);
+    font-size: 0.857rem;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--pn-motion) ease;
+  }
+
+  .pn-toast.is-visible {
+    opacity: 1;
+  }
+
+  /* On-screen keyboard ------------------------------------------------ */
+  .pn-keyboard {
+    display: flex;
+    flex-direction: column;
+    gap: var(--pn-key-gap);
+    align-items: center;
+    width: min(var(--pn-keyboard-width), 100%);
+  }
+
+  .pn-key-row {
+    display: flex;
+    gap: var(--pn-key-gap);
+    justify-content: center;
+    width: 100%;
+  }
+
+  .pn-key {
+    position: relative;
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--pn-key-min-size);
+    min-height: var(--pn-key-height);
+    padding: 0.3rem 0.2rem;
+    border: 0.0714rem solid var(--pn-border);
+    border-radius: var(--pn-radius);
+    background: var(--pn-surface-raised);
+    color: var(--pn-text);
+    font-size: var(--pn-key-font-size);
+    font-weight: 500;
+    line-height: 1;
+  }
+
+  .pn-key:hover {
+    background: var(--pn-surface-hover);
+  }
+
+  .pn-key:focus,
+  .pn-key:focus-visible,
+  .pn-key.active {
+    outline: 0;
+    border-color: transparent;
+    background: var(--pn-key-focus-bg);
+    color: var(--pn-key-focus-text);
+  }
+
+  .pn-key.medium {
+    flex-grow: 1.5;
+  }
+
+  .pn-key.wide {
+    flex-grow: 2;
+  }
+
+  .pn-key[data-pn-key-action="shift"],
+  .pn-key[data-pn-key-action="caps"],
+  .pn-key[data-pn-key-action="enter"] {
+    flex-grow: 1.9;
+  }
+
+  .pn-key[data-pn-key-action="backspace"] {
+    flex-grow: 2.2;
+  }
+
+  .pn-key.key-space {
+    flex-grow: 5.5;
+  }
+
+  .pn-key.keyboard-close {
+    flex-grow: 1.6;
+  }
+
+  /* The built-in keyboard ends in a slightly narrower row. */
+  .pn-key-row:last-child {
+    width: 86%;
+    margin-inline: auto;
+  }
+
+  .pn-key-label {
+    pointer-events: none;
+  }
+
+  .pn-key-symbol {
+    position: absolute;
+    top: 0.15rem;
+    right: 0.25rem;
+    color: var(--pn-text-muted);
+    font-size: 0.62rem;
+    line-height: 1;
+  }
+
+  .pn-key-hint {
+    position: absolute;
+    bottom: 0.1rem;
+    right: 0.15rem;
+    display: inline-flex;
+    font-size: 0.6rem;
+    color: var(--pn-text-muted);
+  }
+
+  .pn-key-hint svg {
+    width: 0.8rem;
+    height: 0.8rem;
+  }
+
+  /* Settings drawer --------------------------------------------------- */
+  .pn-settings {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: grid;
+    place-items: center;
+    padding: 2rem;
+    background: rgba(4, 7, 10, 0.55);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--pn-motion) ease;
+  }
+
+  .pn-settings.open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .pn-settings-panel {
+    width: min(28rem, 100%);
+    max-height: 100%;
+    overflow: auto;
+    padding: 1rem;
+    border: 0.0714rem solid var(--pn-border);
+    border-radius: calc(var(--pn-radius) * 1.6);
+    background: var(--pn-surface);
+    color: var(--pn-text);
+  }
+
+  .pn-settings-header h2 {
+    margin: 0 0 0.2rem;
+    font-size: 1.05rem;
+  }
+
+  .pn-settings-header p {
+    margin: 0 0 0.85rem;
+    color: var(--pn-text-muted);
+    font-size: 0.82rem;
+  }
+
+  .pn-settings-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2857rem;
+  }
+
+  .pn-settings-group {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .pn-settings-row {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    width: 100%;
+    padding: 0.6rem 0.7rem;
+    border: 0;
+    border-radius: var(--pn-radius);
+    background: transparent;
+    color: var(--pn-text);
+    font-size: 0.88rem;
+    text-align: left;
+  }
+
+  .pn-settings-row:hover,
+  .pn-settings-row:focus-visible {
+    background: var(--pn-surface-hover);
+  }
+
+  .pn-settings-row.selected {
+    background: var(--pn-accent);
+    color: #0d1319;
+  }
+
+  .pn-settings-icon {
+    width: 1.15rem;
+    height: 1.15rem;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .pn-settings-label {
+    flex: 1 1 auto;
+  }
+
+  .pn-settings-value {
+    color: var(--pn-text-muted);
+    font-size: 0.8rem;
+  }
+
+  .pn-settings-row.selected .pn-settings-value {
+    color: inherit;
+  }
+
+  .pn-settings-chevron {
+    color: var(--pn-text-muted);
+  }
+
+  .pn-settings-choices {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    padding-left: 1.6rem;
+  }
+
+  .pn-switch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    width: 2.3rem;
+    height: 1.25rem;
+    padding: 0.15rem;
+    border-radius: 999px;
+    background: var(--pn-surface-hover);
+    flex: none;
+    transition: background var(--pn-motion) ease;
+  }
+
+  .pn-switch > span {
+    width: 0.95rem;
+    height: 0.95rem;
+    border-radius: 50%;
+    background: var(--pn-text);
+    transition: transform var(--pn-motion) ease;
+  }
+
+  .pn-settings-row.on .pn-switch,
+  .pn-settings-row[aria-checked="true"] .pn-switch {
+    background: var(--pn-accent);
+  }
+
+  .pn-settings-row.on .pn-switch > span,
+  .pn-settings-row[aria-checked="true"] .pn-switch > span {
+    transform: translateX(1.05rem);
+    background: #0d1319;
+  }
+
+  /* Search overlay ---------------------------------------------------- */
+  /* `search.createSearch` works on any markup; these are the default
+     classes for themes that do not style the overlay themselves. */
+  .pn-search {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: grid;
+    place-items: end center;
+    padding: 1.5rem 1.5rem 0;
+    background: rgba(4, 7, 10, 0.78);
+  }
+
+  .pn-search[hidden] {
+    display: none;
+  }
+
+  .pn-search-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    width: min(var(--pn-keyboard-width), 100%);
+    max-height: 100%;
+    overflow: auto;
+    padding: 1rem;
+    padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+    border: 0.0714rem solid var(--pn-border);
+    border-radius: calc(var(--pn-radius) * 1.6) calc(var(--pn-radius) * 1.6) 0 0;
+    background: var(--pn-surface);
+    color: var(--pn-text);
+  }
+
+  .pn-search-field {
+    width: 100%;
+    padding: 0.55rem 0.75rem;
+    border: 0.0714rem solid var(--pn-border);
+    border-radius: var(--pn-radius);
+    background: rgba(0, 0, 0, 0.35);
+    color: var(--pn-text);
+    font: inherit;
+  }
+
+  .pn-search-field:focus,
+  .pn-search-field:focus-visible {
+    outline: 0;
+    border-color: var(--pn-accent);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pn-settings,
+    .pn-toast,
+    .pn-switch,
+    .pn-switch > span {
+      transition: none;
+    }
+  }
+}

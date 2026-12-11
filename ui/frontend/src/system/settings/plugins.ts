@@ -38,6 +38,8 @@ export interface PluginActions {
   open: (item: CatalogItem) => void;
   /** Returns from the information screen to the list. */
   close: () => void;
+  /** Opens a prefilled report for an installed plugin or theme. */
+  report: (plugin: InstalledPlugin) => void;
 }
 
 function storeCategory(item: Pick<CatalogItem, "id" | "category">): string {
@@ -129,7 +131,7 @@ function iconFallback(item: Pick<CatalogItem, "id" | "category">, className: str
   const pluginSymbols: Record<string, string> = {
     steam: "◉", gog: "◎", epic: "◆", xbox: "✕", emulation: "✥",
     igdb: "≡", steamgriddb: "▦", protondb: "◈", anticheat: "⛨",
-    "steam-theme": "◒", "playnite-light": "☼",
+    "steam-theme": "◒",
   };
   const symbols: Record<string, string> = {
     Libraries: "▤", Emulators: "✥", Integrations: "◇", Themes: "◐", Tools: "⚙",
@@ -219,7 +221,7 @@ function actionButtons(item: CatalogItem, actions: PluginActions): HTMLElement[]
 }
 
 function pluginCard(
-  item: Pick<CatalogItem, "id" | "name" | "category" | "version" | "description">,
+  item: Pick<CatalogItem, "id" | "name" | "category" | "version" | "description" | "review_status">,
   catalog: CatalogItem | undefined,
   controls: HTMLElement[],
   state?: { label: string; status: "ready" | "pending" },
@@ -247,6 +249,9 @@ function pluginCard(
       ),
     ),
     item.description ? el("span", { class: "plugin-catalog-description", text: item.description }) : null,
+    catalog?.review_status === "investigating"
+      ? el("span", { class: "plugin-review-warning", role: "status", text: t("Version {0} is under investigation. Reports are being reviewed; downloads remain available.", catalog.review_version || catalog.version) })
+      : null,
   );
   if (onOpen) body.addEventListener("click", onOpen);
   return el("article", { class: "plugin-catalog-item plugin-card" },
@@ -389,6 +394,9 @@ export function renderPluginInfo(root: HTMLElement, item: CatalogItem, actions: 
   detail("Source", item.repository ? externalLink(item.repository, repositoryURL(item)) : null);
   detail("Homepage", item.homepage ? externalLink(item.homepage, item.homepage) : null);
   detail("Last updated", formatDate(item.updated ?? ""));
+  if (item.review_status === "investigating") {
+    detail("Review status", el("span", { class: "plugin-review-warning", text: t("Version {0} is under investigation. Reports are being reviewed; downloads remain available.", item.review_version || item.version) }));
+  }
   detail("Installed", item.installed
     ? t("Version {0}", item.installed_version || item.version || "")
     : t("Not installed"));
@@ -456,6 +464,17 @@ export function renderInstalledPlugins(
       remove.addEventListener("click", () => actions.remove(plugin.item!));
       controls.push(remove);
     }
+    const report = el("button", {
+      type: "button",
+      class: "ghost-button",
+      text: t("Report plugin"),
+      title: t("Report this plugin or theme to the official catalog maintainers."),
+    }) as HTMLButtonElement;
+    report.addEventListener("click", (event) => {
+      event.stopPropagation();
+      actions.report(plugin);
+    });
+    controls.push(report);
     const item = plugin.item;
     const open = item ? () => actions.open(item)
       : plugin.configurable ? () => actions.configure(plugin) : undefined;

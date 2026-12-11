@@ -54,7 +54,7 @@ export function createSettingsNav(railRoot: HTMLElement, actions: NavigationActi
       el("span", { class: "settings-rail-label", text: label }),
       options.badge ? el("span", { class: "settings-rail-badge", text: options.badge }) : null,
     ) as HTMLButtonElement;
-    if (["appearance", "library", "catalog", "installed", "downloads"].includes(panel)) {
+    if (["appearance", "library", "catalog", "installed", "downloads", "report", "suggestion"].includes(panel)) {
       const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
       svg.classList.add("settings-icon");
@@ -104,7 +104,13 @@ export function createSettingsNav(railRoot: HTMLElement, actions: NavigationActi
     return [
       railItem("appearance", t("Appearance and performance")),
       railItem("library", t("Library and merging")),
-      railItem("report", t("Report")),
+    ];
+  }
+
+  function renderFeedback(): HTMLElement[] {
+    return [
+      railItem("suggestion", t("Suggest an improvement")),
+      railItem("report", t("Report a bug or error")),
     ];
   }
 
@@ -157,6 +163,7 @@ export function createSettingsNav(railRoot: HTMLElement, actions: NavigationActi
     mount(railRoot,
       railGroup("general", t("General"), renderGeneral(), true),
       railGroup("plugins", t("Plugins"), renderPlugins(state), true),
+      railGroup("feedback", t("Help and feedback"), renderFeedback(), true),
     );
     syncActive();
     railRoot.scrollTop = scrollTop;

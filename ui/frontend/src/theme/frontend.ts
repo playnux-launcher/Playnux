@@ -1,6 +1,7 @@
 import type { Game } from "../../bindings/github.com/playnux/core/models/models";
 import type { GameCompatibility } from "../../bindings/github.com/playnux/core/app/models";
-import { t } from "../i18n";
+import * as host from "../../bindings/github.com/playnux/ui/host/host";
+import { language as interfaceLanguage, t } from "../i18n";
 import { plainText } from "../shared/format";
 import { remoteImage } from "../shared/artwork-images";
 import { messageOf } from "../shared/feedback";
@@ -20,6 +21,7 @@ interface ThemeActions {
   capabilities: (game: Game) => ThemeCapabilities;
   operation: (gameId: string) => Operation;
   busy: () => boolean;
+  reducedMotion: () => boolean;
   launch: (game: Game) => Promise<void>;
   install: (game: Game) => Promise<void>;
   uninstall: (game: Game) => Promise<void>;
@@ -33,10 +35,79 @@ interface ThemeActions {
   notifications: () => void;
   closeNotifications: () => void;
   bigPicture: (open: boolean) => void;
+  themeFailed: (themeID: string, surface: Surface) => void;
 }
 
 function publicList(value: string[] | null | undefined): string[] {
   return Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
+}
+
+/** themeIDFromEntry reads the package id out of `/theme-view/<id>/entry.html`. */
+function themeIDFromEntry(entry: string): string {
+  return /^\/theme-view\/([\w-]+)\//.exec(entry)?.[1] ?? "";
+}
+
+function safeTrailerSources(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.slice(0, 8).flatMap((candidate) => {
+    if (typeof candidate !== "string") return [];
+    try {
+      const url = new URL(candidate);
+      if (!["http:", "https:"].includes(url.protocol) || !/\.(mp4|webm|ogv|m3u8)$/i.test(url.pathname)) return [];
+      if (url.protocol === "http:" && url.hostname !== "127.0.0.1") return [];
+      if (url.username || url.password) return [];
+      return [url.href];
+    } catch {
+      return [];
+    }
+  }))];
+}
+
+function youtubeVideoID(raw: string): string {
+  try {
+    const url = new URL(raw);
+    const hostName = url.hostname.replace(/^www\./, "");
+    let id = "";
+    if (hostName === "youtu.be") id = url.pathname.split("/")[1] ?? "";
+    if (["youtube.com", "m.youtube.com", "youtube-nocookie.com"].includes(hostName)) {
+      id = url.pathname === "/watch" ? url.searchParams.get("v") ?? ""
+        : /^\/(?:embed|shorts|v)\/([^/?#]+)/.exec(url.pathname)?.[1] ?? "";
+    }
+    return /^[a-zA-Z0-9_-]{11}$/.test(id) ? id : "";
+  } catch {
+    return "";
+  }
+}
+
+function safeLocalYouTubePlayer(raw: string, expectedID: string): string {
+  try {
+    const url = new URL(raw);
+    return url.protocol === "http:" && url.hostname === "127.0.0.1"
+      && url.pathname === "/trailer" && url.searchParams.get("v") === expectedID
+      && /^[a-zA-Z0-9_-]{11}$/.test(expectedID) && !url.username && !url.password && !url.hash
+      ? url.href
+      : "";
+  } catch {
+    return "";
+  }
+}
+
+/** sanitizePreferences keeps only the scalars (and short scalar arrays) a
+ *  theme may store. */
+function sanitizePreferences(values: unknown): Record<string, unknown> {
+  if (!values || typeof values !== "object" || Array.isArray(values)) return {};
+  const output: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(values as Record<string, unknown>).slice(0, 64)) {
+    if (typeof value === "string") output[key] = value.slice(0, 2048);
+    else if (typeof value === "number" && Number.isFinite(value)) output[key] = value;
+    else if (typeof value === "boolean" || value === null) output[key] = value;
+    else if (Array.isArray(value)) {
+      const items = value.slice(0, 32).filter((item) =>
+        typeof item === "string" || (typeof item === "number" && Number.isFinite(item)) || typeof item === "boolean");
+      output[key] = items;
+    }
+  }
+  return output;
 }
 
 export function createThemeFrontend(root: HTMLElement, actions: ThemeActions) {
@@ -59,8 +130,13 @@ export function createThemeFrontend(root: HTMLElement, actions: ThemeActions) {
   let entry = "";
   let surface: Surface = "library";
   let ready = false;
+  let failedEntry = "";
   let themeOwnsBigPictureControls = false;
   let latestPluginRequest = 0;
+  // Theme preferences are one small JSON object per package. The theme owns the
+  // shape; the Core only stores it, so a theme update keeps its choices.
+  let themeId = "";
+  let themePreferences: Record<string, unknown> = {};
   // The host covers the window while Big Picture opens. It waits for this
   // promise so the cover is removed only after the theme painted its first
   // frame, not merely after the iframe element was created.
@@ -72,6 +148,18 @@ export function createThemeFrontend(root: HTMLElement, actions: ThemeActions) {
     for (const resolve of waiters) resolve();
   }
 
+  function failTheme(): void {
+    if (!entry || ready || failedEntry === entry) return;
+    failedEntry = entry;
+    const broken = themeId;
+    root.hidden = true;
+    dock.hidden = false;
+    frame?.remove();
+    frame = null;
+    settleReady();
+    actions.themeFailed(broken, surface);
+  }
+
   function post(data: Record<string, unknown>): void {
     frame?.contentWindow?.postMessage({ channel: "playnux:theme", version: 1, ...data }, "*");
   }
@@ -81,6 +169,8 @@ export function createThemeFrontend(root: HTMLElement, actions: ThemeActions) {
     return {
       id: game.id,
       name: game.name,
+      pluginId: game.plugin_id,
+      trailerUrl: game.trailer_url || "",
       source: game.source,
       installed: game.is_installed,
       favorite: game.favorite,
@@ -120,7 +210,32 @@ export function createThemeFrontend(root: HTMLElement, actions: ThemeActions) {
       textScale: (parseFloat(document.documentElement.style.getPropertyValue("--ui-text-scale")) || 1)
         * (surface === "library" ? 1.2 : 1),
       busy: actions.busy(),
+      reducedMotion: actions.reducedMotion(),
+      language: interfaceLanguage,
+      themeId,
+      preferences: themePreferences,
       games: actions.games().map(themeGame),
+    });
+  }
+
+  function loadThemePreferences(id: string): void {
+    if (!id) return;
+    void host.GetThemePreferences(id)
+      .then((values) => {
+        if (themeId !== id) return;
+        themePreferences = sanitizePreferences(values);
+        publish();
+      })
+      .catch(() => {
+        // A theme without stored values starts with its own defaults.
+      });
+  }
+
+  function saveThemePreferences(id: string, values: unknown): void {
+    const clean = sanitizePreferences(values);
+    themePreferences = clean;
+    void host.SaveThemePreferences(id, clean).catch(() => {
+      // The theme keeps its in-memory choice for this session.
     });
   }
 
@@ -149,6 +264,28 @@ export function createThemeFrontend(root: HTMLElement, actions: ThemeActions) {
       });
   }
 
+  function requestTrailerSources(gameId: string, requestId: string, highQuality: boolean): void {
+    const game = actions.games().find(({ id }) => id === gameId);
+    if (!game) {
+      post({ type: "trailerSources", gameId, requestId, sources: [] });
+      return;
+    }
+    const youtubeID = youtubeVideoID(game.trailer_url || "");
+    const sources = host.GetTrailerSources(game.id, highQuality).catch(() => []);
+    const youtubeURL = youtubeID
+      ? host.GetYouTubeBackgroundURL(youtubeID).catch(() => "")
+      : Promise.resolve("");
+    void Promise.all([sources, youtubeURL]).then(([providerSources, playerURL]) => {
+      post({
+        type: "trailerSources",
+        gameId,
+        requestId,
+        sources: safeTrailerSources(providerSources),
+        youtubeUrl: youtubeID ? safeLocalYouTubePlayer(playerURL, youtubeID) : "",
+      });
+    });
+  }
+
   window.addEventListener("message", (event) => {
     if (!entry || event.source !== frame?.contentWindow || event.origin !== "null") return;
     const message = event.data;
@@ -165,12 +302,18 @@ export function createThemeFrontend(root: HTMLElement, actions: ThemeActions) {
     }
     if (!ready) return;
 
+    if (message.type === "preferences") {
+      if (!themeId) return;
+      saveThemePreferences(themeId, message.values);
+      return;
+    }
+
     if (message.type === "request") {
-      if (message.request !== "gamePlugins") return;
       const gameId = typeof message.gameId === "string" ? message.gameId.slice(0, 200) : "";
       const requestId = typeof message.requestId === "string" ? message.requestId.slice(0, 100) : "";
       if (!gameId || !requestId) return;
-      requestPlugins(gameId, requestId);
+      if (message.request === "gamePlugins") requestPlugins(gameId, requestId);
+      else if (message.request === "trailerSources") requestTrailerSources(gameId, requestId, message.highQuality === true);
       return;
     }
 
@@ -219,14 +362,22 @@ export function createThemeFrontend(root: HTMLElement, actions: ThemeActions) {
         latestPluginRequest++;
         settleReady();
         entry = next;
+        themeId = themeIDFromEntry(entry);
+        themePreferences = {};
         frame?.remove();
         frame = null;
+        loadThemePreferences(themeId);
         if (entry) {
           frame = document.createElement("iframe");
           frame.title = t("Library theme");
           frame.setAttribute("sandbox", "allow-scripts");
           frame.src = entry;
+          frame.addEventListener("error", failTheme, { once: true });
           root.prepend(frame);
+          const expectedEntry = entry;
+          window.setTimeout(() => {
+            if (entry === expectedEntry && !ready) failTheme();
+          }, 5000);
         }
       }
       dock.hidden = surface === "big-picture" && themeOwnsBigPictureControls;
@@ -239,7 +390,10 @@ export function createThemeFrontend(root: HTMLElement, actions: ThemeActions) {
       return new Promise((resolve) => {
         // A broken package must not hold the black cover forever.
         readyWaiters.push(resolve);
-        window.setTimeout(resolve, 1500);
+        window.setTimeout(() => {
+          if (!ready) failTheme();
+          resolve();
+        }, 5000);
       });
     },
   };
