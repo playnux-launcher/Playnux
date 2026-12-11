@@ -13,7 +13,7 @@ endif
 WAILS ?= $(shell command -v wails3 2>/dev/null || printf '%s/wails3' '$(GO_BIN_DIR)')
 PLAYNUX_SYSROOT ?=
 RELEASE_ARCH := $(shell go env GOARCH)
-RELEASE_VERSION := $(shell cat $(UI_DIR)/internal/release/version.txt)
+RELEASE_VERSION := $(shell cat VERSION)
 RELEASE_NAME := playnux-$(RELEASE_VERSION)-linux-$(RELEASE_ARCH)
 
 -include .playnux-build.mk
@@ -37,7 +37,7 @@ export PKG_CONFIG_SYSROOT_DIR := $(abspath $(PLAYNUX_SYSROOT))
 export PKG_CONFIG_PATH := $(PKG_CONFIG_SYSROOT_DIR)/usr/lib64/pkgconfig:$(PKG_CONFIG_SYSROOT_DIR)/usr/lib/pkgconfig:$(PKG_CONFIG_SYSROOT_DIR)/usr/share/pkgconfig
 endif
 
-.PHONY: all setup build build-bindings build-frontend build-ui package-linux test test-core test-ui check-ui-deps run clean dev dev-view dev-isolated help
+.PHONY: all setup build sync-version build-bindings build-frontend build-ui package-linux test test-core test-ui check-ui-deps run clean dev dev-view dev-isolated help
 
 help:
 	@echo "Playnux Build System"
@@ -95,7 +95,10 @@ check-ui-deps:
 		echo "To use extracted dependencies, run make build PLAYNUX_SYSROOT=/path/to/sysroot." >&2; exit 1; }
 
 # ── Go/UI Binary Build ───────────────────────────────────────────────────────
-build-ui: check-ui-deps
+sync-version:
+	@node ui/build/sync-version.mjs
+
+build-ui: sync-version check-ui-deps
 	@echo "▶ Compiling Playnux native binary (GTK3)..."
 	@mkdir -p $(BUILD_DIR)
 	@cd $(UI_DIR) && GOFLAGS="-tags=gtk3,production" go build -o ../$(BUILD_DIR)/$(APP_NAME) .
@@ -124,7 +127,7 @@ test-core:
 	@echo "▶ Running Core test suite..."
 	@cd $(CORE_DIR) && go test ./...
 
-test-ui: check-ui-deps
+test-ui: sync-version check-ui-deps
 	@echo "▶ Running UI host test suite..."
 	@cd $(UI_DIR) && GOFLAGS="-tags=gtk3" go test ./...
 

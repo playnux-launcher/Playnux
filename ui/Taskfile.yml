@@ -19,13 +19,22 @@ includes:
   android: ./build/android/Taskfile.yml
 
 tasks:
+  sync-version:
+    summary: Syncs Wails metadata and the embedded app version from the root VERSION file
+    cmds:
+      - node build/sync-version.mjs
+
   build:
     summary: Builds the application
+    deps:
+      - task: sync-version
     cmds:
       - task: "{{.GOOS}}:build"
 
   package:
     summary: Packages a production build of the application
+    deps:
+      - task: sync-version
     cmds:
       - task: "{{.GOOS}}:package"
 
@@ -36,6 +45,8 @@ tasks:
 
   dev:
     summary: Runs the application in development mode
+    deps:
+      - task: sync-version
     cmds:
       - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}
 
