@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/github/v/release/Ywtoo/Playnux?include_prereleases&style=for-the-badge&labelColor=111827" />
+  <img src="https://img.shields.io/github/v/release/Ywtoo/Playnux?style=for-the-badge&labelColor=111827" />
   <img src="https://img.shields.io/badge/STATUS-ALPHA-f59e0b?style=for-the-badge&labelColor=111827" />
   <img src="https://img.shields.io/badge/PLATFORM-LINUX-8B5CF6?style=for-the-badge&logo=linux&logoColor=white&labelColor=111827" />
   <img src="https://img.shields.io/badge/LICENSE-MIT-22c55e?style=for-the-badge&labelColor=111827" />
@@ -23,17 +23,17 @@ Playnux was written from scratch. Playnite's source code was consulted as a refe
 
 ## Features
 
-- **Stores:** Steam, Epic Games, and GOG integrations
+- **Stores:** Steam, Epic Games, GOG, and Xbox integrations. Xbox games are imported into the library; launching them natively on Linux is not supported.
 - **More sources:** Linux shortcuts, Flatpak games, and ROMs
 - **Emulators:** detects supported emulators and launches ROMs through them
-- **Proton picker:** suggests the best Proton version for each game using recent ProtonDB reports
+- **Compatibility:** ProtonDB reports, anti-cheat status for PC games, and the best Proton version suggested for each game
 - **Metadata and artwork:** official store data, IGDB, and SteamGridDB
 - **Plugin catalog:** install and remove external plugins from Settings
 - **Local-first:** your library lives in a local SQLite database on your machine
 
 Built with Go and [Wails](https://wails.io/).
 
-## Alpha 0.1.1
+## Alpha 0.2.0
 
 This is an early alpha for Linux x86-64. The core works, but expect rough edges and bugs. Some games require a store client, an emulator, or a configured compatibility runner.
 
@@ -45,17 +45,17 @@ Download the package for your system from [GitHub Releases](https://github.com/Y
 
 ```sh
 # Fedora, Nobara, and other DNF-based distributions
-sudo dnf install ./playnux-0.1.1-alpha-linux-amd64.rpm
+sudo dnf install ./playnux-0.2.0-alpha-linux-amd64.rpm
 
 # Debian and Ubuntu systems with WebKitGTK 4.1
-sudo apt install ./playnux-0.1.1-alpha-linux-amd64.deb
+sudo apt install ./playnux-0.2.0-alpha-linux-amd64.deb
 ```
 
 To install as your user, use the binary archive. It needs the GTK3, WebKitGTK 4.1, and X11 runtime libraries.
 
 ```sh
-tar -xzf playnux-0.1.1-alpha-linux-amd64.tar.gz
-cd playnux-0.1.1-alpha-linux-amd64
+tar -xzf playnux-0.2.0-alpha-linux-amd64.tar.gz
+cd playnux-0.2.0-alpha-linux-amd64
 sh install.sh
 ```
 
@@ -95,7 +95,9 @@ Playnux contacts external services only to fetch game metadata, artwork, and com
 
 ## Build from source
 
-Install Go 1.26 or newer and Node.js 22.12 or newer. The setup target installs the Linux development libraries, Wails CLI, Go modules, and frontend packages. It asks for `sudo` to install system packages.
+Install Go 1.26.0 or newer and Node.js 22.12 or newer. The setup target installs the Linux development libraries, Wails CLI, Go modules, and frontend packages. It asks for `sudo` to install system packages.
+
+A newer Go patch release is fine for the application itself. Plugins are stricter: Playnux opens a plugin `.so` with Go's `plugin.Open`, which compares package hashes, so the plugin must be built with the **same Go version and build tags** as the running binary and against the same `github.com/playnux/core`. Official releases use Go 1.27.2 with `-tags gtk3,production`; the `GO_VERSION` values in the Playnux and Playnux-Plugins release workflows are kept in sync for that reason. Use the toolchain of the binary you are targeting when building a plugin, not simply the newest Go. The Playnux-Plugins README explains the build and tags in more detail.
 
 ```sh
 make setup

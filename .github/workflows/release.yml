@@ -65,17 +65,22 @@ jobs:
       - name: Build RPM, DEB, and tar.gz
         run: make package-linux
 
-      - name: Find release-specific notes
+      - name: Extract release notes from CHANGELOG.md
         id: notes
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          notes=".github/release-notes/${RELEASE_TAG}.md"
-          if [ -f "$notes" ]; then
-            echo "path=$notes" >> "$GITHUB_OUTPUT"
-          else
-            echo "path=" >> "$GITHUB_OUTPUT"
-          fi
+          version="${RELEASE_TAG#v}"
+          awk -v heading="## ${version}" '
+            $0 == heading || index($0, heading " —") == 1 { printing=1; print; next }
+            /^## / && printing { exit }
+            printing { print }
+          ' CHANGELOG.md > "$RUNNER_TEMP/release-notes.md"
+          test -s "$RUNNER_TEMP/release-notes.md" || {
+            echo "No CHANGELOG.md section found for ${version}." >&2
+            exit 1
+          }
+          echo "path=$RUNNER_TEMP/release-notes.md" >> "$GITHUB_OUTPUT"
 
       - name: Publish the GitHub Release
         uses: softprops/action-gh-release@v2
