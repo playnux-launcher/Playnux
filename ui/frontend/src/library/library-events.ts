@@ -15,6 +15,7 @@ import {
   detailsUninstall,
   drawer,
   drawerPlay,
+  drawerHide,
   drawerUninstall,
   emptyAction,
   gameGrid,
@@ -33,6 +34,7 @@ import {
   openDrawer,
   refreshBackgroundTrailers,
   reloadAll,
+  hideGame,
   renderGrid,
   setViewMode,
   updateFilterButtons,
@@ -78,6 +80,9 @@ export function setupLibraryEvents(options: LibraryEventsOptions): void {
   });
   drawerUninstall.addEventListener("click", () => {
     if (state.selectedGame) void uninstallGame(state.selectedGame);
+  });
+  drawerHide.addEventListener("click", () => {
+    if (state.selectedGame) void hideGame(state.selectedGame);
   });
   document.addEventListener("visibilitychange", refreshBackgroundTrailers);
   document.addEventListener("playnux:media-visibility", refreshBackgroundTrailers);

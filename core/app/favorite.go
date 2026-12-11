@@ -16,3 +16,17 @@ func (c *App) SetGameFavorite(ctx context.Context, id string, favorite bool) (*m
 	}
 	return c.db.GetGame(ctx, id)
 }
+
+// SetGameHidden persists the user's library visibility preference.
+func (c *App) SetGameHidden(ctx context.Context, id string, hidden bool) (*models.Game, error) {
+	id = strings.TrimSpace(id)
+	if err := c.db.SetGameHidden(ctx, id, hidden); err != nil {
+		return nil, err
+	}
+	return c.db.GetGame(ctx, id)
+}
+
+// HiddenGames returns games hidden from normal library views so users can restore them.
+func (c *App) HiddenGames(ctx context.Context) ([]*models.Game, error) {
+	return c.db.ListGames(ctx, "hidden", 5000)
+}

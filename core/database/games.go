@@ -48,6 +48,10 @@ func (db *DB) SetGameFavorite(ctx context.Context, id string, favorite bool) err
 	return db.games.SetFavorite(ctx, id, favorite)
 }
 
+func (db *DB) SetGameHidden(ctx context.Context, id string, hidden bool) error {
+	return db.games.SetHidden(ctx, id, hidden)
+}
+
 // SetGameArtwork updates one explicitly selected artwork field.
 func (db *DB) SetGameArtwork(ctx context.Context, id, field, image string) error {
 	return db.games.SetArtwork(ctx, id, field, image)

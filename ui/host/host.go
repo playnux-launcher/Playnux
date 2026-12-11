@@ -686,6 +686,14 @@ func (h *Host) SetGameFavorite(gameID string, favorite bool) (*models.Game, erro
 	return h.core.SetGameFavorite(h.appContext(), gameID, favorite)
 }
 
+func (h *Host) SetGameHidden(gameID string, hidden bool) (*models.Game, error) {
+	return h.core.SetGameHidden(h.appContext(), gameID, hidden)
+}
+
+func (h *Host) HiddenGames() ([]*models.Game, error) {
+	return h.core.HiddenGames(h.appContext())
+}
+
 func (h *Host) ApplyProviderArtwork(gameID, field string) error {
 	return h.core.ApplyProviderArtwork(h.appContext(), gameID, field)
 }

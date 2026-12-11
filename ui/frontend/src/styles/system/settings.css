@@ -309,6 +309,10 @@
 .library-priority-rank { color: var(--system-muted); min-width: 1.4rem; text-align: center; }
 .library-priority button { min-width: 2rem; padding-inline: .35rem; }
 #library-status:empty { display: none; }
+.library-hidden-games { display: grid; gap: .35rem; padding: 0; margin: .5rem 0; list-style: none; }
+.library-hidden-games li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .45rem 0; border-bottom: 1px solid var(--system-border); }
+.library-hidden-games li > span { min-width: 0; overflow-wrap: anywhere; }
+#library-hidden-empty:empty { display: none; }
 
 #settings-downloads .metadata-content { padding: 0; overflow: visible; }
 #settings-downloads .metadata-content .desktop-group {

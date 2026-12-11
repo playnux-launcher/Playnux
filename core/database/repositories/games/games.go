@@ -275,6 +275,8 @@ func (r *Repo) List(ctx context.Context, filter string, limit int) ([]*models.Ga
 	where := "hidden = 0"
 	order := "sorting_name ASC"
 	switch strings.ToLower(strings.TrimSpace(filter)) {
+	case "hidden":
+		where = "hidden = 1"
 	case "installed":
 		where += " AND is_installed = 1"
 	case "favorites":
@@ -501,6 +503,25 @@ func (r *Repo) SetFavorite(ctx context.Context, id string, favorite bool) error 
 	)
 	if err != nil {
 		return fmt.Errorf("update game favorite: %w", err)
+	}
+	if affected, err := result.RowsAffected(); err == nil && affected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SetHidden updates only the user's library visibility flag. Store upserts
+// intentionally preserve this column, so a later sync cannot unhide a game.
+func (r *Repo) SetHidden(ctx context.Context, id string, hidden bool) error {
+	if strings.TrimSpace(id) == "" {
+		return fmt.Errorf("invalid game ID")
+	}
+	result, err := r.conn.ExecContext(ctx,
+		`UPDATE games SET hidden = ?, modified = CURRENT_TIMESTAMP WHERE id = ?;`,
+		hidden, id,
+	)
+	if err != nil {
+		return fmt.Errorf("update game visibility: %w", err)
 	}
 	if affected, err := result.RowsAffected(); err == nil && affected == 0 {
 		return ErrNotFound

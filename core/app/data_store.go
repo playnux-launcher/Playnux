@@ -29,6 +29,7 @@ type gameStore interface {
 	UpdateGameMetadata(ctx context.Context, game *models.Game) error
 	UpdateGameDetails(ctx context.Context, game *models.Game) error
 	SetGameFavorite(ctx context.Context, id string, favorite bool) error
+	SetGameHidden(ctx context.Context, id string, hidden bool) error
 	SetGameArtwork(ctx context.Context, id, field, image string) error
 	DeleteGamesByGameIDPrefix(ctx context.Context, source, prefix string) (int64, error)
 	StoreMetadata(ctx context.Context, pluginID, gameID string) (*models.Game, error)

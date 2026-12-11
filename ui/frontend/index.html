@@ -209,6 +209,7 @@
         <div class="drawer-actions">
           <button id="drawer-play" class="play-button" type="button"><span aria-hidden="true">▶</span> Play</button>
           <button id="drawer-uninstall" class="ghost-button compact danger-button" type="button" hidden>Uninstall</button>
+          <button id="drawer-hide" class="ghost-button compact" type="button">Hide</button>
           <button id="drawer-launch-options" class="ghost-button compact" type="button">Properties…</button>
           <button id="drawer-trailer-sound" class="ghost-button compact" type="button" hidden>Trailer sound</button>
           <span id="drawer-installed" class="installed-note"></span>
@@ -410,11 +411,15 @@
           </fieldset>
           <fieldset class="desktop-group settings-section">
             <legend>Add and remove</legend>
-            <p>Add detected apps, an executable, or a folder. Clearing the library removes all games and local sources.</p>
+            <p>Add detected apps, an executable, or a folder. Hide games you do not want in the library; hidden games remain available here and can be restored. Clearing the library removes all games and local sources.</p>
             <div class="desktop-actions">
               <button type="button" class="ghost-button" id="library-add-game">＋ Add game…</button>
               <button type="button" class="ghost-button danger-button" id="library-clear">Clear library…</button>
             </div>
+            <h4>Hidden games</h4>
+            <ul id="library-hidden-games" class="library-hidden-games"></ul>
+            <p id="library-hidden-empty" class="settings-note">No hidden games.</p>
+            <p id="library-hidden-status" class="properties-status" role="status"></p>
           </fieldset>
         </section>
         <section data-integration-panel="report" hidden>

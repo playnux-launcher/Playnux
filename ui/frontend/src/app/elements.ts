@@ -56,6 +56,7 @@ export const drawerSource = byId<HTMLElement>("drawer-source");
 export const drawerTitle = byId<HTMLElement>("drawer-title");
 export const drawerPlay = byId<HTMLButtonElement>("drawer-play");
 export const drawerUninstall = byId<HTMLButtonElement>("drawer-uninstall");
+export const drawerHide = byId<HTMLButtonElement>("drawer-hide");
 export const drawerInstalled = byId<HTMLElement>("drawer-installed");
 export const drawerDescription = byId<HTMLElement>("drawer-description");
 export const drawerFacts = byId<HTMLElement>("drawer-facts");

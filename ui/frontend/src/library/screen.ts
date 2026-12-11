@@ -260,6 +260,7 @@ function openLibraryRowMenu(trigger: HTMLButtonElement, game: Game): void {
     ...(canLaunch(game) ? [item(t("Play"), () => void launchGame(game))] : []),
     ...(!game.is_installed && pluginSupports(game, "install") ? [item(t("Install"), () => void installGame(game))] : []),
     item(t("Properties"), () => runtime.openProperties(game, "general")),
+    item(t("Hide from library"), () => void hideGame(game)),
     ...(game.is_installed && pluginSupports(game, "uninstall") ? [item(t("Uninstall"), () => void uninstallGame(game))] : []),
   );
   const anchor = trigger.getBoundingClientRect();
@@ -269,6 +270,17 @@ function openLibraryRowMenu(trigger: HTMLButtonElement, game: Game): void {
     ? Math.max(8, anchor.top - menu.offsetHeight - 4)
     : anchor.bottom + 4}px`;
   menu.querySelector("button")?.focus({ preventScroll: true });
+}
+
+export async function hideGame(game: Game): Promise<void> {
+  try {
+    await HostService.SetGameHidden(game.id, true);
+    if (state.selectedGame?.id === game.id) closeDrawer();
+    showToast(t("{0} was hidden. Restore it in Settings → Library.", game.name));
+    await reloadAll(false);
+  } catch (error) {
+    showToast(messageOf(error), true);
+  }
 }
 
 // ── Sidebar list ────────────────────────────────────────────────────────────

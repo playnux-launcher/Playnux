@@ -205,6 +205,37 @@ export function setupSettings(options: Options) {
         if (!libraryPriority.includes(id)) libraryPriority.push(id);
       }
       renderLibraryPriority();
+      await renderHiddenGames();
+      statusLine.textContent = "";
+    } catch (error) {
+      statusLine.textContent = options.error(error);
+    }
+  }
+
+  async function renderHiddenGames(): Promise<void> {
+    const list = byId("library-hidden-games");
+    const statusLine = byId("library-hidden-status");
+    try {
+      const games = await Host.HiddenGames();
+      byId("library-hidden-empty").hidden = games.length > 0;
+      list.replaceChildren(...games.map((game) => {
+        const row = document.createElement("li");
+        const name = document.createElement("span");
+        name.textContent = `${game.name} · ${game.source}`;
+        const restore = button(t("Restore"), () => void (async () => {
+          restore.disabled = true;
+          try {
+            await Host.SetGameHidden(game.id, false);
+            await options.reload(false);
+            await renderHiddenGames();
+          } catch (error) {
+            statusLine.textContent = options.error(error);
+            restore.disabled = false;
+          }
+        })());
+        row.append(name, restore);
+        return row;
+      }));
       statusLine.textContent = "";
     } catch (error) {
       statusLine.textContent = options.error(error);

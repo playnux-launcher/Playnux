@@ -38,6 +38,9 @@ export function createPluginCatalogController(options: PluginCatalogControllerOp
   let catalogMessage = "";
   let catalogLoaded = false;
   let detailsPlugin: CatalogItem | null = null;
+  const installQueue: CatalogItem[] = [];
+  const installingIDs = new Set<string>();
+  let drainingInstallQueue = false;
 
   const actions: PluginActions = {
     install: (item) => installPlugin(item),
@@ -110,14 +113,42 @@ export function createPluginCatalogController(options: PluginCatalogControllerOp
 
   function installPlugin(item: CatalogItem): void {
     const feedback = options.currentPanel() === "installed" ? installedStatus : catalogStatus;
-    void options.runOperation(async () => {
-      feedback.textContent = item.update_available
-        ? t("Updating {0}…", item.name || item.id)
-        : t("Installing {0}…", item.name || item.id);
-      await Host.InstallPlugin(item.id);
-      await reloadPlugins();
-      options.requireRestart(t("Installed {0}.", item.name || item.id));
-    }, feedback);
+    if (installingIDs.has(item.id)) {
+      feedback.textContent = t("{0} is already in the install queue.", item.name || item.id);
+      return;
+    }
+    installingIDs.add(item.id);
+    installQueue.push(item);
+    feedback.textContent = t("{0} added to the install queue ({1} waiting).", item.name || item.id, installQueue.length);
+    void drainInstallQueue(feedback);
+  }
+
+  async function drainInstallQueue(feedback: HTMLElement): Promise<void> {
+    if (drainingInstallQueue) return;
+    drainingInstallQueue = true;
+    try {
+      while (installQueue.length) {
+        const item = installQueue.shift()!;
+        feedback.textContent = item.update_available
+          ? t("Updating {0}…", item.name || item.id)
+          : t("Installing {0}…", item.name || item.id);
+        try {
+          await Host.InstallPlugin(item.id);
+          await reloadPlugins();
+          options.requireRestart(t("Installed {0}.", item.name || item.id));
+        } catch (error) {
+          feedback.textContent = t("{0}: {1}", item.name || item.id, options.error(error));
+        } finally {
+          installingIDs.delete(item.id);
+        }
+        if (installQueue.length) {
+          feedback.textContent = t("{0} more plugin(s) waiting in the install queue.", installQueue.length);
+        }
+      }
+    } finally {
+      drainingInstallQueue = false;
+      if (!installQueue.length) feedback.textContent = t("Install queue complete.");
+    }
   }
 
   function removePlugin(item: CatalogItem): void {
