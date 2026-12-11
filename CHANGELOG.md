@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.1-alpha — Alpha
+
+### Stability and installs
+
+- Build the app with normalized Go paths so official native plugins load across
+  separate CI checkouts.
+- Add an install queue to the plugin catalog so multiple plugins can be queued
+  while another package is installing.
+- Allow games to be hidden without deleting their data. Hidden games remain
+  listed in Library settings and can be restored; store sync preserves the
+  hidden state.
+- Update the Playnux app icon assets to the current mark.
+
 ## 0.2.0-alpha — Alpha
 
 ### Plugin platform
