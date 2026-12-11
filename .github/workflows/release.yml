@@ -65,6 +65,18 @@ jobs:
       - name: Build RPM, DEB, and tar.gz
         run: make package-linux
 
+      - name: Find release-specific notes
+        id: notes
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          notes=".github/release-notes/${RELEASE_TAG}.md"
+          if [ -f "$notes" ]; then
+            echo "path=$notes" >> "$GITHUB_OUTPUT"
+          else
+            echo "path=" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Publish the GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -74,4 +86,6 @@ jobs:
             bin/release/*.tar.gz
             bin/release/SHA256SUMS
           fail_on_unmatched_files: true
+          body_path: ${{ steps.notes.outputs.path }}
           generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
