@@ -98,8 +98,11 @@ func TestCompatibilityCachePersistsAndFallsBackOffline(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	read(core, true)
+	response, err := core.GameCompatibility(ctx, game.ID)
+	if err != nil || len(response.Blocks) != 1 || response.Blocks[0].Error != "offline" || len(response.Blocks[0].Fields) != 0 {
+		t.Fatalf("failed plugin should be disabled with an error block: %+v, %v", response, err)
+	}
 	if plugin.calls.Load() != 2 {
-		t.Fatalf("offline retries should back off; got %d requests", plugin.calls.Load())
+		t.Fatalf("disabled plugin should not be called again; got %d requests", plugin.calls.Load())
 	}
 }

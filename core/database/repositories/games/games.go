@@ -164,7 +164,12 @@ func (r *Repo) Upsert(ctx context.Context, games []*models.Game, recordStore boo
 		install_directory = excluded.install_directory,
 		install_size = excluded.install_size,
 		playtime = MAX(games.playtime, excluded.playtime),
-		last_activity = COALESCE(excluded.last_activity, games.last_activity),
+		last_activity = CASE
+			WHEN excluded.last_activity IS NULL THEN games.last_activity
+			WHEN games.last_activity IS NULL THEN excluded.last_activity
+			WHEN julianday(excluded.last_activity) >= julianday(games.last_activity) THEN excluded.last_activity
+			ELSE games.last_activity
+		END,
 		trailer_url = COALESCE(NULLIF(games.trailer_url, ''), excluded.trailer_url),
 		executable = COALESCE(NULLIF(excluded.executable, ''), games.executable),
 		arguments_json = CASE WHEN excluded.arguments_json IN ('', '[]') THEN games.arguments_json ELSE excluded.arguments_json END,
@@ -311,6 +316,34 @@ func (r *Repo) Get(ctx context.Context, id string) (*models.Game, error) {
 	return game, nil
 }
 
+// RecordSession updates play statistics collected by the local launcher.
+func (r *Repo) RecordSession(ctx context.Context, id string, seconds uint64, newSession bool) error {
+	if strings.TrimSpace(id) == "" {
+		return fmt.Errorf("invalid game id")
+	}
+	result, err := r.conn.ExecContext(ctx, `
+UPDATE games SET
+	playtime = playtime + ?,
+	play_count = play_count + ?,
+	last_activity = CURRENT_TIMESTAMP,
+	modified = CURRENT_TIMESTAMP
+WHERE id = ?;`, seconds, boolToInt(newSession), id)
+	if err != nil {
+		return fmt.Errorf("record play session: %w", err)
+	}
+	if affected, _ := result.RowsAffected(); affected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func boolToInt(value bool) int {
+	if value {
+		return 1
+	}
+	return 0
+}
+
 // DeleteByGameIDPrefix removes games from a source whose GameID starts with the
 // given prefix. It is used when removing a local folder/ROM so no orphaned cards
 // are left in the library.
@@ -423,6 +456,8 @@ UPDATE games SET
 	features_json = ?,
 	platforms_json = ?,
 	trailer_url = ?,
+	playtime = ?,
+	last_activity = ?,
 	modified = CURRENT_TIMESTAMP
 WHERE id = ?;`,
 		game.Name,
@@ -442,6 +477,8 @@ WHERE id = ?;`,
 		string(featuresJSON),
 		string(platformsJSON),
 		game.TrailerURL,
+		game.Playtime,
+		game.LastActivity,
 		game.ID,
 	)
 	if err != nil {

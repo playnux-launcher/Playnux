@@ -36,23 +36,26 @@ func (c *App) rememberSyncedLibrary(ctx context.Context, storeID string, games [
 }
 
 func (c *App) SyncStore(ctx context.Context, storeID string) ([]*models.Game, error) {
-	games, err := c.manager.Sync(ctx, storeID)
+	games, err := pluginCall(c, storeID, storeID, func() ([]*models.Game, error) { return c.manager.Sync(ctx, storeID) })
 	return c.rememberSyncedLibrary(ctx, storeID, games, err)
 }
 
 func (c *App) Login(ctx context.Context, storeID string) ([]*models.Game, error) {
-	_, games, err := c.manager.Login(ctx, storeID)
+	games, err := pluginCall(c, storeID, storeID, func() ([]*models.Game, error) {
+		_, games, callErr := c.manager.Login(ctx, storeID)
+		return games, callErr
+	})
 	return c.rememberSyncedLibrary(ctx, storeID, games, err)
 }
 
 // ImportInstalled imports only the locally installed games of a store.
 func (c *App) ImportInstalled(ctx context.Context, storeID string) ([]*models.Game, error) {
-	return c.manager.ImportInstalled(ctx, storeID)
+	return pluginCall(c, storeID, storeID, func() ([]*models.Game, error) { return c.manager.ImportInstalled(ctx, storeID) })
 }
 
 // ConnectAccount connects a store by the account's public ID.
 func (c *App) ConnectAccount(ctx context.Context, storeID, accountID string) ([]*models.Game, error) {
-	return c.manager.ConnectAccount(ctx, storeID, accountID)
+	return pluginCall(c, storeID, storeID, func() ([]*models.Game, error) { return c.manager.ConnectAccount(ctx, storeID, accountID) })
 }
 
 // DetectAccountID reads the public ID of the account already signed in to the

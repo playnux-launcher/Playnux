@@ -14,21 +14,23 @@ import (
 // GameEdit is the complete form of the properties General tab. List fields
 // arrive as arrays so they do not depend on a specific separator.
 type GameEdit struct {
-	Name           string   `json:"name"`
-	Description    string   `json:"description"`
-	ReleaseDate    string   `json:"release_date"`
-	Version        string   `json:"version"`
-	Genres         []string `json:"genres"`
-	Developers     []string `json:"developers"`
-	Publishers     []string `json:"publishers"`
-	Platforms      []string `json:"platforms"`
-	Tags           []string `json:"tags"`
-	Categories     []string `json:"categories"`
-	Features       []string `json:"features"`
-	CriticScore    *int     `json:"critic_score"`
-	CommunityScore *int     `json:"community_score"`
-	UserScore      *int     `json:"user_score"`
-	TrailerURL     string   `json:"trailer_url"`
+	Name            string   `json:"name"`
+	Description     string   `json:"description"`
+	ReleaseDate     string   `json:"release_date"`
+	PlaytimeSeconds *uint64  `json:"playtime_seconds"`
+	LastActivity    *string  `json:"last_activity"`
+	Version         string   `json:"version"`
+	Genres          []string `json:"genres"`
+	Developers      []string `json:"developers"`
+	Publishers      []string `json:"publishers"`
+	Platforms       []string `json:"platforms"`
+	Tags            []string `json:"tags"`
+	Categories      []string `json:"categories"`
+	Features        []string `json:"features"`
+	CriticScore     *int     `json:"critic_score"`
+	CommunityScore  *int     `json:"community_score"`
+	UserScore       *int     `json:"user_score"`
+	TrailerURL      string   `json:"trailer_url"`
 }
 
 func (c *App) SaveGameDetails(ctx context.Context, id string, edit GameEdit) (*models.Game, error) {
@@ -73,6 +75,32 @@ func (c *App) SaveGameDetails(ctx context.Context, id string, edit GameEdit) (*m
 	game.SortingName = name
 	game.Description = description
 	game.ReleaseDate = release
+	if edit.PlaytimeSeconds != nil {
+		game.Playtime = *edit.PlaytimeSeconds
+	}
+	if edit.LastActivity != nil {
+		value := strings.TrimSpace(*edit.LastActivity)
+		if value == "" {
+			game.LastActivity = nil
+		} else {
+			var parsed time.Time
+			var parseErr error
+			for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05", "2006-01-02T15:04"} {
+				if layout == time.RFC3339Nano {
+					parsed, parseErr = time.Parse(layout, value)
+				} else {
+					parsed, parseErr = time.ParseInLocation(layout, value, time.Local)
+				}
+				if parseErr == nil {
+					break
+				}
+			}
+			if parseErr != nil {
+				return nil, fmt.Errorf("invalid last played date and time")
+			}
+			game.LastActivity = &parsed
+		}
+	}
 	game.ReleaseYear = 0
 	if release != nil {
 		game.ReleaseYear = release.Year()

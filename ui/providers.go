@@ -17,11 +17,11 @@ func defaultProviders() []store.StoreProvider {
 
 // loadExternalPlugins opens the installed .so files and separates the ones that
 // are also stores.
-func loadExternalPlugins() ([]store.StoreProvider, []pluginapi.Plugin) {
+func loadExternalPlugins() ([]store.StoreProvider, []pluginapi.Plugin, []pluginhost.LoadFailure) {
 	dir, err := pluginhost.DefaultDir()
 	if err != nil {
 		log.Printf("resolve plugins folder: %v", err)
-		return nil, nil
+		return nil, nil, []pluginhost.LoadFailure{{Path: dir, Name: "Plugin directory", Err: err}}
 	}
 	loaded, failures := pluginhost.LoadDir(dir, pluginhost.NewFileSystem())
 	for _, failure := range failures {
@@ -38,5 +38,5 @@ func loadExternalPlugins() ([]store.StoreProvider, []pluginapi.Plugin) {
 	if len(loaded) > 0 {
 		log.Printf("%d external plugin(s) loaded from %s", len(loaded), dir)
 	}
-	return providers, plugins
+	return providers, plugins, failures
 }

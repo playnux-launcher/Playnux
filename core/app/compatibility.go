@@ -87,7 +87,7 @@ func (c *App) supportsCompatibility(game *models.Game) bool {
 		return false
 	}
 	compat, ok := provider.(store.CompatibilityProvider)
-	return ok && compat.SupportsCompatibility()
+	return ok && pluginValue(c, game.PluginID, game.PluginID, compat.SupportsCompatibility)
 }
 
 func (c *App) automaticRunner(game *models.Game) string {
@@ -108,7 +108,9 @@ func (c *App) TrailerSources(ctx context.Context, id string, highQuality bool) (
 		return nil, err
 	}
 	if provider, ok := c.providers[game.PluginID].(store.TrailerProvider); ok {
-		return provider.TrailerSources(ctx, game.GameID, highQuality), nil
+		return pluginCall(c, game.PluginID, game.PluginID, func() ([]string, error) {
+			return provider.TrailerSources(ctx, game.GameID, highQuality), nil
+		})
 	}
 	return nil, nil
 }

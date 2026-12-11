@@ -7,11 +7,8 @@ package host
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"log"
-	"net"
 	"net/http"
 	"runtime"
 	"runtime/debug"
@@ -50,11 +47,88 @@ type Host struct {
 	restartBinary string
 	trailerURL    string
 
+	sessionsMu sync.Mutex
+	sessions   map[string]*playSession
+	metricsMu  sync.Mutex
+	metricsCPU uint64
+	metricsAt  time.Time
+
 	sleeping atomic.Bool
 }
 
 func New(core *app.App) *Host {
-	return &Host{core: core}
+	return &Host{core: core, sessions: make(map[string]*playSession)}
+}
+
+type playSession struct {
+	game      *models.Game
+	startedAt time.Time
+	stop      chan struct{}
+	done      chan struct{}
+}
+
+// GameSessionStarted begins local playtime tracking after the launcher sees
+// the game's process. A periodic checkpoint preserves time if the app exits.
+func (h *Host) GameSessionStarted(game *models.Game) {
+	if game == nil || h.core == nil {
+		return
+	}
+	h.sessionsMu.Lock()
+	if _, exists := h.sessions[game.ID]; exists {
+		h.sessionsMu.Unlock()
+		return
+	}
+	session := &playSession{game: game, startedAt: time.Now(), stop: make(chan struct{}), done: make(chan struct{})}
+	h.sessions[game.ID] = session
+	h.sessionsMu.Unlock()
+
+	go h.trackPlaySession(session)
+}
+
+func (h *Host) trackPlaySession(session *playSession) {
+	defer close(session.done)
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	last := session.startedAt
+	newSession := true
+	flush := func() {
+		now := time.Now()
+		seconds := uint64(now.Sub(last) / time.Second)
+		if seconds == 0 && !newSession {
+			return
+		}
+		if err := h.core.RecordGameSession(context.Background(), session.game.ID, seconds, newSession); err != nil {
+			log.Printf("playtime: save session for %s: %v", session.game.Name, err)
+			return
+		}
+		newSession = false
+		last = now
+	}
+	for {
+		select {
+		case <-ticker.C:
+			flush()
+		case <-session.stop:
+			flush()
+			return
+		}
+	}
+}
+
+// GameSessionStopped flushes the final partial interval and ends tracking.
+func (h *Host) GameSessionStopped(game *models.Game) {
+	if game == nil {
+		return
+	}
+	h.sessionsMu.Lock()
+	session := h.sessions[game.ID]
+	delete(h.sessions, game.ID)
+	h.sessionsMu.Unlock()
+	if session == nil {
+		return
+	}
+	close(session.stop)
+	<-session.done
 }
 
 // SetCore completes the link after the Core is created with the Host as the
@@ -179,6 +253,16 @@ func (h *Host) GetUISettings() (app.UISettings, error) {
 
 func (h *Host) SaveUISettings(settings app.UISettings) error {
 	return h.core.SaveUISettings(h.appContext(), settings)
+}
+
+// GetThemePreferences returns the values a theme frontend stored for itself.
+func (h *Host) GetThemePreferences(themeID string) (map[string]any, error) {
+	return h.core.ThemePreferences(h.appContext(), themeID)
+}
+
+// SaveThemePreferences persists the values a theme frontend sent.
+func (h *Host) SaveThemePreferences(themeID string, values map[string]any) error {
+	return h.core.SaveThemePreferences(h.appContext(), themeID, values)
 }
 
 // SetLanguage stores the interface language and updates the GTK context menu.
@@ -332,9 +416,6 @@ func (h *Host) UninstallGame(gameID string) error {
 
 // ── WebView login ───────────────────────────────────────────────────────────
 
-// loginReport is a reading sent by the remote page script.
-type loginReport = loginbridge.Report
-
 // OpenLogin implements auth.WebView. It opens a clean window, injects a script
 // that watches URL/cookies/body and receives the result on an ephemeral
 // loopback server (without exposing fixed ports).
@@ -354,36 +435,22 @@ func (h *Host) OpenLogin(ctx context.Context, req auth.LoginRequest) (auth.Login
 		}
 	}
 
-	token, err := randomToken()
+	reportServer, err := startLoginReportServer()
 	if err != nil {
 		return auth.LoginResult{}, err
 	}
+	defer reportServer.Close()
 
-	reports := make(chan loginReport, 4)
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return auth.LoginResult{}, fmt.Errorf("login server: %w", err)
-	}
-	defer listener.Close()
-
-	server := &http.Server{
-		Handler:           reportHandler(token, reports),
-		ReadHeaderTimeout: 5 * time.Second,
-	}
-	go func() { _ = server.Serve(listener) }()
-	defer server.Close()
-
-	reportURL := fmt.Sprintf("http://%s/report", listener.Addr().String())
 	script := loginbridge.ReportScript(loginbridge.Options{
-		Token:       token,
-		ReportURL:   reportURL,
+		Token:       reportServer.token,
+		ReportURL:   reportServer.ReportURL(),
 		RedirectURL: req.RedirectURLPrefix,
 		Cookies:     req.CookieNames,
 	})
 
 	width, height, minWidth, minHeight := FitWindowToScreen(app, 980, 720, 480, 600)
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name:             "playnux-login-" + token,
+		Name:             "playnux-login-" + reportServer.token,
 		Title:            "Playnux — login " + req.PluginID,
 		Width:            width,
 		Height:           height,
@@ -415,7 +482,7 @@ func (h *Host) OpenLogin(ctx context.Context, req auth.LoginRequest) (auth.Login
 
 	for {
 		select {
-		case report := <-reports:
+		case report := <-reportServer.Reports():
 			return auth.LoginResult{
 				RedirectURL: report.URL,
 				Body:        report.Body,
@@ -429,40 +496,6 @@ func (h *Host) OpenLogin(ctx context.Context, req auth.LoginRequest) (auth.Login
 			return auth.LoginResult{}, fmt.Errorf("login expired after 15 minutes")
 		}
 	}
-}
-
-func reportHandler(token string, reports chan<- loginReport) http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("/report", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("t") != token {
-			http.Error(w, "invalid token", http.StatusForbidden)
-			return
-		}
-		report, err := loginbridge.DecodeReport(r.URL.Query().Get("d"))
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		select {
-		case reports <- report:
-		default:
-			// The window already received a report; do not block the server.
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(`<!doctype html><html lang="pt-BR"><meta charset="utf-8">` +
-			`<title>Playnux</title><body style="font-family:system-ui;background:#0b0d12;color:#e8eaf0;` +
-			`display:grid;place-items:center;height:100vh;margin:0"><p>Login complete. ` +
-			`You can close this window now.</p></body></html>`))
-	})
-	return mux
-}
-
-func randomToken() (string, error) {
-	buf := make([]byte, 16)
-	if _, err := rand.Read(buf); err != nil {
-		return "", fmt.Errorf("gerar token de login: %w", err)
-	}
-	return hex.EncodeToString(buf), nil
 }
 
 // ── Deep Sleep ───────────────────────────────────────────────────────────────
@@ -682,4 +715,26 @@ func (h *Host) GetGameRuntime(gameID string) (app.GameRuntime, error) {
 // for the details banner.
 func (h *Host) GetGameCompatibility(gameID string) (app.GameCompatibility, error) {
 	return h.core.GameCompatibility(h.appContext(), gameID)
+}
+
+func (h *Host) SearchSteamApps(query string) ([]app.SteamAppCandidate, error) {
+	ctx, cancel := context.WithTimeout(h.appContext(), 8*time.Second)
+	defer cancel()
+	return h.core.SearchSteamApps(ctx, query)
+}
+
+func (h *Host) GetGamePluginProperties(gameID string) ([]app.GamePluginProperty, error) {
+	return h.core.GamePluginProperties(h.appContext(), gameID)
+}
+
+func (h *Host) GetPluginFailures() []app.PluginFailure {
+	return h.core.PluginFailures()
+}
+
+func (h *Host) EnablePlugin(pluginID string) bool {
+	return h.core.EnablePlugin(pluginID)
+}
+
+func (h *Host) SetGamePluginProperty(gameID, pluginID, key string, value any) error {
+	return h.core.SetGamePluginProperty(h.appContext(), gameID, pluginID, key, value)
 }

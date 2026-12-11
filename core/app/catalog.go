@@ -52,6 +52,8 @@ type CatalogItem struct {
 	Installed        bool   `json:"installed"`
 	InstalledVersion string `json:"installed_version,omitempty"`
 	UpdateAvailable  bool   `json:"update_available"`
+	ReviewStatus     string `json:"review_status,omitempty"`
+	ReviewVersion    string `json:"review_version,omitempty"`
 }
 
 // PluginCatalog is the list ready for the UI. Warning explains, without
@@ -94,6 +96,10 @@ func (c *App) PluginCatalog(ctx context.Context) (PluginCatalog, error) {
 			Icon:        entry.Icon,
 			Updated:     entry.Updated,
 			Version:     entry.Version,
+		}
+		if entry.ReviewVersion == entry.Version {
+			item.ReviewStatus = entry.ReviewStatus
+			item.ReviewVersion = entry.ReviewVersion
 		}
 		if manifest, ok := byID[entry.ID]; ok {
 			item.Installed = true

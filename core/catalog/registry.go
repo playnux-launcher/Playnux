@@ -35,18 +35,20 @@ func (c Category) valid() bool {
 // Author, Icon, and Updated are the store card metadata; they stay optional so
 // entries approved before them keep working.
 type RegistryEntry struct {
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	Category    Category `json:"category"`
-	Version     string   `json:"version"`
-	DownloadURL string   `json:"downloadUrl"`
-	SHA256      string   `json:"sha256"`
-	Repository  string   `json:"repository,omitempty"`
-	Author      string   `json:"author,omitempty"`
-	Description string   `json:"description,omitempty"`
-	Homepage    string   `json:"homepage,omitempty"`
-	Icon        string   `json:"icon,omitempty"`
-	Updated     string   `json:"updated,omitempty"`
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	Category      Category `json:"category"`
+	Version       string   `json:"version"`
+	DownloadURL   string   `json:"downloadUrl"`
+	SHA256        string   `json:"sha256"`
+	Repository    string   `json:"repository,omitempty"`
+	Author        string   `json:"author,omitempty"`
+	Description   string   `json:"description,omitempty"`
+	Homepage      string   `json:"homepage,omitempty"`
+	Icon          string   `json:"icon,omitempty"`
+	Updated       string   `json:"updated,omitempty"`
+	ReviewStatus  string   `json:"reviewStatus,omitempty"`
+	ReviewVersion string   `json:"reviewVersion,omitempty"`
 }
 
 // Registry is the catalog root document.
@@ -114,6 +116,18 @@ func (e RegistryEntry) Validate() error {
 	}
 	if len(e.Author) > 80 {
 		return fmt.Errorf("%s: author exceeds 80 characters", e.ID)
+	}
+	if e.ReviewStatus != "" && e.ReviewStatus != "investigating" {
+		return fmt.Errorf("%s: invalid reviewStatus %q", e.ID, e.ReviewStatus)
+	}
+	if e.ReviewStatus != "" && e.ReviewVersion == "" {
+		return fmt.Errorf("%s: reviewVersion is required with reviewStatus", e.ID)
+	}
+	if e.ReviewStatus == "" && e.ReviewVersion != "" {
+		return fmt.Errorf("%s: reviewVersion requires reviewStatus", e.ID)
+	}
+	if e.ReviewVersion != "" && !semverPattern.MatchString(e.ReviewVersion) {
+		return fmt.Errorf("%s: reviewVersion %q is not exact SemVer", e.ID, e.ReviewVersion)
 	}
 	if e.Icon != "" {
 		if err := validateHTTPS(e.ID, "icon", e.Icon); err != nil {

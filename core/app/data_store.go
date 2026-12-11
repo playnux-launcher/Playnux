@@ -25,6 +25,7 @@ type gameStore interface {
 	ListGames(ctx context.Context, filter string, limit int) ([]*models.Game, error)
 	SearchGames(ctx context.Context, term string, limit int) ([]*models.Game, error)
 	GetGame(ctx context.Context, id string) (*models.Game, error)
+	RecordGameSession(ctx context.Context, id string, seconds uint64, newSession bool) error
 	UpdateGameMetadata(ctx context.Context, game *models.Game) error
 	UpdateGameDetails(ctx context.Context, game *models.Game) error
 	SetGameFavorite(ctx context.Context, id string, favorite bool) error

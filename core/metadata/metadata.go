@@ -52,7 +52,28 @@ type ArtworkProvider interface {
 // Service combines the registered sources. The order is the plugins' registration
 // order and defines the interface's default priority.
 type Service struct {
-	Plugins []pluginapi.MetadataPlugin
+	Plugins          []pluginapi.MetadataPlugin
+	OnPluginFailure  func(pluginID, pluginName string, err error)
+	IsPluginDisabled func(pluginID string) bool
+}
+
+func (s *Service) pluginDisabled(plugin pluginapi.MetadataPlugin) bool {
+	return s != nil && s.IsPluginDisabled != nil && plugin != nil && s.IsPluginDisabled(plugin.Manifest().ID)
+}
+
+func safeLookup(ctx context.Context, plugin pluginapi.MetadataPlugin, name string) (value *pluginapi.Metadata, err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = fmt.Errorf("plugin panic: %v", recovered)
+		}
+	}()
+	return plugin.Lookup(ctx, name)
+}
+
+func (s *Service) pluginFailed(plugin pluginapi.MetadataPlugin, err error) {
+	if s != nil && s.OnPluginFailure != nil && plugin != nil {
+		s.OnPluginFailure(plugin.Manifest().ID, plugin.Manifest().Name, err)
+	}
 }
 
 // Configured reports whether at least one source has enough credentials.
@@ -164,11 +185,12 @@ func (s *Service) EnrichPrioritized(ctx context.Context, game, official *models.
 			continue
 		}
 		plugin := s.pluginByID(source)
-		if plugin == nil || !plugin.Configured() || !hasPending(plugin.Fields(), pending) {
+		if plugin == nil || s.pluginDisabled(plugin) || !plugin.Configured() || !hasPending(plugin.Fields(), pending) {
 			continue
 		}
-		meta, err := plugin.Lookup(ctx, game.Name)
+		meta, err := safeLookup(ctx, plugin, game.Name)
 		if err != nil {
+			s.pluginFailed(plugin, err)
 			failures = append(failures, err)
 			continue
 		}
@@ -194,12 +216,13 @@ func (s *Service) EnrichPrioritized(ctx context.Context, game, official *models.
 // SearchArtwork searches for artwork in the first configured picker, limiting the
 // list shown by the interface.
 func (s *Service) SearchArtwork(ctx context.Context, query, field string) ([]WebImage, error) {
-	picker := s.artworkPicker()
+	plugin, picker := s.artworkProvider()
 	if picker == nil {
 		return nil, fmt.Errorf("add the key in Settings → SteamGridDB")
 	}
-	items, err := picker.SearchImages(ctx, query, field)
+	items, err := safeSearchImages(ctx, picker, query, field)
 	if err != nil {
+		s.pluginFailed(plugin, err)
 		return nil, err
 	}
 	results := make([]WebImage, 0, 24)
@@ -214,26 +237,48 @@ func (s *Service) SearchArtwork(ctx context.Context, query, field string) ([]Web
 
 // LookupArtwork finds the best artwork for a field in the configured picker.
 func (s *Service) LookupArtwork(ctx context.Context, name, field string) (string, error) {
-	picker := s.artworkPicker()
+	plugin, picker := s.artworkProvider()
 	if picker == nil {
 		return "", fmt.Errorf("add the key in Settings → SteamGridDB")
 	}
-	return picker.LookupImage(ctx, name, field)
+	image, err := safeLookupImage(ctx, picker, name, field)
+	if err != nil {
+		s.pluginFailed(plugin, err)
+	}
+	return image, err
 }
 
-func (s *Service) artworkPicker() pluginapi.ArtworkPicker {
+func (s *Service) artworkProvider() (pluginapi.MetadataPlugin, pluginapi.ArtworkPicker) {
 	if s == nil {
-		return nil
+		return nil, nil
 	}
 	for _, plugin := range s.Plugins {
-		if plugin == nil || !plugin.Configured() {
+		if plugin == nil || s.pluginDisabled(plugin) || !plugin.Configured() {
 			continue
 		}
 		if picker, ok := plugin.(pluginapi.ArtworkPicker); ok {
-			return picker
+			return plugin, picker
 		}
 	}
-	return nil
+	return nil, nil
+}
+
+func safeSearchImages(ctx context.Context, picker pluginapi.ArtworkPicker, name, field string) (items []pluginapi.ArtworkImage, err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = fmt.Errorf("plugin panic: %v", recovered)
+		}
+	}()
+	return picker.SearchImages(ctx, name, field)
+}
+
+func safeLookupImage(ctx context.Context, picker pluginapi.ArtworkPicker, name, field string) (image string, err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = fmt.Errorf("plugin panic: %v", recovered)
+		}
+	}()
+	return picker.LookupImage(ctx, name, field)
 }
 
 func (s *Service) pluginByID(id string) pluginapi.MetadataPlugin {
@@ -267,11 +312,12 @@ func (s *Service) enrichPlugins(ctx context.Context, game *models.Game, pending 
 	applied := false
 	var failures []error
 	for _, plugin := range s.Plugins {
-		if plugin == nil || !plugin.Configured() || !hasPending(plugin.Fields(), pending) {
+		if plugin == nil || s.pluginDisabled(plugin) || !plugin.Configured() || !hasPending(plugin.Fields(), pending) {
 			continue
 		}
-		meta, err := plugin.Lookup(ctx, game.Name)
+		meta, err := safeLookup(ctx, plugin, game.Name)
 		if err != nil {
+			s.pluginFailed(plugin, err)
 			failures = append(failures, err)
 			continue
 		}

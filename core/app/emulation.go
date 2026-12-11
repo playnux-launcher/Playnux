@@ -183,7 +183,7 @@ func (c *App) AddEmulationFolder(ctx context.Context, path, profileID string) ([
 		}
 		emulation.SetFolders(folders)
 	}
-	return c.manager.Sync(ctx, storeID)
+	return c.SyncStore(ctx, storeID)
 }
 
 func (c *App) emulationFolderProfiles(ctx context.Context) (map[string]string, error) {

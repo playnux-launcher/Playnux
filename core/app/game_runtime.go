@@ -29,7 +29,7 @@ func (c *App) GameRuntime(ctx context.Context, id string) (GameRuntime, error) {
 	var configured, lastUsed string
 	if provider, ok := c.providers[game.PluginID]; ok {
 		if reporter, ok := provider.(store.RuntimeReporter); ok {
-			report := reporter.Runtime(game)
+			report := pluginValue(c, game.PluginID, game.PluginID, func() store.RuntimeReport { return reporter.Runtime(game) })
 			if report.Automatic != "" {
 				automatic = report.Automatic
 			}
@@ -148,7 +148,7 @@ func hasSignature(path, signature string) bool {
 func (c *App) matchesProcess(game *models.Game, process gameproc.Process) bool {
 	if provider, ok := c.providers[game.PluginID]; ok {
 		if matcher, ok := provider.(store.ProcessMatcher); ok {
-			if matcher.MatchesProcess(game, processInfo(process)) {
+			if pluginValue(c, game.PluginID, game.PluginID, func() bool { return matcher.MatchesProcess(game, processInfo(process)) }) {
 				return true
 			}
 		}
@@ -159,7 +159,7 @@ func (c *App) matchesProcess(game *models.Game, process gameproc.Process) bool {
 func (c *App) runningProcessName(game *models.Game, process gameproc.Process) string {
 	if provider, ok := c.providers[game.PluginID]; ok {
 		if namer, ok := provider.(store.ProcessRunnerNamer); ok {
-			if name := namer.ProcessRunner(processInfo(process)); name != "" {
+			if name := pluginValue(c, game.PluginID, game.PluginID, func() string { return namer.ProcessRunner(processInfo(process)) }); name != "" {
 				return name
 			}
 		}

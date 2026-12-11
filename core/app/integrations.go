@@ -124,22 +124,38 @@ func (c *App) loadPlugins(ctx context.Context) error {
 	configured := make(map[string]bool)
 	for _, registered := range c.plugins.All() {
 		manifest := registered.Manifest()
+		if _, disabled := c.pluginDisabled(manifest.ID); disabled {
+			configured[manifest.ID] = false
+			continue
+		}
 		settings, err := c.loadPluginSettings(ctx, manifest)
 		if err != nil {
 			return err
 		}
 		switch plugin := registered.(type) {
 		case pluginapi.MetadataPlugin:
-			configuredPlugin := plugin.WithSettings(settings)
+			configuredPlugin := pluginValue(c, manifest.ID, manifest.Name, func() pluginapi.MetadataPlugin { return plugin.WithSettings(settings) })
+			if configuredPlugin == nil {
+				configured[manifest.ID] = false
+				continue
+			}
 			metadataPlugins = append(metadataPlugins, configuredPlugin)
-			configured[manifest.ID] = configuredPlugin.Configured()
+			configured[manifest.ID] = pluginValue(c, manifest.ID, manifest.Name, configuredPlugin.Configured)
 		case pluginapi.CompatibilityPlugin:
-			configuredPlugin := plugin.WithSettings(settings)
+			configuredPlugin := pluginValue(c, manifest.ID, manifest.Name, func() pluginapi.CompatibilityPlugin { return plugin.WithSettings(settings) })
+			if configuredPlugin == nil {
+				configured[manifest.ID] = false
+				continue
+			}
 			compatibilityPlugins = append(compatibilityPlugins, configuredPlugin)
-			configured[manifest.ID] = configuredPlugin.Configured()
+			configured[manifest.ID] = pluginValue(c, manifest.ID, manifest.Name, configuredPlugin.Configured)
 		}
 	}
-	c.metadata = &metadata.Service{Plugins: metadataPlugins}
+	c.metadata = &metadata.Service{
+		Plugins:          metadataPlugins,
+		OnPluginFailure:  c.disablePlugin,
+		IsPluginDisabled: func(id string) bool { _, disabled := c.pluginDisabled(id); return disabled },
+	}
 	c.compatibility = compatibilityPlugins
 	c.configured = configured
 	return nil

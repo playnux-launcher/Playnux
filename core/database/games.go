@@ -21,6 +21,11 @@ func (db *DB) GetGame(ctx context.Context, id string) (*models.Game, error) {
 	return db.games.Get(ctx, id)
 }
 
+// RecordGameSession stores locally tracked playtime and last played activity.
+func (db *DB) RecordGameSession(ctx context.Context, id string, seconds uint64, newSession bool) error {
+	return db.games.RecordSession(ctx, id, seconds, newSession)
+}
+
 // DeleteGamesByGameIDPrefix removes games from a source whose GameID starts
 // with the given prefix.
 func (db *DB) DeleteGamesByGameIDPrefix(ctx context.Context, source, prefix string) (int64, error) {

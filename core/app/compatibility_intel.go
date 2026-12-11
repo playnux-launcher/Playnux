@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/playnux/core/pluginapi"
@@ -50,11 +51,25 @@ func (c *App) GameCompatibility(ctx context.Context, id string) (GameCompatibili
 		Name:      game.Name,
 		Platforms: game.Platforms,
 	}
+	if raw, readErr := c.db.GetPluginData(ctx, "protondb", string(pluginapi.EntityGame), game.ID, "steam_app"); readErr == nil {
+		var linked struct {
+			ID   string `json:"app_id"`
+			Name string `json:"name"`
+		}
+		if json.Unmarshal(raw, &linked) == nil {
+			ref.SteamAppID, ref.SteamAppName = linked.ID, linked.Name
+		}
+	}
 	result := GameCompatibility{Blocks: []CompatibilityBlock{}}
 	for _, plugin := range c.compatibilityPlugins() {
 		manifest := plugin.Manifest()
+		if disabled, ok := c.pluginDisabled(manifest.ID); ok {
+			result.Blocks = append(result.Blocks, CompatibilityBlock{PluginID: manifest.ID, Name: manifest.Name, Error: disabled.Message})
+			continue
+		}
 		values, checkedAt, stale, lookupErr := c.lookupCompatibility(ctx, plugin, manifest, ref)
 		if lookupErr != nil {
+			c.disablePlugin(manifest.ID, manifest.Name, lookupErr)
 			result.Blocks = append(result.Blocks, CompatibilityBlock{
 				PluginID: manifest.ID,
 				Name:     manifest.Name,

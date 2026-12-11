@@ -60,6 +60,7 @@ type App struct {
 	launcher               *launcher.Launcher
 	metadataMu             sync.Mutex
 	compatibilityRefreshes sync.Map
+	disabledPlugins        sync.Map
 	downloadMu             sync.Mutex
 	libraryMu              sync.RWMutex
 	library                LibrarySettings
@@ -150,6 +151,13 @@ func newApp(dbPath string, view auth.WebView, sink launcher.Sink, providers []st
 		configured: make(map[string]bool),
 	}
 	core.launcher = launcher.New(byID, processChecker{core: core}, sink)
+	core.launcher.SetPluginFailureHandler(func(id string, err error) {
+		name := id
+		if plugin, ok := core.plugins.Get(id); ok {
+			name = plugin.Manifest().Name
+		}
+		core.disablePlugin(id, name, err)
+	})
 	for _, provider := range providers {
 		byID[provider.ID()] = provider
 		if managed, ok := provider.(store.ApplicationProvider); ok {

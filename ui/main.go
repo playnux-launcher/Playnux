@@ -27,18 +27,26 @@ func main() {
 		fmt.Println("Playnux " + release.Version())
 		return
 	}
+	markStartup("main entry")
 	dbPath, err := coreapp.DefaultDBPath()
 	if err != nil {
 		log.Fatalf("resolve data directory: %v", err)
 	}
 
 	service := host.New(nil)
-	externalProviders, plugins := loadExternalPlugins()
+	externalProviders, plugins, pluginLoadFailures := loadExternalPlugins()
+	markStartup("plugins loaded")
 	providers := append(defaultProviders(), externalProviders...)
 	core, err := coreapp.New(dbPath, service, service, providers, plugins)
 	if err != nil {
 		log.Fatalf("open Playnux database at %s: %v", dbPath, err)
 	}
+	for _, failure := range pluginLoadFailures {
+		if failure.PluginID != "" {
+			core.RecordPluginFailure(failure.PluginID, failure.Name, failure.Err.Error())
+		}
+	}
+	markStartup("core and database")
 	host.SetCore(service, core)
 
 	programName := os.Getenv("PLAYNUX_RUN_DESKTOP_ID")
@@ -63,6 +71,7 @@ func main() {
 		},
 	})
 
+	markStartup("application created")
 	uiSettings, err := core.UISettings(context.Background())
 	if err != nil {
 		log.Printf("read appearance preferences: %v", err)
@@ -95,12 +104,14 @@ func main() {
 	preparePlayback := host.PrepareTrailerPlayback(&options)
 	window := app.Window.NewWithOptions(options)
 	preparePlayback(window)
+	markStartup("window created")
 	host.Attach(service, app, window)
 	host.RegisterGameMenu(app)
 
 	// The screen is only known after the GTK loop starts. Reapply the limit on
 	// first load in case the window was created before that.
 	window.OnWindowEvent(events.Linux.WindowLoadFinished, func(*application.WindowEvent) {
+		markStartup("window load finished")
 		width, height, minWidth, minHeight := host.FitWindowToScreen(app, 1280, 800, 960, 620)
 		window.SetSize(width, height)
 		window.SetMinSize(minWidth, minHeight)

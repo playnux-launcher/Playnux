@@ -27,6 +27,12 @@ type Sink interface {
 	Wake(game *models.Game)
 }
 
+// SessionSink optionally receives the start and end of a detected game process.
+type SessionSink interface {
+	GameSessionStarted(game *models.Game)
+	GameSessionStopped(game *models.Game)
+}
+
 // Launcher keeps at most one monitor per game.
 type Launcher struct {
 	providers map[string]store.StoreProvider
@@ -37,10 +43,13 @@ type Launcher struct {
 	StartTimeout time.Duration
 	ExitGrace    time.Duration
 
-	mu      sync.Mutex
-	running map[string]bool
-	closed  bool
+	mu            sync.Mutex
+	running       map[string]bool
+	closed        bool
+	pluginFailure func(string, error)
 }
+
+func (l *Launcher) SetPluginFailureHandler(handler func(string, error)) { l.pluginFailure = handler }
 
 // New creates the launcher. A nil sink disables only the Deep Sleep
 // notifications, which is useful when testing command startup.
@@ -91,9 +100,12 @@ func (l *Launcher) LaunchWithOptions(game *models.Game, options Options) error {
 		// installed; only fall back to the provider when no override exists.
 		if provider != nil {
 			var err error
-			command, args, err = provider.LaunchCommand(game)
+			command, args, err = guardedLaunchCommand(provider, game)
 			if err != nil {
 				l.unmarkRunning(game.ID)
+				if l.pluginFailure != nil {
+					l.pluginFailure(game.PluginID, err)
+				}
 				return err
 			}
 		}
@@ -103,7 +115,11 @@ func (l *Launcher) LaunchWithOptions(game *models.Game, options Options) error {
 		}
 		if command == "" {
 			l.unmarkRunning(game.ID)
-			return fmt.Errorf("launcher: no command provided for %s", game.Name)
+			err := fmt.Errorf("plugin %s did not provide a launch command for %s", game.PluginID, game.Name)
+			if provider != nil && l.pluginFailure != nil {
+				l.pluginFailure(game.PluginID, err)
+			}
+			return err
 		}
 	}
 	cmd := exec.Command(command, append(args, options.Arguments...)...)
@@ -151,6 +167,15 @@ func (l *Launcher) LaunchWithOptions(game *models.Game, options Options) error {
 	return nil
 }
 
+func guardedLaunchCommand(provider store.StoreProvider, game *models.Game) (command string, args []string, err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = fmt.Errorf("plugin panic: %v", recovered)
+		}
+	}()
+	return provider.LaunchCommand(game)
+}
+
 type stderrTail []byte
 
 func (tail *stderrTail) Write(data []byte) (int, error) {
@@ -185,8 +210,15 @@ func (l *Launcher) monitor(game *models.Game, failed <-chan struct{}) {
 		default:
 		}
 		if l.checker.Running(game) {
+			sessionSink, hasSessionSink := l.sink.(SessionSink)
+			if hasSessionSink {
+				sessionSink.GameSessionStarted(game)
+			}
 			l.sleep(game)
 			l.waitUntilStopped(game)
+			if hasSessionSink {
+				sessionSink.GameSessionStopped(game)
+			}
 			l.wake(game)
 			return
 		}

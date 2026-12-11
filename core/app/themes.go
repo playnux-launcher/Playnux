@@ -201,7 +201,7 @@ func serveThemeFrontend(w http.ResponseWriter, r *http.Request) {
 	// WebKit serves themes under the custom wails:// scheme. A sandboxed
 	// document needs that scheme spelled out: 'self' alone does not allow the
 	// package's own script under current WebKitGTK.
-	w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-inline' wails:; style-src 'self' 'unsafe-inline' wails:; img-src 'self' https: data: blob:; font-src 'self' data:; media-src 'self' https: blob:; form-action 'none'; base-uri 'none'")
+	w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-inline' wails:; style-src 'self' 'unsafe-inline' wails:; img-src 'self' https: data: blob:; font-src 'self' data:; media-src 'self' http://127.0.0.1:* https: blob:; frame-src http://127.0.0.1:*; form-action 'none'; base-uri 'none'")
 	http.ServeContent(w, r, info.Name(), info.ModTime(), file)
 }
 

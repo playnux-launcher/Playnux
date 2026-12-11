@@ -42,10 +42,20 @@ func (c *App) runLifecycle(ctx context.Context, id, action string, command func(
 	if !ok {
 		return fmt.Errorf("the %s source does not support %s", game.Name, action)
 	}
-	program, args, err := command(lifecycle, game)
+	commandResult, err := pluginCall(c, game.PluginID, game.PluginID, func() (struct {
+		program string
+		args    []string
+	}, error) {
+		program, args, callErr := command(lifecycle, game)
+		return struct {
+			program string
+			args    []string
+		}{program, args}, callErr
+	})
 	if err != nil {
 		return err
 	}
+	program, args := commandResult.program, commandResult.args
 	if strings.TrimSpace(program) == "" {
 		return fmt.Errorf("the plugin did not report how to %s %s", action, game.Name)
 	}

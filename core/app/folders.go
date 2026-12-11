@@ -78,7 +78,7 @@ func (c *App) addFolder(ctx context.Context, setting, path string, current []str
 	}
 	for _, existing := range current {
 		if existing == folder {
-			return c.manager.Sync(ctx, storeID)
+			return c.SyncStore(ctx, storeID)
 		}
 	}
 	folders := append(append([]string(nil), current...), folder)
@@ -87,7 +87,7 @@ func (c *App) addFolder(ctx context.Context, setting, path string, current []str
 		return nil, err
 	}
 	apply(folders)
-	return c.manager.Sync(ctx, storeID)
+	return c.SyncStore(ctx, storeID)
 }
 
 func (c *App) removeFolder(ctx context.Context, setting, path string, current []string, apply func([]string), storeID string) ([]*models.Game, error) {
@@ -130,7 +130,7 @@ func (c *App) removeFolder(ctx context.Context, setting, path string, current []
 			}
 		}
 	}
-	return c.manager.Sync(ctx, storeID)
+	return c.SyncStore(ctx, storeID)
 }
 
 func (c *App) saveFolders(ctx context.Context, key string, folders []string) error {

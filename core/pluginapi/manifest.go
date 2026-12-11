@@ -212,22 +212,33 @@ type PluginDataField struct {
 	Priority int       `json:"priority,omitempty"`
 }
 
+// GamePropertyField declares a plugin-owned editable control shown in a game's
+// Properties window. "steam_game" renders a searchable Steam title picker.
+type GamePropertyField struct {
+	Key         string `json:"key"`
+	Label       string `json:"label"`
+	Type        string `json:"type"`
+	Tab         string `json:"tab,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
 // Manifest describes the plugin and everything the UI must render. It is the
 // only data the Core reads before deciding whether to load the plugin.
 type Manifest struct {
-	APIVersion   int               `json:"apiVersion"`
-	ID           string            `json:"id"`
-	Name         string            `json:"name"`
-	Version      string            `json:"version"`
-	Description  string            `json:"description,omitempty"`
-	Kind         Kind              `json:"kind"`
-	Entry        string            `json:"entry,omitempty"`
-	Style        string            `json:"style,omitempty"`
-	Surface      Surface           `json:"surface,omitempty"`
-	Capabilities []Capability      `json:"capabilities,omitempty"`
-	Settings     []SettingField    `json:"settings,omitempty"`
-	Slots        []Slot            `json:"slots,omitempty"`
-	DataFields   []PluginDataField `json:"fields,omitempty"`
+	APIVersion     int                 `json:"apiVersion"`
+	ID             string              `json:"id"`
+	Name           string              `json:"name"`
+	Version        string              `json:"version"`
+	Description    string              `json:"description,omitempty"`
+	Kind           Kind                `json:"kind"`
+	Entry          string              `json:"entry,omitempty"`
+	Style          string              `json:"style,omitempty"`
+	Surface        Surface             `json:"surface,omitempty"`
+	Capabilities   []Capability        `json:"capabilities,omitempty"`
+	Settings       []SettingField      `json:"settings,omitempty"`
+	Slots          []Slot              `json:"slots,omitempty"`
+	DataFields     []PluginDataField   `json:"fields,omitempty"`
+	GameProperties []GamePropertyField `json:"gameProperties,omitempty"`
 }
 
 // Plugin is the minimum identity the Core must know. Domain contracts (store,

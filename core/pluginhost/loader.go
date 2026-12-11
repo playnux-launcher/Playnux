@@ -20,8 +20,10 @@ type LoadedPlugin struct {
 // LoadFailure describes a file that could not be loaded. The application keeps
 // starting with the plugins that worked.
 type LoadFailure struct {
-	Path string
-	Err  error
+	Path     string
+	PluginID string
+	Name     string
+	Err      error
 }
 
 // DefaultDir returns where Playnux looks for downloaded plugins.

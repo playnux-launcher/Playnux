@@ -88,3 +88,8 @@ func (c *App) GetGame(ctx context.Context, id string) (*models.Game, error) {
 	}
 	return c.withVariants(ctx, game), nil
 }
+
+// RecordGameSession persists playtime detected by the local process monitor.
+func (c *App) RecordGameSession(ctx context.Context, id string, seconds uint64, newSession bool) error {
+	return c.db.RecordGameSession(ctx, id, seconds, newSession)
+}

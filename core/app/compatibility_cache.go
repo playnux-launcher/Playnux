@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/playnux/core/pluginapi"
@@ -19,6 +20,19 @@ type compatibilityCachePolicy interface {
 	CompatibilityCacheTTL() time.Duration
 }
 
+type compatibilityPluginPanic struct{ value any }
+
+func (e compatibilityPluginPanic) Error() string { return fmt.Sprintf("plugin crashed: %v", e.value) }
+
+func safeCompatibilityLookup(plugin pluginapi.CompatibilityPlugin, ctx context.Context, game pluginapi.GameRef) (values map[string]any, err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = compatibilityPluginPanic{value: recovered}
+		}
+	}()
+	return plugin.Lookup(ctx, game)
+}
+
 type cachedCompatibility struct {
 	Version    string         `json:"version"`
 	Game       [32]byte       `json:"game"`
@@ -32,7 +46,7 @@ func (c *App) lookupCompatibility(
 ) (values map[string]any, checkedAt *time.Time, stale bool, err error) {
 	policy, ok := plugin.(compatibilityCachePolicy)
 	if !ok || policy.CompatibilityCacheTTL() <= 0 {
-		values, err = plugin.Lookup(ctx, game)
+		values, err = safeCompatibilityLookup(plugin, ctx, game)
 		return values, nil, false, err
 	}
 	gameJSON, _ := json.Marshal(game)
@@ -71,8 +85,9 @@ func (c *App) refreshCompatibility(
 	ctx context.Context, plugin pluginapi.CompatibilityPlugin, manifest pluginapi.Manifest, game pluginapi.GameRef,
 	cached cachedCompatibility,
 ) (map[string]any, error) {
-	values, err := plugin.Lookup(ctx, game)
+	values, err := safeCompatibilityLookup(plugin, ctx, game)
 	if err != nil {
+		c.disablePlugin(manifest.ID, manifest.Name, err)
 		if !cached.CheckedAt.IsZero() {
 			cached.RetryAfter = time.Now().Add(compatibilityRetryDelay)
 			writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)

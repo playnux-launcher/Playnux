@@ -5,11 +5,13 @@ import "context"
 // GameRef is the game as seen by a compatibility plugin. The plugin receives
 // only the public library data; credentials stay in the Core.
 type GameRef struct {
-	ID        string
-	PluginID  string
-	GameID    string
-	Name      string
-	Platforms []string
+	ID           string
+	PluginID     string
+	GameID       string
+	Name         string
+	Platforms    []string
+	SteamAppID   string
+	SteamAppName string
 }
 
 // CompatibilityPlugin attaches external data to a game's details screen.

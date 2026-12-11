@@ -82,7 +82,7 @@ func (c *App) AddLocalApps(ctx context.Context, ids []string) ([]*models.Game, e
 		return nil, err
 	}
 	local.SetSelection(selection)
-	return c.manager.Sync(ctx, storeID)
+	return c.SyncStore(ctx, storeID)
 }
 
 func (c *App) saveSelection(ctx context.Context, selection []string) error {

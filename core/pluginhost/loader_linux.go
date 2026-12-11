@@ -31,7 +31,11 @@ func LoadDir(dir string, filesystem pluginapi.FileSystem) ([]LoadedPlugin, []Loa
 	for _, path := range paths {
 		item, err := loadPlugin(path, filesystem)
 		if err != nil {
-			failures = append(failures, LoadFailure{Path: path, Err: err})
+			failure := LoadFailure{Path: path, PluginID: pluginIDFromPath(path), Name: pluginIDFromPath(path), Err: err}
+			if manifest, manifestErr := ReadManifestFile(filepath.Join(filepath.Dir(path), "plugin.json")); manifestErr == nil {
+				failure.PluginID, failure.Name = manifest.ID, manifest.Name
+			}
+			failures = append(failures, failure)
 			continue
 		}
 		id := item.Plugin.Manifest().ID
@@ -66,6 +70,13 @@ func pluginPaths(dir string) ([]string, error) {
 	}
 	sort.Strings(paths)
 	return paths, nil
+}
+
+func pluginIDFromPath(path string) string {
+	if filepath.Base(path) == "plugin.so" {
+		return filepath.Base(filepath.Dir(path))
+	}
+	return strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 }
 
 func loadPlugin(path string, filesystem pluginapi.FileSystem) (item LoadedPlugin, err error) {
