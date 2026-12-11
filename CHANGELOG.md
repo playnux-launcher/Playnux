@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2-alpha — Alpha
+
+- Replace the old P mark in the in-app Playnux header with the current logo.
+
 ## 0.2.1-alpha — Alpha
 
 ### Stability and installs
