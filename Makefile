@@ -101,7 +101,7 @@ sync-version:
 build-ui: sync-version check-ui-deps
 	@echo "▶ Compiling Playnux native binary (GTK3)..."
 	@mkdir -p $(BUILD_DIR)
-	@cd $(UI_DIR) && GOFLAGS="-tags=gtk3,production" go build -o ../$(BUILD_DIR)/$(APP_NAME) .
+	@cd $(UI_DIR) && GOFLAGS="-trimpath -tags=gtk3,production" go build -o ../$(BUILD_DIR)/$(APP_NAME) .
 	@echo "✓ Binary generated at $(BUILD_DIR)/$(APP_NAME)"
 
 # ── Full Build ───────────────────────────────────────────────────────────────
