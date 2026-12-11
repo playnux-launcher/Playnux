@@ -59,7 +59,9 @@ function slotContainer(container: HTMLElement, slot: string, reserved: Set<strin
 
 function renderField(blockID: string, field: CompatibilityField, runtime: string): HTMLElement | null {
   if (blockID === "protondb" && field.key === "protondb") {
-    return renderProtonCard(field.value as ProtonIntelligence, runtime);
+    const intelligence = field.value as ProtonIntelligence;
+    if (!intelligence?.app_id && !intelligence?.available && !runtime) return null;
+    return renderProtonCard(intelligence, runtime);
   }
   if (blockID === "anticheat" && field.key === "anticheat") {
     return renderAntiCheatBanner(field.value as AntiCheatInfo);

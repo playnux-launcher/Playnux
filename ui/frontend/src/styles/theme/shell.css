@@ -43,11 +43,11 @@
 }
 .system-menu-button:hover,
 .system-menu-button[aria-expanded="true"] { background: var(--tint); border-color: var(--border); }
-.system-brand { display: inline-flex; align-items: center; gap: .02em; }
+.system-brand { display: inline-flex; align-items: center; gap: .02em; font-size: 1.2em; letter-spacing: .015em; }
 .system-logo-mark {
   display: block;
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   object-fit: contain;
   filter: brightness(0) invert(1);
 }

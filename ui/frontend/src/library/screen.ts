@@ -38,7 +38,6 @@ import {
   detailsLogo,
   detailsPlaceholder,
   detailsPlay,
-  detailsScores,
   detailsUninstall,
   detailsTitle,
   detailsTrailer,
@@ -60,7 +59,6 @@ import {
   emptyAction,
   emptyText,
   emptyTitle,
-  filterButtons,
   gameCount,
   gameGrid,
   gridView,
@@ -74,10 +72,13 @@ import { installGame, launchGame, setUninstallButton, uninstallGame } from "./li
 
 const FILTER_TITLES: Record<string, string> = {
   all: t("All games"),
-  installed: t("Installed"),
+  installed: t("Ready to play"),
   favorites: t("Favorites"),
   recent: t("Recent"),
 };
+const detailsRows = new Map<string, HTMLDivElement>();
+let detailsIconObserver: IntersectionObserver | null = null;
+let detailsSelectionTimer = 0;
 
 // ── Header and empty state ──────────────────────────────────────────────────
 
@@ -111,12 +112,15 @@ export function updateSectionTitle(): void {
   sectionTitle.textContent = origin ? `${title} · ${origin}` : title;
 }
 
+// The list rail owns the filters: the installed toggle and the favorites icon.
+// The store dropdown reads `state.activeFilter` through sourceFilter instead.
 export function updateFilterButtons(): void {
-  for (const button of filterButtons) {
-    const active = (button.dataset.filter || "all") === state.activeFilter;
-    button.classList.toggle("is-active", active);
-    button.setAttribute("aria-pressed", String(active));
-  }
+  const installed = document.querySelector<HTMLButtonElement>("#details-installed");
+  const active = state.activeFilter === "installed";
+  installed?.classList.toggle("is-active", active);
+  installed?.setAttribute("aria-pressed", String(active));
+  document.querySelector<HTMLButtonElement>("#details-favorites")
+    ?.setAttribute("aria-pressed", String(state.activeFilter === "favorites"));
 }
 
 function updateEmpty(games: Game[]): void {
@@ -273,6 +277,11 @@ function renderDetailsList(): void {
   if (state.viewMode !== "details") return;
   detailsCount.textContent = state.visibleGames.length === 1 ? "1" : String(state.visibleGames.length);
   if (state.visibleGames.length === 0) {
+    for (const row of detailsRows.values()) {
+      const image = row.querySelector(".details-row-thumb img");
+      if (image) detailsIconObserver?.unobserve(image);
+    }
+    detailsRows.clear();
     const message = document.createElement("p");
     message.className = "details-list-empty";
     message.textContent = t("No games to display.");
@@ -281,73 +290,137 @@ function renderDetailsList(): void {
   }
 
   const nodes: HTMLElement[] = [];
+  const visibleIDs = new Set<string>();
   for (const game of state.visibleGames) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "details-row";
-    button.dataset.gameId = game.id;
-    button.style.setProperty("--custom-contextmenu-data", game.id);
-    button.classList.toggle("is-selected", state.detailsGame?.id === game.id);
-    button.classList.toggle("is-uninstalled", !game.is_installed);
-    button.setAttribute("aria-label", t("View {0}", game.name));
-    button.title = game.name;
-
-    const thumb = document.createElement("span");
-    thumb.className = "details-row-thumb";
-    const imageSource = remoteImage(game.icon);
-    if (imageSource) {
-      const image = document.createElement("img");
-      image.alt = "";
-      image.loading = "lazy";
-      setArtworkImage(image, imageSource, "icon");
-      image.addEventListener("error", () => {
-        image.remove();
-        thumb.textContent = initials(game.name);
-      });
-      thumb.append(image);
-    } else {
-      thumb.textContent = initials(game.name);
-    }
-
-    const copy = document.createElement("span");
-    copy.className = "details-row-copy";
-    const name = document.createElement("strong");
-    name.textContent = game.name;
-    const meta = document.createElement("span");
-    meta.textContent = [sourceLabel(game), formatPlaytime(game.playtime)].filter(Boolean).join(" · ");
-    copy.append(name, meta);
-
-    const favorite = document.createElement("span");
-    favorite.className = "details-row-favorite";
-    favorite.textContent = "★";
-    favorite.hidden = !game.favorite;
-    favorite.title = t("Favorite");
-    favorite.setAttribute("role", "img");
-    favorite.setAttribute("aria-label", t("Favorite"));
-
-    const pip = document.createElement("span");
-    pip.className = "details-row-pip";
-    pip.hidden = !game.is_installed;
-    pip.title = t("Installed");
-
-    button.setAttribute("aria-pressed", String(state.detailsGame?.id === game.id));
-    button.append(thumb, copy, favorite, pip);
-    button.addEventListener("click", () => {
-      void selectDetails(game);
-    });
-    const row = document.createElement("div");
-    row.className = "details-row-item";
-    const more = document.createElement("button");
-    more.className = "details-row-more";
-    more.type = "button";
-    more.textContent = "⋯";
-    more.setAttribute("aria-label", t("Actions for {0}", game.name));
-    more.setAttribute("aria-controls", "library-row-menu");
-    more.addEventListener("click", () => openLibraryRowMenu(more, game));
-    row.append(button, more);
+    visibleIDs.add(game.id);
+    const row = detailsRows.get(game.id) || createDetailsListRow(game.id);
+    updateDetailsListRow(row, game);
+    detailsRows.set(game.id, row);
     nodes.push(row);
   }
-  detailsList.replaceChildren(...nodes);
+  for (const [id, row] of detailsRows) {
+    if (visibleIDs.has(id)) continue;
+    const image = row.querySelector(".details-row-thumb img");
+    if (image) detailsIconObserver?.unobserve(image);
+    row.remove();
+    detailsRows.delete(id);
+  }
+  if (nodes.length !== detailsList.children.length
+    || nodes.some((node, index) => detailsList.children[index] !== node)) {
+    detailsList.replaceChildren(...nodes);
+  }
+}
+
+function createDetailsListRow(gameID: string): HTMLDivElement {
+  const row = document.createElement("div");
+  row.className = "details-row-item";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "details-row";
+  button.dataset.gameId = gameID;
+  button.style.setProperty("--custom-contextmenu-data", gameID);
+  button.addEventListener("click", () => {
+    const game = state.visibleGames.find((item) => item.id === gameID);
+    if (game) void selectDetails(game);
+  });
+
+  const thumb = document.createElement("span");
+  thumb.className = "details-row-thumb";
+  const copy = document.createElement("span");
+  copy.className = "details-row-copy";
+  copy.append(document.createElement("strong"), document.createElement("span"));
+  const favorite = document.createElement("span");
+  favorite.className = "details-row-favorite";
+  favorite.textContent = "★";
+  favorite.title = t("Favorite");
+  favorite.setAttribute("role", "img");
+  favorite.setAttribute("aria-label", t("Favorite"));
+  favorite.setAttribute("role", "img");
+  favorite.setAttribute("aria-label", t("Favorite"));
+  const pip = document.createElement("span");
+  pip.className = "details-row-pip";
+  pip.title = t("Installed");
+  button.append(thumb, copy, favorite, pip);
+  row.append(button);
+
+  const more = document.createElement("button");
+  more.className = "details-row-more";
+  more.type = "button";
+  more.textContent = "⋯";
+  more.setAttribute("aria-controls", "library-row-menu");
+  more.setAttribute("aria-controls", "library-row-menu");
+  more.addEventListener("click", () => {
+    const game = state.visibleGames.find((item) => item.id === gameID);
+    if (game) openLibraryRowMenu(more, game);
+  });
+  row.append(more);
+  return row;
+}
+
+function observeDetailsIcon(image: HTMLImageElement): void {
+  if (typeof IntersectionObserver !== "function") {
+    setArtworkImage(image, image.dataset.iconSource, "icon");
+    return;
+  }
+  if (!detailsIconObserver) {
+    detailsIconObserver = new IntersectionObserver((entries, observer) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const target = entry.target as HTMLImageElement;
+        observer.unobserve(target);
+        if (target.isConnected && target.dataset.iconSource) {
+          setArtworkImage(target, target.dataset.iconSource, "icon");
+        }
+      }
+    }, { root: detailsList, rootMargin: "180px 0px" });
+  }
+  detailsIconObserver.observe(image);
+}
+
+function updateDetailsListRow(row: HTMLDivElement, game: Game): void {
+  const button = row.querySelector<HTMLButtonElement>(".details-row")!;
+  const thumb = row.querySelector<HTMLElement>(".details-row-thumb")!;
+  const copy = row.querySelector<HTMLElement>(".details-row-copy")!;
+  const favorite = row.querySelector<HTMLElement>(".details-row-favorite")!;
+  const pip = row.querySelector<HTMLElement>(".details-row-pip")!;
+  const more = row.querySelector<HTMLButtonElement>(".details-row-more")!;
+  const selected = state.detailsGame?.id === game.id;
+  button.classList.toggle("is-selected", selected);
+  button.classList.toggle("is-uninstalled", !game.is_installed);
+  button.setAttribute("aria-label", t("View {0}", game.name));
+  button.setAttribute("aria-pressed", String(selected));
+  button.title = game.name;
+  const imageSource = remoteImage(game.icon);
+  let image = thumb.querySelector<HTMLImageElement>("img");
+  if (!imageSource) {
+    if (image) detailsIconObserver?.unobserve(image);
+    thumb.dataset.iconFailedSource = "";
+    thumb.replaceChildren(document.createTextNode(initials(game.name)));
+  } else if (thumb.dataset.iconFailedSource === imageSource) {
+    thumb.replaceChildren(document.createTextNode(initials(game.name)));
+  } else if (!image || image.dataset.iconSource !== imageSource) {
+    if (image) detailsIconObserver?.unobserve(image);
+    image = document.createElement("img");
+    image.alt = "";
+    image.loading = "lazy";
+    image.decoding = "async";
+    image.dataset.iconSource = imageSource;
+    const iconImage = image;
+    iconImage.addEventListener("error", () => {
+      if (iconImage.dataset.iconSource !== imageSource) return;
+      thumb.dataset.iconFailedSource = imageSource;
+      thumb.replaceChildren(document.createTextNode(initials(game.name)));
+    }, { once: true });
+    thumb.dataset.iconFailedSource = "";
+    thumb.replaceChildren(image);
+    observeDetailsIcon(image);
+  }
+  const [name, meta] = [...copy.children] as HTMLElement[];
+  name.textContent = game.name;
+  meta.textContent = [sourceLabel(game), formatPlaytime(game.playtime)].filter(Boolean).join(" · ");
+  favorite.hidden = !game.favorite;
+  more.setAttribute("aria-label", t("Actions for {0}", game.name));
+  pip.hidden = !game.is_installed;
 }
 
 function ensureDetailsSelection(): void {
@@ -478,7 +551,7 @@ function renderOrigins(): void {
     }
   }
   const entries = Array.from(origins).sort((a, b) => a[1].localeCompare(b[1], language));
-  sourceFilter.replaceChildren(new Option(t("All sources"), ""), ...entries.map(([id, label]) => new Option(label, id)));
+  sourceFilter.replaceChildren(new Option(t("All stores"), ""), ...entries.map(([id, label]) => new Option(label, id)));
   sourceFilter.value = origins.has(selected) ? selected : "";
 }
 
@@ -500,21 +573,28 @@ function filterSearchResults(games: Game[], filter: string): Game[] {
 
 export async function selectDetails(game: Game, fetch = true): Promise<void> {
   state.detailsGame = game;
-  renderDetails();
   renderDetailsList();
   if (!fetch || state.viewMode !== "details") {
+    window.clearTimeout(detailsSelectionTimer);
+    detailsSelectionTimer = 0;
+    renderDetails();
     return;
   }
-  try {
-    const full = await HostService.GetGame(game.id);
-    if (full && state.detailsGame?.id === game.id) {
-      state.detailsGame = full;
-      renderDetails();
-      renderDetailsList();
-    }
-  } catch {
-    // The summary already has enough for the panel.
-  }
+  window.clearTimeout(detailsSelectionTimer);
+  detailsSelectionTimer = window.setTimeout(() => {
+    detailsSelectionTimer = 0;
+    if (state.detailsGame?.id !== game.id) return;
+    renderDetails();
+    void HostService.GetGame(game.id).then((full) => {
+      if (full && state.detailsGame?.id === game.id) {
+        state.detailsGame = full;
+        renderDetails();
+        renderDetailsList();
+      }
+    }).catch(() => {
+      // The summary already has enough for the panel.
+    });
+  }, 50);
 }
 
 /** Keeps the details and drawer trailers in step with the current panel. */
@@ -523,27 +603,6 @@ export function refreshBackgroundTrailers(): void {
   const drawerOpen = drawer.classList.contains("is-open");
   detailsTrailer.set(state.detailsGame, enabled && state.viewMode === "details" && !drawerOpen);
   drawerTrailer.set(state.selectedGame, enabled && drawerOpen);
-}
-
-function renderDetailsScores(game: Game): void {
-  const scores: [string, number][] = [
-    [t("Critics"), game.critic_score],
-    [t("Community"), game.community_score],
-    [t("Your score"), game.user_score],
-  ].filter((entry): entry is [string, number] => typeof entry[1] === "number" && Number.isFinite(entry[1]));
-  detailsScores.hidden = scores.length === 0;
-  detailsScores.replaceChildren(...scores.map(([label, value]) => {
-    const chip = document.createElement("div");
-    chip.className = "hero-score";
-    chip.dataset.score = value >= 75 ? "positive" : value >= 50 ? "mixed" : "negative";
-    chip.title = t("{0}: {1}/100", label, value);
-    const number = document.createElement("strong");
-    number.textContent = String(value);
-    const caption = document.createElement("span");
-    caption.textContent = label;
-    chip.append(number, caption);
-    return chip;
-  }));
 }
 
 export function renderDetails(): void {
@@ -555,8 +614,6 @@ export function renderDetails(): void {
     detailsBody.hidden = true;
     detailsBg.removeAttribute("src");
     detailsTrailer.stop();
-    detailsScores.hidden = true;
-    detailsScores.replaceChildren();
     renderCompatibility(detailsCompatibility, null, detailsDescription);
     return;
   }
@@ -581,19 +638,28 @@ export function renderDetails(): void {
   const previousLogo = detailsLogo.getAttribute("src");
   detailsLogo.onload = () => {
     detailsLogo.hidden = false;
+    detailsLogo.classList.remove("is-loading");
     detailsTitle.hidden = true;
   };
   detailsLogo.onerror = () => {
+    detailsLogo.classList.remove("is-loading");
     detailsLogo.hidden = true;
     detailsTitle.hidden = false;
   };
+  const hasLogo = Boolean(game.logo_image);
+  detailsLogo.classList.toggle("is-loading", hasLogo);
+  detailsLogo.hidden = !hasLogo;
+  detailsTitle.hidden = hasLogo;
   setArtworkImage(detailsLogo, game.logo_image, "logo");
   detailsLogo.alt = game.name;
-  if (!game.logo_image || detailsLogo.getAttribute("src") !== previousLogo) {
-    detailsLogo.hidden = !game.logo_image || !detailsLogo.complete || !detailsLogo.naturalWidth;
-    detailsTitle.hidden = !detailsLogo.hidden;
+  if (hasLogo && detailsLogo.getAttribute("src") === previousLogo && detailsLogo.complete && detailsLogo.naturalWidth) {
+    detailsLogo.hidden = false;
+    detailsLogo.classList.remove("is-loading");
+    detailsTitle.hidden = true;
+  } else if (!hasLogo) {
+    detailsLogo.hidden = true;
+    detailsTitle.hidden = false;
   }
-  renderDetailsScores(game);
 
   const launchable = canLaunch(game);
   detailsPlay.disabled = state.launching || state.installing;
@@ -625,6 +691,14 @@ export function renderDetails(): void {
     return stat;
   }));
   setUninstallButton(detailsUninstall, game);
+
+  // The heart in the play row is the game's favorite toggle, like the Steam
+  // library keeps beside Play.
+  const detailsFavorite = byId<HTMLButtonElement>("details-favorite");
+  const favoriteLabel = game.favorite ? t("Remove from favorites") : t("Add to favorites");
+  detailsFavorite.setAttribute("aria-pressed", String(Boolean(game.favorite)));
+  detailsFavorite.title = favoriteLabel;
+  detailsFavorite.setAttribute("aria-label", favoriteLabel);
 
   renderGameInformation(game, detailsDescription, detailsFacts, byId("details-tags"));
 

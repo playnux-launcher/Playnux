@@ -2,7 +2,8 @@
    and the hero (details.css). A theme may rewrite this layout to move the list
    below the hero, hide it, or change its width. */
 .details-view {
-  --details-sidebar-default: 236px;
+  /* The rail follows the text scale, so 4K windows do not squeeze the names. */
+  --details-sidebar-default: max(236px, 14.75rem);
   display: grid;
   grid-template-columns: min(var(--details-sidebar-width, var(--details-sidebar-default)), 45%) 5px minmax(0, 1fr);
   flex: 1;

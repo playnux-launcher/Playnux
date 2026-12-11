@@ -4,11 +4,24 @@ const params = new URLSearchParams(location.search);
 const steamPreview = ["steam", "steam-like", "steam-theme"].includes(params.get("theme") ?? "");
 const empty = params.has("empty");
 const savedLanguage = localStorage.getItem("playnux:language") || "en";
+// The SDK's theme templates are served straight from the checkout, so a query
+// parameter picks one without installing it.
+const exampleThemes = [
+  { id: "theme-example", name: "Example Theme", folder: "example-theme", surface: "both" },
+  { id: "minimal-theme", name: "Minimal Theme", folder: "minimal-theme", surface: "app" },
+  { id: "minimal-big-picture", name: "Minimal Big Picture", folder: "minimal-big-picture", surface: "big-picture" },
+] as const;
+const exampleByID = (id: string | null) => exampleThemes.find((theme) => theme.id === id);
+// `?theme=` picks a library theme; `?big-picture=` picks the Big Picture one.
+const requested = exampleByID(params.get("theme"));
+const libraryExample = requested && requested.surface !== "big-picture" ? requested.id : "";
+const bigPictureExample = exampleByID(params.get("big-picture"))?.id
+  ?? (requested?.surface === "big-picture" ? requested.id : "");
 let settings: UISettingsLike = {
   ...DEFAULT_UI_SETTINGS,
   language: savedLanguage,
-  theme: params.get("theme") === "theme-example" ? "theme-example"
-    : steamPreview ? "theme-steam-theme" : DEFAULT_UI_SETTINGS.theme,
+  theme: libraryExample || (steamPreview ? "theme-steam-theme" : DEFAULT_UI_SETTINGS.theme),
+  big_picture_theme: bigPictureExample || DEFAULT_UI_SETTINGS.big_picture_theme,
   font_scale: Number(params.get("scale")) || DEFAULT_UI_SETTINGS.font_scale,
 };
 let librarySettings = { unify: true, priority: ["steam", "gog", "linux"] };
@@ -246,21 +259,22 @@ const entries = [
   ["protondb", "ProtonDB", "metadata", "See community compatibility reports for Linux and Steam Deck."],
   ["session-notes", "Session Notes", "misc", "Keep small notes alongside the games in your library."],
   ["steam-theme", "Steam-like", "theme", "A recreation of the Steam client for the library and Big Picture."],
-  ["playnite-light", "Playnite Light", "theme", "A light palette with neutral surfaces."],
 ];
 const catalog = entries.map(([id, name, category, description]) => ({
   id, name, category, description,
   version: id === "steam" ? "1.2.0" : id === "steam-theme" ? "2.2.2" : "1.0.0",
   author: id === "session-notes" ? "Community" : "Playnux Team",
-  installed: ["steam", "igdb", "protondb", "playnite-light", "steam-theme"].includes(id),
+  installed: ["steam", "igdb", "protondb", "steam-theme"].includes(id),
   installed_version: id === "steam" ? "1.1.0" : "",
   updated: "2026-12-04",
   update_available: id === "steam",
 }));
 const themes = [
   { id: "theme-playnite-dark", name: "Playnux Dark", surface: "both", builtin: true },
-  { id: "theme-example", name: "Example Theme", surface: "both", builtin: false,
-    entry: "/__playnux-preview/frontend/index.html" },
+  ...exampleThemes.map((theme) => ({
+    id: theme.id, name: theme.name, surface: theme.surface, builtin: false,
+    entry: `/__playnux-preview/frontend/${theme.folder}/index.html`,
+  })),
   ...catalog.filter((item) => item.category === "theme" && item.installed).map((item) => ({
     id: `theme-${item.id}`, name: item.name, builtin: false, surface: "both",
     stylesheet: `/__playnux-preview/theme/${item.id}.css`,

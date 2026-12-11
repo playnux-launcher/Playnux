@@ -76,3 +76,12 @@ body.no-transitions :is(.hero-art img, .big-logo) { filter: none; }
 /* Deep Sleep pauses the app animations but keeps its own pulse running. */
 html[data-deep-sleep] * { animation-play-state: paused !important; transition: none !important; }
 html[data-deep-sleep] .sleep-pulse { animation-play-state: running !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}

@@ -1,9 +1,11 @@
-/* The details view hero: background artwork or trailer, logo, title, the score
-   badge, the action bar with the game stats, and the two content columns. A
+/* The details view hero: background artwork or trailer, logo, title, the action
+   bar with the game stats, and the two content columns. A
    theme may rewrite this file, including the hero height and the position of
    every element, because the view belongs to the theme. */
 .details-hero {
-  --hero-height: clamp(14rem, 32vh, 21rem);
+  /* Give the artwork a taller viewport so cover/banner art loses less top and
+     bottom content when it is cropped to the app window's aspect ratio. */
+  --hero-height: clamp(18.5rem, 42.2vh, 27.7rem);
   container-type: inline-size;
   position: relative;
   min-width: 0;
@@ -44,7 +46,7 @@
 .hero-body {
   position: relative;
   z-index: 1;
-  max-width: 1240px;
+  max-width: 78rem;
   min-height: 100%;
   margin: 0 auto;
   padding: 0 42px 46px;
@@ -58,14 +60,17 @@
   min-height: calc(var(--hero-height) - 2.25rem);
   padding-top: 2rem;
 }
-.hero-art { display: flex; align-items: flex-end; min-height: 86px; }
+.hero-art { display: flex; align-items: flex-end; min-height: 112px; }
 .hero-art img {
-  width: min(320px, 78%);
-  height: clamp(58px, 11vh, 100px);
+  width: min(420px, 78%);
+  height: clamp(76px, 14.3vh, 130px);
   object-fit: contain;
   object-position: left bottom;
   filter: drop-shadow(0 8px 22px var(--shadow-color));
+  opacity: 1;
+  transition: opacity .18s ease;
 }
+.hero-art img.is-loading { opacity: 0; }
 .hero-art h1 {
   margin: 0;
   color: var(--bright);
@@ -76,29 +81,8 @@
   text-shadow: var(--text-shadow);
 }
 
-/* Review scores next to the title, each one a small badge like the store
-   score in the reference. Colors are state tokens, never literals. */
-.hero-scores { display: flex; flex-wrap: wrap; gap: .4rem; }
-.hero-score {
-  display: grid;
-  gap: .1rem;
-  min-width: 3.4rem;
-  padding: .32rem .55rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--panel-strong) 82%, transparent);
-}
-.hero-score strong { color: var(--bright); font-size: 1.05rem; line-height: 1; }
-.hero-score span { color: var(--muted); font-size: var(--font-2xs); letter-spacing: .07em; text-transform: uppercase; }
-.hero-score[data-score="positive"] strong { color: var(--success-text); }
-.hero-score[data-score="positive"] { border-color: var(--success-border); }
-.hero-score[data-score="mixed"] strong { color: var(--warning-text); }
-.hero-score[data-score="mixed"] { border-color: var(--warning-border); }
-.hero-score[data-score="negative"] strong { color: var(--danger-text); }
-.hero-score[data-score="negative"] { border-color: var(--danger-border); }
-
-/* The action bar below the artwork, full width of the content column: the
-   primary actions on the left and one stat block per fact on the right. */
+/* The action bar below the artwork, like the Steam one: Play first, the facts
+   right after it, and the square icon buttons on the right. */
 .hero-playbar {
   display: flex;
   align-items: center;
@@ -141,8 +125,30 @@
 .play-button.is-install:hover { border-color: var(--bright); background: var(--tint); }
 .play-button:disabled, .play-button.is-disabled { background: var(--panel-soft); color: var(--muted); box-shadow: none; cursor: not-allowed; }
 
-.details-stats { display: flex; flex-wrap: wrap; margin: 0; }
+.details-stats { display: flex; flex-wrap: wrap; margin: 0 auto; }
 .details-stats:empty { display: none; }
+
+/* Square icon buttons: properties and favorite, the same pair the Steam
+   library keeps at the right end of the play row. */
+.hero-icon-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.hero-icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 2.35rem;
+  height: 2.35rem;
+  padding: 0;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  background: var(--control-bg);
+  color: var(--text);
+  cursor: pointer;
+  transition: background-color .14s ease, color .14s ease, border-color .14s ease;
+}
+.hero-icon-button svg { width: 1.1rem; height: 1.1rem; fill: currentColor; }
+.hero-icon-button:hover,
+.hero-icon-button:focus-visible { border-color: var(--control-border-hover); background: var(--control-bg-hover); color: var(--bright); }
+.hero-icon-button[aria-pressed="true"] { border-color: var(--bright); color: var(--bright); }
+.hero-icon-button:disabled { opacity: .5; cursor: not-allowed; }
 .details-stats > div {
   padding: 0 clamp(.7rem, 1.8vw, 1.3rem);
   border-left: 1px solid var(--border-soft);

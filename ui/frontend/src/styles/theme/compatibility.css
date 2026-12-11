@@ -85,12 +85,15 @@
   font-size: var(--font-xs);
 }
 
+/* The chips live in the technical sheet, under the game facts. */
 .details-hero .compatibility-banners {
   position: relative;
   z-index: 3;
   inset: auto;
   flex-wrap: wrap;
-  margin-top: .55rem;
+  margin-top: .85rem;
+  padding-top: .75rem;
+  border-top: 1px solid var(--border-soft);
 }
 .details-hero .compatibility-banners .compat-tooltip { right: auto; left: 0; }
 

@@ -16,10 +16,6 @@ function names(values: string[] | null | undefined): string {
   return [...new Set(values?.map((value) => value.trim()).filter(Boolean))].join(", ");
 }
 
-function score(value: number | null | undefined): string {
-  return typeof value === "number" && Number.isFinite(value) ? `${value}/100` : "";
-}
-
 export function renderGameInformation(game: Game, description: HTMLElement, sheet: HTMLElement, tags: HTMLElement): void {
   description.textContent = plainText(game.description) || t("No description available.");
   const tagNames = [...new Set(game.tags?.map((value) => value.trim()).filter(Boolean))];
@@ -46,11 +42,6 @@ export function renderGameInformation(game: Game, description: HTMLElement, shee
       [t("Features"), names(game.features)],
       [t("Categories"), names(game.categories)],
       [t("Version"), game.version],
-    ] },
-    { title: t("Ratings"), entries: [
-      [t("Critics"), score(game.critic_score)],
-      [t("Community"), score(game.community_score)],
-      [t("Your score"), score(game.user_score)],
     ] },
     { title: t("In your library"), entries: [
       [t("Source"), sourceLabel(game)],

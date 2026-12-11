@@ -7,7 +7,7 @@ const artTypes: Record<string, string> = {
   png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
   webp: "image/webp", gif: "image/gif", avif: "image/avif",
 };
-const themeFiles = new Set(["steam-theme", "playnite-light"]);
+const themeFiles = new Set(["steam-theme"]);
 const themeTypes: Record<string, string> = {
   html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8",
   css: "text/css; charset=utf-8", json: "application/json",
@@ -32,16 +32,30 @@ export function browserPreview(): Plugin {
     configureServer(server) {
       server.middlewares.use("/__playnux-preview/frontend", async (request, response) => {
         const files: Record<string, string> = {
-          "/index.html": "text/html", "/theme.css": "text/css", "/theme.js": "text/javascript",
+          html: "text/html", css: "text/css", js: "text/javascript", json: "application/json",
+          svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", webp: "image/webp",
         };
-        const name = request.url ?? "";
-        if (Object.hasOwn(files, name)) {
+        const path = decodeURIComponent((request.url ?? "").split("?")[0]);
+        // `/index.html` keeps serving the SDK's example theme; a nested
+        // `/<folder>/<file>` serves any other template, so the minimal
+        // examples run in the preview without being copied into the app.
+        const nested = /^\/([\w-]+)\/([\w][\w./-]*)$/.exec(path);
+        const folder = nested ? nested[1] : "example-theme";
+        const name = nested ? nested[2] : path.replace(/^\//, "");
+        const type = Object.hasOwn(files, name.split(".").pop() ?? "") ? files[name.split(".").pop() ?? ""] : "";
+        if (type && !name.split("/").includes("..")) {
           try {
-            const file = new URL(`../../../../Playnux-SDK/templates/example-theme${name}`, import.meta.url);
+            const file = new URL(`../../../../Playnux-SDK/templates/${folder}/${name}`, import.meta.url);
             const payload = await readFile(file);
-            response.setHeader("Content-Type", files[name]);
+            response.setHeader("Content-Type", type);
             response.setHeader("Access-Control-Allow-Origin", "null");
-            response.setHeader("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https: data:; base-uri 'none'");
+            // The sandbox gives the frame an opaque origin, so 'self' cannot
+            // match the shared runtime. The dev server origin takes the place
+            // of the `wails:` scheme the Core allows in production.
+            const origin = `http://${request.headers.host}`;
+            // Mirrors the Core's theme CSP, including inline code: the
+            // preview must not be stricter than the app a theme ships into.
+            response.setHeader("Content-Security-Policy", `sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-inline' ${origin}; style-src 'self' 'unsafe-inline' ${origin}; img-src 'self' https: data: blob:; font-src 'self' data:; media-src 'self' https: blob:; form-action 'none'; base-uri 'none'`);
             response.end(payload);
             return;
           } catch {

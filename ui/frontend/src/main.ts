@@ -14,6 +14,7 @@ import {
 } from "./theme/appearance";
 import { createThemeFrontend } from "./theme/frontend";
 import { createBigPicture } from "./library/big-picture";
+import { playQuasar, type QuasarTransition } from "./library/quasar-transition";
 import { setupSettings } from "./system/settings";
 import { installDeepSleep } from "./system/deep-sleep";
 import { setupGameProperties } from "./system/game-properties";
@@ -21,41 +22,30 @@ import { setupNotifications } from "./system/notifications";
 import { replayOnboarding, setupOnboarding } from "./system/onboarding";
 import { configureDetailsSidebar, configureGridCards } from "./library/library-layout";
 import { createManualAdd } from "./library/manual-add";
+import { setupLibraryEvents } from "./library/library-events";
+import { setupSystemMenu } from "./library/system-menu";
+import { setupPluginFailures } from "./system/plugin-failures";
+import { setupDebugHUD } from "./system/debug-hud";
 import { messageOf, showToast } from "./shared/feedback";
 import { language, translateStatic, t } from "./i18n";
 import { setupUpdates } from "./system/updates";
 import { configureRuntime } from "./app/runtime";
 import { pluginCapabilities, pluginSupports, state, themeCapabilities, themeOperation } from "./app/state";
 import {
-  bigPictureButton,
   bigPictureRoot,
   bigPictureTransition,
-  detailsPlay,
-  detailsUninstall,
   detailsView,
-  drawer,
-  drawerPlay,
-  drawerUninstall,
   empty,
-  emptyAction,
-  filterButtons,
   gameGrid,
-  gridZoom,
-  searchInput,
   sidebarToggle,
   skeleton,
-  sourceFilter,
-  viewModeButtons,
 } from "./app/elements";
 import {
-  closeDrawer,
-  loadGames,
   openDrawer,
   refreshBackgroundTrailers,
   reloadAll,
   renderDetails,
   renderDrawer,
-  renderGrid,
   renderLibrary,
   renderView,
   selectDetails,
@@ -68,6 +58,7 @@ import { installGame, launchGame, uninstallGame } from "./library/lifecycle";
 
 document.documentElement.lang = language;
 translateStatic(document.body);
+setupDebugHUD();
 
 // Notifications own their own dialog and list; the library only records errors.
 const recordGameError = setupNotifications(
@@ -79,8 +70,13 @@ const recordGameError = setupNotifications(
   byId<HTMLButtonElement>("notifications-close"),
 );
 
+const pluginFailures = setupPluginFailures({
+  reportPlugin: (pluginID) => settingsDialog.reportPlugin(pluginID),
+});
+
 let bigPictureCoverUsers = 0;
 let openingBigPicture = false;
+let activeQuasar: QuasarTransition | null = null;
 
 function bigPictureMotionEnabled(): boolean {
   return state.ui.transitions && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -88,10 +84,20 @@ function bigPictureMotionEnabled(): boolean {
 
 // showBigPictureCover resolves after the fade-in, not when the class changes.
 // The fullscreen call and the theme swap then happen behind an opaque layer.
-function showBigPictureCover(): Promise<void> {
+function showBigPictureCover(intro = false): Promise<void> {
   bigPictureCoverUsers++;
   if (!bigPictureMotionEnabled()) return Promise.resolve();
   bigPictureTransition.classList.add("is-visible");
+  // Entering the native screen plays the quasar intro from the design: the
+  // camera dives while the library is still visible, and the white flash is the
+  // cut. The swap happens at the flash peak, so no screen shows half-applied.
+  const bigPictureTheme = state.ui.big_picture_theme || state.ui.theme;
+  if (intro && bigPictureTheme === "theme-playnite-dark" && !themeFrontendURL(state.ui, true)) {
+    activeQuasar?.dispose();
+    activeQuasar = playQuasar(bigPictureTransition);
+    bigPictureTransition.classList.add("is-quasar");
+    return activeQuasar.peak;
+  }
   return new Promise((resolve) => {
     window.setTimeout(resolve, 180);
   });
@@ -99,12 +105,24 @@ function showBigPictureCover(): Promise<void> {
 
 function hideBigPictureCover(): void {
   bigPictureCoverUsers = Math.max(0, bigPictureCoverUsers - 1);
-  if (bigPictureCoverUsers === 0) bigPictureTransition.classList.remove("is-visible");
+  if (bigPictureCoverUsers > 0) return;
+  const quasar = activeQuasar;
+  activeQuasar = null;
+  if (!quasar) {
+    bigPictureTransition.classList.remove("is-visible");
+    return;
+  }
+  void quasar.done.then(() => {
+    quasar.dispose();
+    bigPictureTransition.classList.remove("is-quasar");
+    bigPictureTransition.classList.remove("is-visible");
+  });
 }
 
 const bigPicture = createBigPicture({
   root: bigPictureRoot,
   nativeFullscreen: import.meta.env.MODE !== "dev-view",
+  motionEnabled: bigPictureMotionEnabled,
   trailersEnabled: () => state.ui.big_picture_trailer,
   onEnter: syncThemeFrontend,
   useExternalView: () => Boolean(themeFrontendURL(state.ui, true)),
@@ -117,6 +135,9 @@ const bigPicture = createBigPicture({
   onError: (error) => showToast(t("Could not restore the window. {0}", messageOf(error)), true),
   onProperties: (game) => properties.open(game, "general"),
   onSettings: () => settingsDialog.open("appearance"),
+  // The library notifications live in the host dialog; the controller still
+  // closes it with B through the Big Picture action stream.
+  onNotifications: () => byId("notifications-open").click(),
   onInstall: (game) => {
     void installGame(game);
   },
@@ -146,6 +167,8 @@ const themeFrontend = createThemeFrontend(byId("theme-frontend"), {
   capabilities: themeCapabilities,
   operation: themeOperation,
   busy: () => state.launching || state.installing || Boolean(state.uninstallingGameID),
+  reducedMotion: () => !state.ui.transitions
+    || window.matchMedia("(prefers-reduced-motion: reduce)").matches,
   launch: (game) => launchGame(game, bigPicture.isOpen() ? "big" : "details"),
   install: installGame,
   uninstall: uninstallGame,
@@ -165,6 +188,18 @@ const themeFrontend = createThemeFrontend(byId("theme-frontend"), {
     if (dialog.open) dialog.close();
   },
   bigPicture: (open) => open ? openBigPicture() : bigPicture.close(),
+  themeFailed: (themeID, surface) => {
+    recordGameError(themeID, "Theme", "The theme did not initialize; Playnux reverted to the default interface.");
+    pluginFailures.show(themeID, themeID, t("Theme failed to load. Playnux restored the default interface."));
+    void HostService.GetUISettings().then(async (current) => {
+      const updated = { ...current };
+      if (surface === "big-picture") updated.big_picture_theme = "theme-playnite-dark";
+      else updated.theme = "theme-playnite-dark";
+      await HostService.SaveUISettings(updated);
+      state.ui = applyUISettings(updated);
+      syncThemeFrontend();
+    }).catch((error) => showToast(messageOf(error), true));
+  },
 });
 
 function syncThemeFrontend(): void {
@@ -191,12 +226,16 @@ async function openBigPicture(): Promise<void> {
     // Enter fullscreen and create the theme frame behind the host cover. Wait
     // for the theme's ready message before revealing it, so a slow package does
     // not show an empty frame. The native Big Picture resolves immediately.
-    await showBigPictureCover();
-    await bigPicture.open(state.visibleGames, state.detailsGame?.id || "");
+    await bigPicture.prepareOpen();
+    await showBigPictureCover(true);
+    // Enter on the game the user picked in the library, whichever pane holds
+    // the selection: the details page or the grid drawer.
+    await bigPicture.open(state.visibleGames, state.detailsGame?.id || state.selectedGame?.id || "");
     await themeFrontend.whenReady();
     await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     refreshBackgroundTrailers();
   } catch (error) {
+    if (!bigPicture.isOpen()) await bigPicture.cancelPreparedOpen();
     showToast(t("Could not enter full screen. {0}", messageOf(error)), true);
   } finally {
     hideBigPictureCover();
@@ -209,205 +248,20 @@ async function openBigPicture(): Promise<void> {
 function setupEventListeners(): void {
   configureDetailsSidebar(detailsView, sidebarToggle, () => setViewMode("details"));
   configureGridCards(gameGrid);
-  const sort = byId<HTMLSelectElement>("grid-sort");
-  const storedSort = localStorage.getItem("playnux:grid-sort");
-  if (storedSort && Array.from(sort.options).some((option) => option.value === storedSort)) sort.value = storedSort;
-  sort.addEventListener("change", () => {
-    localStorage.setItem("playnux:grid-sort", sort.value);
-    state.gridDirty = true;
-    renderGrid();
+  // Both setups run before the Settings dialog exists, so they receive a getter
+  // instead of the controller itself.
+  setupSystemMenu({
+    settings: () => settingsDialog,
+    manualAdd,
+    openBigPicture,
   });
-  document.querySelectorAll<HTMLElement>("[data-close-drawer]").forEach((control) => {
-    control.addEventListener("click", closeDrawer);
+  setupLibraryEvents({
+    settings: () => settingsDialog,
+    manualAdd,
+    openBigPicture,
+    bigPictureOpen: () => bigPicture.isOpen(),
   });
-
-  detailsPlay.addEventListener("click", () => {
-    if (!state.detailsGame) return;
-    if (state.detailsGame.is_installed) void launchGame(state.detailsGame, "details");
-    else void installGame(state.detailsGame);
-  });
-  detailsUninstall.addEventListener("click", () => {
-    if (state.detailsGame) void uninstallGame(state.detailsGame);
-  });
-
-  drawerPlay.addEventListener("click", () => {
-    if (!state.selectedGame) return;
-    if (state.selectedGame.is_installed) void launchGame(state.selectedGame, "drawer");
-    else void installGame(state.selectedGame);
-  });
-  drawerUninstall.addEventListener("click", () => {
-    if (state.selectedGame) void uninstallGame(state.selectedGame);
-  });
-  document.addEventListener("visibilitychange", refreshBackgroundTrailers);
-  document.addEventListener("playnux:media-visibility", refreshBackgroundTrailers);
-
-  bigPictureButton.addEventListener("click", openBigPicture);
-
-  for (const button of viewModeButtons) {
-    button.addEventListener("click", () => {
-      setViewMode(button.dataset.viewMode === "grid" ? "grid" : "details");
-    });
-  }
-
-  const applyZoom = (): void => {
-    document.documentElement.style.setProperty("--card-min", `${gridZoom.value}px`);
-    localStorage.setItem("playnux:zoom", gridZoom.value);
-  };
-  const storedZoom = localStorage.getItem("playnux:zoom");
-  if (storedZoom) {
-    gridZoom.value = storedZoom;
-  }
-  applyZoom();
-  gridZoom.addEventListener("input", applyZoom);
-
-  // System Menu Dropdown
-  const systemMenuTrigger = byId<HTMLButtonElement>("system-menu-trigger");
-  const systemMenuPopover = byId<HTMLElement>("system-menu-popover");
-
-  const toggleSystemMenu = (open?: boolean) => {
-    const isExpanded = systemMenuTrigger.getAttribute("aria-expanded") === "true";
-    const next = typeof open === "boolean" ? open : !isExpanded;
-    systemMenuTrigger.setAttribute("aria-expanded", String(next));
-    systemMenuPopover.hidden = !next;
-  };
-
-  systemMenuTrigger.addEventListener("click", (e) => {
-    e.stopPropagation();
-    toggleSystemMenu();
-  });
-
-  document.addEventListener("click", (e) => {
-    if (!systemMenuTrigger.contains(e.target as Node) && !systemMenuPopover.contains(e.target as Node)) {
-      toggleSystemMenu(false);
-    }
-  });
-
-  byId("menu-add-game").addEventListener("click", () => {
-    toggleSystemMenu(false);
-    manualAdd.open();
-  });
-  byId("menu-scan-local").addEventListener("click", () => {
-    toggleSystemMenu(false);
-    settingsDialog.open("stores", "linux");
-  });
-  byId("menu-scan-roms").addEventListener("click", () => {
-    toggleSystemMenu(false);
-    settingsDialog.open("stores", "emulation");
-  });
-  byId("menu-metadata").addEventListener("click", () => {
-    toggleSystemMenu(false);
-    settingsDialog.openMetadata();
-  });
-  byId("menu-plugins").addEventListener("click", () => {
-    toggleSystemMenu(false);
-    // Stores and metadata are plugins too, so one tab holds them all.
-    settingsDialog.open("plugins");
-  });
-  byId("menu-settings").addEventListener("click", () => {
-    toggleSystemMenu(false);
-    settingsDialog.open("appearance");
-  });
-  byId("menu-big-picture").addEventListener("click", () => {
-    toggleSystemMenu(false);
-    openBigPicture();
-  });
-
   manualAdd.setup();
-
-  byId("empty-source").addEventListener("click", () => settingsDialog.open("stores", "linux"));
-  byId("empty-plugins").addEventListener("click", () => settingsDialog.open("catalog"));
-  emptyAction.addEventListener("click", () => {
-    switch (state.emptyMode) {
-      case "clear":
-        searchInput.value = "";
-        state.searchQuery = "";
-        updateSectionTitle();
-        void loadGames(state.activeFilter, "");
-        break;
-      case "all":
-        state.activeFilter = "all";
-        sourceFilter.value = "";
-        updateFilterButtons();
-        updateSectionTitle();
-        void loadGames("all", "");
-        break;
-      case "manual":
-        manualAdd.open();
-        break;
-      default:
-        void reloadAll(true);
-    }
-  });
-
-  searchInput.addEventListener("input", () => {
-    state.searchQuery = searchInput.value;
-    updateSectionTitle();
-    window.clearTimeout(state.searchTimer);
-    state.searchTimer = window.setTimeout(() => {
-      void loadGames(state.activeFilter, state.searchQuery);
-    }, 180);
-  });
-
-  for (const button of filterButtons) {
-    button.addEventListener("click", () => {
-      state.activeFilter = button.dataset.filter || "all";
-      state.searchQuery = "";
-      searchInput.value = "";
-      window.clearTimeout(state.searchTimer);
-      updateFilterButtons();
-      updateSectionTitle();
-      void loadGames(state.activeFilter, "");
-    });
-  }
-
-  sourceFilter.addEventListener("change", () => {
-    window.clearTimeout(state.searchTimer);
-    void loadGames(state.activeFilter, state.searchQuery);
-  });
-
-  gameGrid.addEventListener("playnux:open", (event) => {
-    const game = (event as CustomEvent<Game>).detail;
-    if (game) {
-      void openDrawer(game);
-    }
-  });
-
-  gameGrid.addEventListener("playnux:play", (event) => {
-    const game = (event as CustomEvent<Game>).detail;
-    if (game) {
-      void launchGame(game, "drawer");
-    }
-  });
-
-  document.addEventListener("keydown", (event) => {
-    if (bigPicture.isOpen()) {
-      return;
-    }
-    if (event.key === "Escape") {
-      if (drawer.classList.contains("is-open")) {
-        closeDrawer();
-        return;
-      }
-      if (state.searchQuery) {
-        searchInput.value = "";
-        state.searchQuery = "";
-        updateSectionTitle();
-        void loadGames(state.activeFilter, "");
-      }
-      return;
-    }
-
-    if (event.key === "/") {
-      const target = event.target;
-      const typing =
-        target instanceof HTMLElement &&
-        (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
-      if (!typing) {
-        event.preventDefault();
-        searchInput.focus();
-      }
-    }
-  });
 }
 
 function setupSkeleton(): void {
@@ -473,6 +327,9 @@ const settingsDialog = setupSettings({
   },
 });
 
+void pluginFailures.refresh();
+window.setInterval(() => void pluginFailures.refresh(), 3000);
+
 function applyUpdatedGame(updated: Game): void {
   state.allGames = state.allGames.map((item) => item.id === updated.id ? updated : item);
   themeFrontend.publish();
@@ -516,6 +373,20 @@ configureRuntime({
 byId("details-launch-options").addEventListener("click", () => {
   if (state.detailsGame) properties.open(state.detailsGame, "general");
 });
+byId("details-favorite").addEventListener("click", () => {
+  const game = state.detailsGame;
+  if (!game) return;
+  const button = byId<HTMLButtonElement>("details-favorite");
+  button.disabled = true;
+  void HostService.SetGameFavorite(game.id, !game.favorite)
+    .then((updated) => {
+      if (updated) applyUpdatedGame(updated);
+    })
+    .catch((error: unknown) => showToast(messageOf(error), true))
+    .finally(() => {
+      button.disabled = false;
+    });
+});
 byId("drawer-launch-options").addEventListener("click", () => {
   if (state.selectedGame) properties.open(state.selectedGame, "general");
 });
@@ -525,6 +396,11 @@ Events.On("gameplay:launch-error", (event) => {
   if (!result?.game || !result.message) return;
   recordGameError(result.game, t("Game process"), result.message);
   showToast(t("{0} failed. See Notifications.", result.game), true);
+});
+
+Events.On("gameplay:wake", () => {
+  // Local playtime is finalized by the process monitor before this event.
+  void reloadAll(false);
 });
 
 Events.On("library:game-menu", (event) => {

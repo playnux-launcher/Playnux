@@ -13,7 +13,6 @@ import { backgroundTrailer } from "../library/media";
 export const searchInput = byId<HTMLInputElement>("search");
 export const bigPictureButton = byId<HTMLButtonElement>("big-picture-open");
 export const viewModeButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".view-mode"));
-export const filterButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".top-filter-btn"));
 export const bigPictureRoot = byId<HTMLElement>("big-picture");
 export const bigPictureTransition = byId<HTMLElement>("big-picture-transition");
 
@@ -30,7 +29,6 @@ export const detailsLogo = byId<HTMLImageElement>("details-logo");
 export const detailsTitle = byId<HTMLElement>("details-title");
 export const detailsPlay = byId<HTMLButtonElement>("details-play");
 export const detailsUninstall = byId<HTMLButtonElement>("details-uninstall");
-export const detailsScores = byId<HTMLElement>("details-scores");
 export const detailsDescription = byId<HTMLElement>("details-description");
 export const detailsFacts = byId<HTMLElement>("details-facts");
 export const detailsCompatibility = byId<HTMLElement>("details-compatibility");

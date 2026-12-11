@@ -4,9 +4,10 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build:dev": "vite build --minify false --mode development",
-    "build": "vite build --mode production",
+    "dev": "node dev/build-runtime.mjs && vite",
+    "build:runtime": "node dev/build-runtime.mjs --production",
+    "build:dev": "node dev/build-runtime.mjs && vite build --minify false --mode development",
+    "build": "node dev/build-runtime.mjs --production && vite build --mode production",
     "preview": "vite preview"
   },
   "dependencies": {

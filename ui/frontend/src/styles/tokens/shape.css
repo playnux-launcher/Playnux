@@ -19,4 +19,9 @@
   --card-radius: 6px;
   --card-min: 170px;
   --hero-height: clamp(440px, 68vh, 700px);
+
+  /* The default on-screen keyboard width, shared with the theme runtime (see
+     `src/theme/runtime/base.css`). The native Big Picture consumes it; a theme
+     overrides it inside its own frame. */
+  --pn-keyboard-width: 95vw;
 }

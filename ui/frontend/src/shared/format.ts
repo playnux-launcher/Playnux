@@ -1,5 +1,6 @@
 import { language, t } from "../i18n";
 import type { Game } from "../../bindings/github.com/playnux/core/models/models";
+import { formatFileSize } from "./file-size";
 
 const SOURCE_LABELS: Record<string, string> = {
   steam: "Steam",
@@ -85,18 +86,7 @@ export function formatPlaytime(seconds: number): string {
 }
 
 export function formatSize(bytes: number): string {
-  if (!bytes || bytes <= 0) {
-    return "";
-  }
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit++;
-  }
-  const digits = value >= 10 || unit === 0 ? 0 : 1;
-  return `${value.toFixed(digits).replace(".", ",")} ${units[unit]}`;
+  return formatFileSize(bytes, language);
 }
 
 export function releaseYear(game: Game): string {

@@ -1,6 +1,9 @@
-type ArtworkRole = "icon" | "cover" | "banner" | "big-banner" | "logo" | "logo-hd" | "carousel" | "carousel-hd";
+export type ArtworkRole = "icon" | "cover" | "cover-hd" | "banner" | "banner-hd" | "big-banner" | "logo" | "logo-hd" | "carousel" | "carousel-hd";
 
-const originalSources = new WeakMap<HTMLImageElement, string>();
+type ArtworkRequest = { id: string; source: string; thumbnail: string; onFailure?: () => void };
+const artworkRequests = new WeakMap<HTMLImageElement, ArtworkRequest>();
+const observedImages = new WeakSet<HTMLImageElement>();
+let artworkRequestId = 0;
 
 /**
  * Keeps only artwork the webview can load: HTTPS, data, blob, or the host's own
@@ -12,27 +15,58 @@ export function remoteImage(value: string | null | undefined): string {
   return /^(https?:|data:|blob:|\/artwork\/)/i.test(source) ? source : "";
 }
 
-export function setArtworkImage(image: HTMLImageElement, raw: string | null | undefined, role: ArtworkRole): void {
-  const source = raw?.trim() ?? "";
-  const current = originalSources.get(image);
-  if (current === source && (!source || image.hasAttribute("src"))) return;
-  if (current === undefined) {
+export function artworkThumbnailURL(raw: string | null | undefined, role: ArtworkRole): string {
+  const source = (raw || "").trim();
+  if (!source || !/^(https:\/\/|\/artwork\/)/i.test(source)) return source;
+  const highDensity = window.devicePixelRatio > 1.25;
+  const resolvedRole = highDensity && (role === "cover" || role === "banner" || role === "logo" || role === "carousel")
+    ? `${role}-hd` : role;
+  return `/artwork/thumb/${resolvedRole}?src=${encodeURIComponent(source)}`;
+}
+
+/** Shared image loader used by Playnux Dark and the public theme runtime. */
+export function loadArtworkImage(
+  image: HTMLImageElement,
+  raw: string | null | undefined,
+  role: ArtworkRole,
+  onFailure?: () => void,
+): void {
+  const source = (raw || "").trim();
+  if (!observedImages.has(image)) {
+    observedImages.add(image);
     image.addEventListener("error", (event) => {
-      const original = originalSources.get(image);
-      if (image.getAttribute("src")?.startsWith("/artwork/thumb/") && original) {
+      const request = artworkRequests.get(image);
+      if (!request || image.dataset.pnArtworkRequest !== request.id) return;
+      const absolute = (url: string) => {
+        try { return new URL(url, document.baseURI).href; }
+        catch { return url; }
+      };
+      const failedURL = absolute(image.currentSrc || image.src);
+      const thumbnailURL = absolute(request.thumbnail);
+      const originalURL = absolute(request.source);
+      if (failedURL === thumbnailURL && thumbnailURL !== originalURL) {
         event.stopImmediatePropagation();
-        image.src = original;
+        image.src = request.source;
+        return;
       }
+      if (failedURL !== originalURL) return; // Ignore an error from an older request.
+      request.onFailure?.();
     }, true);
   }
-  originalSources.set(image, source);
   if (!source) {
+    artworkRequests.delete(image);
     image.removeAttribute("src");
     return;
   }
-  const variant = (role === "cover" || role === "banner") && devicePixelRatio > 1.25 ? role + "-hd" : role;
-  image.src = import.meta.env.MODE !== "dev-view" && /^(https:\/\/|\/artwork\/)/i.test(source)
-    ? `/artwork/thumb/${variant}?src=${encodeURIComponent(source)}` : source;
+  const thumbnail = artworkThumbnailURL(source, role);
+  const id = String(++artworkRequestId);
+  image.dataset.pnArtworkRequest = id;
+  artworkRequests.set(image, { id, source, thumbnail, onFailure });
+  image.src = thumbnail;
+}
+
+export function setArtworkImage(image: HTMLImageElement, raw: string | null | undefined, role: ArtworkRole): void {
+  loadArtworkImage(image, raw, role);
 }
 
 export function sampleBackdrop(image: HTMLImageElement, container: HTMLElement): void {
