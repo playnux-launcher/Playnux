@@ -62,6 +62,9 @@ jobs:
         working-directory: ui/frontend
         run: npm ci
 
+      - name: Build frontend assets for tests
+        run: make build-frontend
+
       - name: Run tests
         run: make test
 
