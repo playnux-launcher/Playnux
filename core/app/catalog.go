@@ -24,7 +24,7 @@ import (
 const (
 	// defaultCatalogURL is the approved official registry.json.
 	// PLAYNUX_CATALOG_URL points to a local catalog during development.
-	defaultCatalogURL   = "https://raw.githubusercontent.com/Ywtoo/Playnux-Catalog/main/registry.json"
+	defaultCatalogURL   = "https://raw.githubusercontent.com/playnux-launcher/playnux-catalog/main/registry.json"
 	maxRegistrySize     = 4 << 20
 	maxExtractedSize    = 128 << 20
 	maxPackageSize      = 128 << 20

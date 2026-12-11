@@ -39,7 +39,7 @@ def catalog_entry(directory, manifest, archive):
         "category": CATEGORIES.get(kind, "misc"),
         "description": manifest.get("description", ""),
         "author": manifest.get("author", "playnux-launcher"),
-        "repository": "playnux-launcher/Playnux-Plugins",
+        "repository": "playnux-launcher/playnux-plugins",
         "downloadUrl": BASE_URL + os.path.basename(archive),
         "sha256": digest,
     }

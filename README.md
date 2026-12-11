@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/github/v/release/Ywtoo/Playnux?style=for-the-badge&labelColor=111827" />
+  <img src="https://img.shields.io/github/v/release/playnux-launcher/Playnux?style=for-the-badge&labelColor=111827" />
   <img src="https://img.shields.io/badge/STATUS-ALPHA-f59e0b?style=for-the-badge&labelColor=111827" />
   <img src="https://img.shields.io/badge/PLATFORM-LINUX-8B5CF6?style=for-the-badge&logo=linux&logoColor=white&labelColor=111827" />
   <img src="https://img.shields.io/badge/LICENSE-MIT-22c55e?style=for-the-badge&labelColor=111827" />
@@ -41,7 +41,7 @@ External plugins are loaded from `~/.local/share/playnux/plugins` (or `PLAYNUX_P
 
 ## Install
 
-Download the package for your system from [GitHub Releases](https://github.com/Ywtoo/Playnux/releases). Run the appropriate command from your download directory.
+Download the package for your system from [GitHub Releases](https://github.com/playnux-launcher/Playnux/releases). Run the appropriate command from your download directory.
 
 ```sh
 # Fedora, Nobara, and other DNF-based distributions
@@ -97,7 +97,7 @@ Playnux contacts external services only to fetch game metadata, artwork, and com
 
 Install Go 1.26.0 or newer and Node.js 22.12 or newer. The setup target installs the Linux development libraries, Wails CLI, Go modules, and frontend packages. It asks for `sudo` to install system packages.
 
-A newer Go patch release is fine for the application itself. Plugins are stricter: Playnux opens a plugin `.so` with Go's `plugin.Open`, which compares package hashes, so the plugin must be built with the **same Go version and build tags** as the running binary and against the same `github.com/playnux/core`. Official releases use Go 1.27.2 with `-tags gtk3,production`; the `GO_VERSION` values in the Playnux and Playnux-Plugins release workflows are kept in sync for that reason. Use the toolchain of the binary you are targeting when building a plugin, not simply the newest Go. The Playnux-Plugins README explains the build and tags in more detail.
+A newer Go patch release is fine for the application itself. Plugins are stricter: Playnux opens a plugin `.so` with Go's `plugin.Open`, which compares package hashes, so the plugin must be built with the **same Go version and build tags** as the running binary and against the same `github.com/playnux/core`. Official releases use Go 1.27.2 with `-tags gtk3,production`; the `GO_VERSION` values in the Playnux and [Playnux-Plugins release workflows](https://github.com/playnux-launcher/playnux-plugins/blob/main/.github/workflows/release.yml) are kept in sync for that reason. Use the toolchain of the binary you are targeting when building a plugin, not simply the newest Go. The [Playnux-Plugins README](https://github.com/playnux-launcher/playnux-plugins#readme) explains the build and tags in more detail.
 
 ```sh
 make setup
@@ -137,7 +137,7 @@ See the [roadmap](docs/ROADMAP.md) for alpha stabilization, plugin APIs, themes,
 
 ## Feedback and contributing
 
-Bug reports and ideas are welcome in [Issues](https://github.com/Ywtoo/Playnux/issues). When reporting a bug, include your Linux distribution, the affected game or integration, and steps to reproduce it. If available, include the message from **Game notifications**.
+Bug reports and ideas are welcome in [Issues](https://github.com/playnux-launcher/Playnux/issues). When reporting a bug, include your Linux distribution, the affected game or integration, and steps to reproduce it. If available, include the message from **Game notifications**.
 
 ## License
 

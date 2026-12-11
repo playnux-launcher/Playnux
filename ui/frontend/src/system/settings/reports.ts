@@ -17,8 +17,8 @@ interface RecentAppError {
   time: number;
 }
 
-const issueTracker = "https://github.com/Ywtoo/Playnux/issues/new";
-const catalogIssueTracker = "https://github.com/Ywtoo/Playnux-Catalog/issues/new";
+const issueTracker = "https://github.com/playnux-launcher/Playnux/issues/new";
+const catalogIssueTracker = "https://github.com/playnux-launcher/playnux-catalog/issues/new";
 const bugTemplate = "bug_report.md";
 const suggestionTemplate = "feature_request.md";
 const pluginTemplate = "plugin_report.md";

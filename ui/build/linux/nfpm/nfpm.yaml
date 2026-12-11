@@ -7,7 +7,7 @@ section: games
 priority: optional
 maintainer: Playnux Contributors <Ywtoo@users.noreply.github.com>
 description: A unified game library and launcher for Linux.
-homepage: https://github.com/Ywtoo/Playnux
+homepage: https://github.com/playnux-launcher/Playnux
 license: MIT
 
 contents:

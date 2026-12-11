@@ -14,8 +14,8 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-const releasesURL = "https://github.com/Ywtoo/Playnux/releases"
-const releasesAPI = "https://api.github.com/repos/Ywtoo/Playnux/releases?per_page=30"
+const releasesURL = "https://github.com/playnux-launcher/Playnux/releases"
+const releasesAPI = "https://api.github.com/repos/playnux-launcher/Playnux/releases?per_page=30"
 
 //go:embed version.txt
 var version string

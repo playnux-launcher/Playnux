@@ -18,7 +18,7 @@ Today, IGDB and SteamGridDB require each user to provide their own credentials i
 
 - Define versioned contracts for independent plugins and migrate built-in integrations gradually.
 - Document how to install, update, and disable plugins, along with their permissions and error reporting.
-- Theme packages are installable and documented (see `Playnux-Plugins/README.md`); keyboard and controller navigation for themes is still open.
+- Theme packages are installable and documented in the [Playnux-Plugins README](https://github.com/playnux-launcher/playnux-plugins#readme); keyboard and controller navigation for themes is still open.
 
 ## After that · Community catalog
 
