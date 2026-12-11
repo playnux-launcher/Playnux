@@ -1,0 +1,23 @@
+.debug-hud {
+  position: fixed;
+  right: 14px;
+  bottom: 96px;
+  z-index: 2147483647;
+  width: 220px;
+  padding: 10px 12px;
+  border: 1px solid rgba(190, 210, 225, .35);
+  border-radius: 7px;
+  background: rgba(12, 17, 23, .94);
+  box-shadow: 0 5px 24px rgba(0, 0, 0, .45);
+  color: #e8eef4;
+  font: 12px/1.35 var(--font-family, sans-serif);
+  pointer-events: auto;
+}
+.debug-hud[hidden] { display: none; }
+.debug-hud-heading { display: flex; align-items: center; justify-content: space-between; color: #9fc8e9; letter-spacing: .08em; }
+.debug-hud-heading button { border: 0; background: transparent; color: #e8eef4; font-size: 20px; line-height: 1; cursor: pointer; }
+.debug-hud dl { display: grid; gap: 5px; margin: 9px 0 6px; }
+.debug-hud dl div { display: flex; justify-content: space-between; gap: 12px; }
+.debug-hud dt { color: #aab5bf; }
+.debug-hud dd { margin: 0; font-variant-numeric: tabular-nums; }
+.debug-hud small { color: #788794; }
