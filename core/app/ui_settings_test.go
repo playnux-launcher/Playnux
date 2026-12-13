@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/playnux/core/pluginapi"
+	"github.com/playnux/core/plugins/api"
 )
 
 // installThemeFixture writes a minimal theme package where the Core looks for

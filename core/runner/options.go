@@ -9,12 +9,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/playnux/core/models"
+	gamemodel "github.com/playnux/core/game"
 	"github.com/playnux/core/runner/launcher"
 )
 
 // Validate normalizes the options before saving. It returns the corrected values.
-func Validate(game *models.Game, directory string, arguments []string, runner, protonPath string) (launcher.Options, error) {
+func Validate(game *gamemodel.Game, directory string, arguments []string, runner, protonPath string) (launcher.Options, error) {
 	directory = strings.TrimSpace(directory)
 	if directory != "" {
 		info, err := os.Stat(directory)

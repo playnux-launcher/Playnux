@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/playnux/core/models"
+	authsession "github.com/playnux/core/auth/session"
 )
 
 func TestSessionRoundTripIsEncrypted(t *testing.T) {
@@ -20,7 +20,7 @@ func TestSessionRoundTripIsEncrypted(t *testing.T) {
 	defer db.Close()
 
 	ctx := context.Background()
-	session := &models.Session{
+	session := &authsession.Session{
 		PluginID:     "epic",
 		AccountID:    "account-1",
 		AccessToken:  "super-secret-access-token",

@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/playnux/core/models"
+	gamemodel "github.com/playnux/core/game"
 	"github.com/playnux/core/runner/launcher"
 )
 
@@ -18,11 +18,11 @@ func TestSaveGameDetailsNormalizesAndClearsFields(t *testing.T) {
 	}
 	defer core.Close()
 
-	original := &models.Game{
+	original := &gamemodel.Game{
 		GameID: "local", Source: "Manual", PluginID: "linux", Name: "Old name",
 		Description: "old description", Platforms: []string{"PlayStation Vita"},
 	}
-	if err := core.db.UpsertGames(ctx, []*models.Game{original}); err != nil {
+	if err := core.db.UpsertGames(ctx, []*gamemodel.Game{original}); err != nil {
 		t.Fatal(err)
 	}
 	critic := 92
@@ -74,7 +74,7 @@ func TestApplyCompatibilityBuildsProtonCommand(t *testing.T) {
 	}
 	defer core.Close()
 
-	game := &models.Game{
+	game := &gamemodel.Game{
 		GameID: "manual:" + exe, PluginID: "manual", Source: "Manual", Name: "Hollow Knight",
 		Executable: "/usr/bin/wine", Arguments: []string{exe},
 	}

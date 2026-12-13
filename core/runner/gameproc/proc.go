@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/playnux/core/models"
+	gamemodel "github.com/playnux/core/game"
 )
 
 // Process is a point-in-time reading of a system process.
@@ -36,7 +36,7 @@ func NewScanner() *Scanner {
 }
 
 // Find returns the PID of the first process that looks like the game.
-func (s *Scanner) Find(game *models.Game) (int, bool) {
+func (s *Scanner) Find(game *gamemodel.Game) (int, bool) {
 	if game == nil {
 		return 0, false
 	}
@@ -52,7 +52,7 @@ func (s *Scanner) Find(game *models.Game) (int, bool) {
 }
 
 // Running reports whether any instance of the game is still active.
-func (s *Scanner) Running(game *models.Game) bool {
+func (s *Scanner) Running(game *gamemodel.Game) bool {
 	_, ok := s.Find(game)
 	return ok
 }
@@ -125,7 +125,7 @@ func readProcess(root string, pid int) Process {
 
 // Match applies the generic rule: the process runs from inside the game
 // folder. Store-specific rules come from the plugin's ProcessMatcher.
-func Match(game *models.Game, process Process) bool {
+func Match(game *gamemodel.Game, process Process) bool {
 	if game == nil {
 		return false
 	}

@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/playnux/core/catalog"
-	"github.com/playnux/core/pluginapi"
+	"github.com/playnux/core/plugins/api"
 )
 
 func serveTheme(t *testing.T, core *App, path string) *httptest.ResponseRecorder {

@@ -5,9 +5,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/playnux/core/models"
+	gamemodel "github.com/playnux/core/game"
 	"github.com/playnux/core/runner/launcher"
-	"github.com/playnux/core/store"
+	"github.com/playnux/core/sources/contracts"
 )
 
 func TestWindowsExecutablePrefersInstalledExecutable(t *testing.T) {
@@ -17,7 +17,7 @@ func TestWindowsExecutablePrefersInstalledExecutable(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	game := &models.Game{PluginID: "steam", InstallDirectory: root}
+	game := &gamemodel.Game{PluginID: "steam", InstallDirectory: root}
 	if got := WindowsExecutable(game); got != filepath.Join(root, "Game.exe") {
 		t.Fatalf("executable = %q", got)
 	}
@@ -37,7 +37,7 @@ func TestApplyBuildsIsolatedProtonCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	game := &models.Game{ID: "game-1", PluginID: "steam", InstallDirectory: root}
+	game := &gamemodel.Game{ID: "game-1", PluginID: "steam", InstallDirectory: root}
 	options := &launcher.Options{Runner: "proton", ProtonPath: proton, Arguments: []string{"--windowed"}}
 	dataDir := filepath.Join(root, "data")
 	if err := Apply(options, game, dataDir); err != nil {
@@ -62,7 +62,7 @@ func TestApplyKeepsNativeLauncherByDefault(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "Game.exe"), []byte("exe"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	game := &models.Game{ID: "game-2", PluginID: "gog", InstallDirectory: root}
+	game := &gamemodel.Game{ID: "game-2", PluginID: "gog", InstallDirectory: root}
 	options := &launcher.Options{Runner: "auto"}
 	if err := Apply(options, game, filepath.Join(root, "data")); err != nil {
 		t.Fatal(err)
@@ -95,7 +95,7 @@ func TestAutomaticWindowsGameUsesProtonInSecondarySteamLibrary(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	game := &models.Game{ID: "local-game", GameID: "manual:" + exe, PluginID: "manual"}
+	game := &gamemodel.Game{ID: "local-game", GameID: "manual:" + exe, PluginID: "manual"}
 	var options launcher.Options
 	locations := fakeLocations{
 		roots:     []string{filepath.Dir(primary)},

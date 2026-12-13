@@ -1,0 +1,63 @@
+package app
+
+import (
+	"context"
+	gamemodel "github.com/playnux/core/game"
+)
+
+func (c *App) SyncStore(ctx context.Context, storeID string) ([]*gamemodel.Game, error) {
+	return c.storeService.Sync(ctx, storeID)
+}
+
+func (c *App) Login(ctx context.Context, storeID string) ([]*gamemodel.Game, error) {
+	return c.storeService.Login(ctx, storeID)
+}
+
+// ImportInstalled imports only the locally installed games of a store.
+func (c *App) ImportInstalled(ctx context.Context, storeID string) ([]*gamemodel.Game, error) {
+	return c.storeService.ImportInstalled(ctx, storeID)
+}
+
+// ConnectAccount connects a store by the account's public ID.
+func (c *App) ConnectAccount(ctx context.Context, storeID, accountID string) ([]*gamemodel.Game, error) {
+	return c.storeService.ConnectAccount(ctx, storeID, accountID)
+}
+
+// DetectAccountID reads the public ID of an account already signed in to the
+// store's official client, if that source provides local account detection.
+func (c *App) DetectAccountID(_ context.Context, storeID string) (string, error) {
+	return c.storeService.DetectAccountID(storeID)
+}
+
+// Stores maps source status to the stable payload exposed to the System UI.
+func (c *App) Stores(ctx context.Context) []StoreInfo {
+	items := c.storeService.List(ctx)
+	result := make([]StoreInfo, 0, len(items))
+	for _, item := range items {
+		info := StoreInfo{
+			ID: item.ID, Name: item.Name, Connected: item.Connected,
+			APIKeySaved: item.APIKeySaved, AccountID: item.AccountID,
+			LoginUnavailableReason: item.LoginUnavailableReason,
+		}
+		for _, client := range item.Clients {
+			info.Clients = append(info.Clients, ApplicationStatus{Name: client.Name, Installed: client.Installed})
+		}
+		result = append(result, info)
+	}
+	return result
+}
+
+type storeCallGuard struct{ app *App }
+
+func (g storeCallGuard) CallStore(id, name string, call func() error) error {
+	_, err := pluginCall(g.app, id, name, func() (struct{}, error) {
+		return struct{}{}, call()
+	})
+	return err
+}
+
+// ConfigureAccount persists a store's public account credentials without
+// opening its login window.
+func (c *App) ConfigureAccount(ctx context.Context, storeID, accountID, key string, clearKey bool) error {
+	return c.manager.ConfigureAccount(ctx, storeID, accountID, key, clearKey)
+}

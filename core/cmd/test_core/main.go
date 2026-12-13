@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/playnux/core/database"
-	"github.com/playnux/core/models"
+	gamemodel "github.com/playnux/core/game"
 )
 
 func main() {
@@ -25,7 +25,7 @@ func main() {
 
 	// Simulates the digital account sync (games bought in the cloud and installed on disk)
 	now := time.Now()
-	sampleGames := []*models.Game{
+	sampleGames := []*gamemodel.Game{
 		{
 			GameID:           "1091500",
 			PluginID:         "steam",

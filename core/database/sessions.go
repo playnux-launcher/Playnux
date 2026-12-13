@@ -3,20 +3,20 @@ package database
 import (
 	"context"
 
+	authsession "github.com/playnux/core/auth/session"
 	"github.com/playnux/core/database/repositories/sessions"
-	"github.com/playnux/core/models"
 )
 
 // ErrSessionNotFound is returned when the store has no saved session yet.
 var ErrSessionNotFound = sessions.ErrNotFound
 
 // SaveSession encrypts and writes (or updates) a store's digital session.
-func (db *DB) SaveSession(ctx context.Context, s *models.Session) error {
+func (db *DB) SaveSession(ctx context.Context, s *authsession.Session) error {
 	return db.sessions.Save(ctx, s)
 }
 
 // LoadSession reads and decrypts a store's saved digital session.
-func (db *DB) LoadSession(ctx context.Context, pluginID string) (*models.Session, error) {
+func (db *DB) LoadSession(ctx context.Context, pluginID string) (*authsession.Session, error) {
 	return db.sessions.Load(ctx, pluginID)
 }
 

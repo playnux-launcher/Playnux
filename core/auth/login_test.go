@@ -9,16 +9,17 @@ import (
 	"path/filepath"
 	"testing"
 
+	authsession "github.com/playnux/core/auth/session"
 	"github.com/playnux/core/database"
-	"github.com/playnux/core/models"
-	"github.com/playnux/core/store"
+	gamemodel "github.com/playnux/core/game"
+	"github.com/playnux/core/sources/contracts"
 )
 
 type fakeProvider struct {
 	id          string
 	name        string
 	spec        store.WebLoginSpec
-	games       []*models.Game
+	games       []*gamemodel.Game
 	auth        store.StoreAuth
 	cookieAuth  store.StoreAuth
 	seenCookies map[string]string
@@ -36,19 +37,19 @@ func (f *fakeProvider) IsAuthenticated() bool {
 	return f.auth.AccessToken != "" || f.auth.AccountID != ""
 }
 
-func (f *fakeProvider) FetchLibrary(context.Context) ([]*models.Game, error) {
+func (f *fakeProvider) FetchLibrary(context.Context) ([]*gamemodel.Game, error) {
 	return f.games, nil
 }
 
-func (f *fakeProvider) LaunchCommand(*models.Game) (string, []string, error) {
+func (f *fakeProvider) LaunchCommand(*gamemodel.Game) (string, []string, error) {
 	return "", nil, nil
 }
 
-func (f *fakeProvider) InstallCommand(*models.Game) (string, []string, error) {
+func (f *fakeProvider) InstallCommand(*gamemodel.Game) (string, []string, error) {
 	return "", nil, nil
 }
 
-func (f *fakeProvider) UninstallCommand(*models.Game) (string, []string, error) {
+func (f *fakeProvider) UninstallCommand(*gamemodel.Game) (string, []string, error) {
 	return "", nil, nil
 }
 
@@ -67,6 +68,15 @@ type codeProvider struct {
 }
 
 func (p *codeProvider) CodeExchangeSpec() store.CodeExchangeSpec { return p.spec }
+
+type accountIDProvider struct{ *fakeProvider }
+
+func (*accountIDProvider) ValidateAccountID(id string) error {
+	if id == "valid-account" {
+		return nil
+	}
+	return errors.New("invalid account ID")
+}
 
 type fakeView struct {
 	req    LoginRequest
@@ -89,7 +99,7 @@ func newTestDB(t *testing.T) *database.DB {
 	return db
 }
 
-func TestLoginWithCookieSessionPersistsAndSyncs(t *testing.T) {
+func TestLoginWithCookieSessionPersistsWithoutImportingLibrary(t *testing.T) {
 	db := newTestDB(t)
 	ctx := context.Background()
 
@@ -105,7 +115,7 @@ func TestLoginWithCookieSessionPersistsAndSyncs(t *testing.T) {
 			AccountID: "76561198000000000",
 			Cookies:   "steamLoginSecure=76561198000000000%7C%7Ctoken",
 		},
-		games: []*models.Game{{
+		games: []*gamemodel.Game{{
 			GameID:    "1091500",
 			PluginID:  "steam",
 			Source:    "Steam",
@@ -118,7 +128,7 @@ func TestLoginWithCookieSessionPersistsAndSyncs(t *testing.T) {
 	}}}
 
 	manager := NewManager(db, view, provider)
-	session, games, err := manager.Login(ctx, "steam")
+	session, err := manager.Login(ctx, "steam")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,10 +145,6 @@ func TestLoginWithCookieSessionPersistsAndSyncs(t *testing.T) {
 	if provider.auth.AccountID != session.AccountID {
 		t.Fatalf("Authenticate did not receive the session: %+v", provider.auth)
 	}
-	if len(games) != 1 {
-		t.Fatalf("expected 1 synced game, got %d", len(games))
-	}
-
 	loaded, err := db.LoadSession(ctx, "steam")
 	if err != nil {
 		t.Fatal(err)
@@ -151,8 +157,41 @@ func TestLoginWithCookieSessionPersistsAndSyncs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(found) != 1 || found[0].Name != "Cyberpunk 2077" {
-		t.Fatalf("the library was not written to SQLite: %+v", found)
+	if len(found) != 0 {
+		t.Fatalf("auth manager should not import library games: %+v", found)
+	}
+}
+
+func TestConfigureAccountValidatesAndPreservesOrClearsSecret(t *testing.T) {
+	db := newTestDB(t)
+	ctx := context.Background()
+	provider := &accountIDProvider{&fakeProvider{id: "store", name: "Store"}}
+	manager := NewManager(db, nil, provider)
+	if err := db.SaveSession(ctx, &authsession.Session{PluginID: "store", AccountID: "old-account", APIKey: "saved-key"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.ConfigureAccount(ctx, "store", "invalid", "", false); err == nil {
+		t.Fatal("accepted invalid account ID")
+	}
+	if err := manager.ConfigureAccount(ctx, "store", "valid-account", "", false); err != nil {
+		t.Fatal(err)
+	}
+	session, err := db.LoadSession(ctx, "store")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if session.AccountID != "valid-account" || session.APIKey != "saved-key" {
+		t.Fatalf("session after saving account = %+v", session)
+	}
+	if err := manager.ConfigureAccount(ctx, "store", "valid-account", "", true); err != nil {
+		t.Fatal(err)
+	}
+	session, err = db.LoadSession(ctx, "store")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if session.APIKey != "" {
+		t.Fatalf("API key was not cleared: %+v", session)
 	}
 }
 
@@ -186,7 +225,7 @@ func TestLoginWithCodeExchange(t *testing.T) {
 				CookieNames:       []string{"EPIC_BEARER_TOKEN"},
 				RedirectURLPrefix: "https://www.epicgames.com/id/api/redirect",
 			},
-			games: []*models.Game{{
+			games: []*gamemodel.Game{{
 				GameID:    "Sugar",
 				PluginID:  "epic",
 				Source:    "Epic",
@@ -202,7 +241,7 @@ func TestLoginWithCodeExchange(t *testing.T) {
 	}}
 
 	manager := NewManager(db, view, provider)
-	_, games, err := manager.Login(ctx, "epic")
+	_, err := manager.Login(ctx, "epic")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,10 +257,6 @@ func TestLoginWithCodeExchange(t *testing.T) {
 	if provider.auth.Cookies == "" {
 		t.Fatal("WebView cookies should be preserved in the session")
 	}
-	if len(games) != 1 {
-		t.Fatalf("expected 1 game, got %d", len(games))
-	}
-
 	loaded, err := db.LoadSession(ctx, "epic")
 	if err != nil {
 		t.Fatal(err)
@@ -279,7 +314,7 @@ func TestLoginWebViewErrorSavesNothing(t *testing.T) {
 	}}
 	manager := NewManager(db, &fakeView{err: errors.New("window closed")}, provider)
 
-	if _, _, err := manager.Login(ctx, "steam"); err == nil {
+	if _, err := manager.Login(ctx, "steam"); err == nil {
 		t.Fatal("expected an error when the WebView fails")
 	}
 	if _, err := db.LoadSession(ctx, "steam"); !errors.Is(err, database.ErrSessionNotFound) {

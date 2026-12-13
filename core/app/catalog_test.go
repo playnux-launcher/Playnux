@@ -15,7 +15,7 @@ import (
 	"testing"
 
 	"github.com/playnux/core/catalog"
-	"github.com/playnux/core/pluginapi"
+	"github.com/playnux/core/plugins/api"
 )
 
 func pluginArchive(t *testing.T, manifest pluginapi.Manifest, so []byte) []byte {

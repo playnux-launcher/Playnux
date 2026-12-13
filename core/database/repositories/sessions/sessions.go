@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"time"
 
+	authsession "github.com/playnux/core/auth/session"
 	"github.com/playnux/core/database/sqlite"
-	"github.com/playnux/core/models"
 )
 
 // ErrNotFound is returned when the store has no saved session yet.
@@ -27,7 +27,7 @@ func New(conn *sql.DB, key []byte) *Repo {
 }
 
 // Save encrypts and writes (or updates) a store's digital session.
-func (r *Repo) Save(ctx context.Context, s *models.Session) error {
+func (r *Repo) Save(ctx context.Context, s *authsession.Session) error {
 	if s == nil || s.PluginID == "" {
 		return errors.New("session without plugin_id")
 	}
@@ -59,7 +59,7 @@ func (r *Repo) Save(ctx context.Context, s *models.Session) error {
 }
 
 // Load reads and decrypts a store's saved digital session.
-func (r *Repo) Load(ctx context.Context, pluginID string) (*models.Session, error) {
+func (r *Repo) Load(ctx context.Context, pluginID string) (*authsession.Session, error) {
 	var payload []byte
 	err := r.conn.QueryRowContext(ctx,
 		`SELECT payload FROM store_sessions WHERE plugin_id = ?`, pluginID,
@@ -76,7 +76,7 @@ func (r *Repo) Load(ctx context.Context, pluginID string) (*models.Session, erro
 		return nil, fmt.Errorf("error decrypting session for %s: %w", pluginID, err)
 	}
 
-	var s models.Session
+	var s authsession.Session
 	if err := json.Unmarshal(raw, &s); err != nil {
 		return nil, err
 	}

@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/playnux/core/models"
-	"github.com/playnux/core/store"
+	authsession "github.com/playnux/core/auth/session"
+	"github.com/playnux/core/sources/contracts"
 )
 
 // tokenEndpoint describes an OAuth call declared by a plugin. The Core executes
@@ -31,7 +31,7 @@ type tokenEndpoint struct {
 // refresh token is never handed to the plugin: when the store declares a
 // TokenRefreshSpec, the Core renews the access token over HTTP and returns
 // only the short-lived token.
-func (m *Manager) sessionAuth(ctx context.Context, provider store.StoreProvider, session *models.Session) (store.StoreAuth, error) {
+func (m *Manager) sessionAuth(ctx context.Context, provider store.StoreProvider, session *authsession.Session) (store.StoreAuth, error) {
 	auth := store.AuthFromSession(session)
 	// Contract rule: the plugin only sees the access token.
 	auth.RefreshToken = ""

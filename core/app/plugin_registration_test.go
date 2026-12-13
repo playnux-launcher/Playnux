@@ -3,8 +3,8 @@ package app
 import (
 	"testing"
 
-	"github.com/playnux/core/pluginapi"
-	"github.com/playnux/core/store"
+	"github.com/playnux/core/plugins/api"
+	"github.com/playnux/core/sources/contracts"
 )
 
 // fakeStorePlugin reproduces a store loaded from a .so: the same object arrives

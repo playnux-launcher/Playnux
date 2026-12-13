@@ -6,7 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/playnux/core/models"
+	"github.com/playnux/core/api/system"
+	emutypes "github.com/playnux/core/emulation/types"
+	gamemodel "github.com/playnux/core/game"
 )
 
 func writeLocalGame(t *testing.T, root string) {
@@ -20,7 +22,7 @@ func writeLocalGame(t *testing.T, root string) {
 	}
 }
 
-func findGame(games []*models.Game, name, source string) *models.Game {
+func findGame(games []*gamemodel.Game, name, source string) *gamemodel.Game {
 	for _, game := range games {
 		if game.Name == name && game.Source == source {
 			return game
@@ -86,11 +88,11 @@ func TestRomFolderAddsGames(t *testing.T) {
 	defer core.Close()
 
 	ctx := context.Background()
-	if err := core.SaveEmulator(ctx, models.CustomEmulator{
+	if err := core.SaveEmulator(ctx, emutypes.CustomEmulator{
 		ID:         "pcsx2-test",
 		Name:       "PCSX2 Test",
 		Executable: "/usr/bin/pcsx2",
-		Profiles: []models.EmulatorProfile{{
+		Profiles: []emutypes.EmulatorProfile{{
 			ProfileID:    "pcsx2-test:ps2",
 			Name:         "PCSX2 - Fast Boot",
 			Platforms:    []string{"PlayStation 2"},
@@ -136,10 +138,16 @@ func TestManualGameWorksWithoutProviders(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	game, err := core.AddManualGame(ctx, script, "Manual Game")
+	added, err := core.AddGame(ctx, system.AddGameRequest{Manual: &system.ManualGameInput{
+		Executable: script, Name: "Manual Game", LaunchMode: system.LaunchModeAutomatic,
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(added) != 1 {
+		t.Fatalf("added %d games, want 1", len(added))
+	}
+	game := added[0]
 	if game.PluginID != manualPluginID {
 		t.Fatalf("manual game plugin = %q", game.PluginID)
 	}
@@ -153,7 +161,7 @@ func TestManualGameWorksWithoutProviders(t *testing.T) {
 
 func TestAuthoritativeSyncHidesStaleCloudGames(t *testing.T) {
 	ctx := context.Background()
-	provider := &fakeStoreProvider{games: []*models.Game{{
+	provider := &fakeStoreProvider{games: []*gamemodel.Game{{
 		GameID: "1", PluginID: "steam", Source: "Steam", Name: "Current",
 	}}}
 	core, err := NewWithProviders(":memory:", nil, nil, provider)
@@ -165,7 +173,7 @@ func TestAuthoritativeSyncHidesStaleCloudGames(t *testing.T) {
 	if _, err := core.SyncStore(ctx, "steam"); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.db.UpsertGames(ctx, []*models.Game{{
+	if err := core.db.UpsertGames(ctx, []*gamemodel.Game{{
 		GameID: "2", PluginID: "steam", Source: "Steam", Name: "Stale",
 	}}); err != nil {
 		t.Fatal(err)
@@ -191,7 +199,7 @@ func TestLibraryHidesPreviouslyImportedTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer core.Close()
-	if err := core.db.UpsertGames(ctx, []*models.Game{
+	if err := core.db.UpsertGames(ctx, []*gamemodel.Game{
 		{GameID: "com.valvesoftware.Steam", Source: "Flatpak", PluginID: "linux", Name: "Steam"},
 		{GameID: "org.libretro.RetroArch", Source: "Flatpak", PluginID: "linux", Name: "RetroArch"},
 		{GameID: "rom:/games/example.sfc", Source: "Emulation", PluginID: "emulation", Name: "Example ROM", Executable: "/usr/bin/retroarch"},
@@ -215,9 +223,9 @@ func TestLaunchOptionsPersistPerLocalGame(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer core.Close()
-	local := &models.Game{GameID: "local", Source: "Manual", PluginID: "linux", Name: "Local Game"}
-	remote := &models.Game{GameID: "42", Source: "Steam", PluginID: "steam", Name: "Steam Game"}
-	if err := core.db.UpsertGames(ctx, []*models.Game{local, remote}); err != nil {
+	local := &gamemodel.Game{GameID: "local", Source: "Manual", PluginID: "linux", Name: "Local Game"}
+	remote := &gamemodel.Game{GameID: "42", Source: "Steam", PluginID: "steam", Name: "Steam Game"}
+	if err := core.db.UpsertGames(ctx, []*gamemodel.Game{local, remote}); err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()

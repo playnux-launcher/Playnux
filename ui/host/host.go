@@ -16,11 +16,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/playnux/core/app"
+	"github.com/playnux/core/api/system"
+	"github.com/playnux/core/artwork"
 	"github.com/playnux/core/auth"
-	"github.com/playnux/core/metadata"
-	"github.com/playnux/core/models"
-	"github.com/playnux/core/pluginapi"
+	emutypes "github.com/playnux/core/emulation/types"
+	gamemodel "github.com/playnux/core/game"
+	"github.com/playnux/core/plugins/api"
 	"github.com/playnux/core/runner/launcher"
 	"github.com/playnux/core/runner/wine"
 	"github.com/playnux/ui/internal/loginbridge"
@@ -31,16 +32,22 @@ import (
 const (
 	eventGameplaySleep = "gameplay:sleep"
 	eventGameplayWake  = "gameplay:wake"
+	eventPickOne       = "playnux:pick-one-request"
 )
 
 // Host is the service registered in Wails and the Core login bridge.
 type Host struct {
-	core *app.App
+	core system.API
 
-	mu     sync.RWMutex
-	app    *application.App
-	window *application.WebviewWindow
-	ctx    context.Context
+	mu             sync.RWMutex
+	app            *application.App
+	window         *application.WebviewWindow
+	ctx            context.Context
+	gameDataCancel context.CancelFunc
+	gameDataDone   chan struct{}
+	pickMu         sync.Mutex
+	pickPending    map[string]chan string
+	pickSequence   atomic.Uint64
 
 	trailerServer *http.Server
 	updateBinary  string
@@ -56,12 +63,12 @@ type Host struct {
 	sleeping atomic.Bool
 }
 
-func New(core *app.App) *Host {
-	return &Host{core: core, sessions: make(map[string]*playSession)}
+func New(core system.API) *Host {
+	return &Host{core: core, sessions: make(map[string]*playSession), pickPending: make(map[string]chan string)}
 }
 
 type playSession struct {
-	game      *models.Game
+	game      *gamemodel.Game
 	startedAt time.Time
 	stop      chan struct{}
 	done      chan struct{}
@@ -69,7 +76,7 @@ type playSession struct {
 
 // GameSessionStarted begins local playtime tracking after the launcher sees
 // the game's process. A periodic checkpoint preserves time if the app exits.
-func (h *Host) GameSessionStarted(game *models.Game) {
+func (h *Host) GameSessionStarted(game *gamemodel.Game) {
 	if game == nil || h.core == nil {
 		return
 	}
@@ -116,7 +123,7 @@ func (h *Host) trackPlaySession(session *playSession) {
 }
 
 // GameSessionStopped flushes the final partial interval and ends tracking.
-func (h *Host) GameSessionStopped(game *models.Game) {
+func (h *Host) GameSessionStopped(game *gamemodel.Game) {
 	if game == nil {
 		return
 	}
@@ -134,7 +141,7 @@ func (h *Host) GameSessionStopped(game *models.Game) {
 // SetCore completes the link after the Core is created with the Host as the
 // WebView and gameplay sink (avoiding a construction cycle). It stays outside
 // the service so it does not become a binding exposed to the frontend.
-func SetCore(h *Host, core *app.App) {
+func SetCore(h *Host, core system.API) {
 	h.core = core
 }
 
@@ -151,22 +158,104 @@ func Attach(h *Host, app *application.App, window *application.WebviewWindow) {
 }
 
 func (h *Host) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+	workerCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
 	h.mu.Lock()
 	h.ctx = ctx
+	h.gameDataCancel = cancel
+	h.gameDataDone = done
+	core := h.core
 	h.mu.Unlock()
+	if core != nil {
+		core.SetPickOneHandler(h.handlePickOne)
+		go func() {
+			defer close(done)
+			core.RunGameDataWorker(workerCtx)
+		}()
+	} else {
+		cancel()
+		close(done)
+	}
 	return nil
 }
 
 func (h *Host) ServiceShutdown() error {
 	h.mu.Lock()
+	cancel, done := h.gameDataCancel, h.gameDataDone
+	h.gameDataCancel = nil
+	h.gameDataDone = nil
 	if h.trailerServer != nil {
 		_ = h.trailerServer.Close()
 	}
 	h.mu.Unlock()
+	if h.core != nil {
+		h.core.SetPickOneHandler(nil)
+	}
+	if cancel != nil {
+		cancel()
+	}
+	if done != nil {
+		<-done
+	}
 	if h.core == nil {
 		return nil
 	}
 	return h.core.Close()
+}
+
+func (h *Host) handlePickOne(ctx context.Context, mode pluginapi.PickMode, options []pluginapi.PickOption) (pluginapi.PickOption, error) {
+	h.mu.RLock()
+	application := h.app
+	h.mu.RUnlock()
+	if application == nil {
+		return pluginapi.PickOption{}, fmt.Errorf("picker UI is unavailable")
+	}
+	requestID := fmt.Sprintf("pick-%d", h.pickSequence.Add(1))
+	result := make(chan string, 1)
+	h.pickMu.Lock()
+	h.pickPending[requestID] = result
+	h.pickMu.Unlock()
+	defer func() {
+		h.pickMu.Lock()
+		delete(h.pickPending, requestID)
+		h.pickMu.Unlock()
+	}()
+	application.Event.Emit(eventPickOne, map[string]any{
+		"requestId": requestID,
+		"mode":      mode,
+		"options":   options,
+	})
+	select {
+	case <-ctx.Done():
+		return pluginapi.PickOption{}, ctx.Err()
+	case optionID := <-result:
+		if optionID == "" {
+			return pluginapi.PickOption{}, pluginapi.ErrPickCancelled
+		}
+		for _, option := range options {
+			if option.ID == optionID {
+				return option, nil
+			}
+		}
+		return pluginapi.PickOption{}, fmt.Errorf("picker returned an unknown option")
+	}
+}
+
+// ResolvePickOne returns the user's selection to a plugin call waiting on the
+// shared picker API. An empty option ID cancels the selection.
+func (h *Host) ResolvePickOne(requestID, optionID string) error {
+	h.pickMu.Lock()
+	result := h.pickPending[requestID]
+	h.pickMu.Unlock()
+	if result == nil {
+		return fmt.Errorf("picker request has expired")
+	}
+	select {
+	case result <- optionID:
+		return nil
+	default:
+		return fmt.Errorf("picker request already resolved")
+	}
 }
 
 func (h *Host) appContext() context.Context {
@@ -181,29 +270,35 @@ func (h *Host) appContext() context.Context {
 
 // ── Biblioteca ───────────────────────────────────────────────────────────────
 
-func (h *Host) GetGames(filter string) ([]*models.Game, error) {
+func (h *Host) GetGames(filter string) ([]*gamemodel.Game, error) {
 	return h.core.ListGames(h.appContext(), filter)
 }
 
-func (h *Host) SearchGames(query string) ([]*models.Game, error) {
+func (h *Host) SearchGames(query string) ([]*gamemodel.Game, error) {
 	return h.core.SearchGames(h.appContext(), query)
 }
 
-func (h *Host) GetGame(gameID string) (*models.Game, error) {
+func (h *Host) GetGame(gameID string) (*gamemodel.Game, error) {
 	return h.core.GetGame(h.appContext(), gameID)
 }
 
-func (h *Host) GetStores() []app.StoreInfo {
+// GetGameData returns the complete game record and all plugin namespaces in
+// one bridge call. Images remain references; the caller loads them separately.
+func (h *Host) GetGameData(gameID string) (pluginapi.GameData, error) {
+	return h.core.GetGameDataForDisplay(h.appContext(), gameID)
+}
+
+func (h *Host) GetStores() []system.StoreInfo {
 	return h.core.Stores(h.appContext())
 }
 
-func (h *Host) SyncStore(storeID string) ([]*models.Game, error) {
+func (h *Host) SyncStore(storeID string) ([]*gamemodel.Game, error) {
 	return h.core.SyncStore(h.appContext(), storeID)
 }
 
 // EnrichGame queries IGDB/SteamGridDB and returns the game updated with
 // synopsis, companies, score, and trailer.
-func (h *Host) EnrichGame(gameID string) (*models.Game, error) {
+func (h *Host) EnrichGame(gameID string) (*gamemodel.Game, error) {
 	return h.core.EnrichGame(h.appContext(), gameID)
 }
 
@@ -213,12 +308,12 @@ func (h *Host) MetadataConfigured() bool {
 
 // ImportInstalledGames imports only the store's local library (Steam ACF,
 // Heroic/Legendary) without requiring a web login.
-func (h *Host) ImportInstalledGames(storeID string) ([]*models.Game, error) {
+func (h *Host) ImportInstalledGames(storeID string) ([]*gamemodel.Game, error) {
 	return h.core.ImportInstalled(h.appContext(), storeID)
 }
 
 // ConnectSteamID connects Steam by SteamID64 and imports the local games.
-func (h *Host) ConnectSteamID(steamID string) ([]*models.Game, error) {
+func (h *Host) ConnectSteamID(steamID string) ([]*gamemodel.Game, error) {
 	return h.core.ConnectAccount(h.appContext(), "steam", steamID)
 }
 
@@ -226,20 +321,14 @@ func (h *Host) DetectSteamID() (string, error) {
 	return h.core.DetectAccountID(h.appContext(), "steam")
 }
 
-// AddManualGame registers a local executable chosen by the user.
-func (h *Host) AddManualGame(executable, name string) (*models.Game, error) {
-	return h.core.AddManualGame(h.appContext(), executable, name)
+// ListGameCandidates returns local applications that can be added to the library.
+func (h *Host) ListGameCandidates() ([]system.LocalApp, error) {
+	return h.core.ListGameCandidates(h.appContext())
 }
 
-// LocalApps lists the game applications detected on the system so the user can
-// choose which ones to add.
-func (h *Host) LocalApps() ([]app.LocalApp, error) {
-	return h.core.LocalApps(h.appContext()), nil
-}
-
-// AddLocalApps adds only the selected applications.
-func (h *Host) AddLocalApps(ids []string) ([]*models.Game, error) {
-	return h.core.AddLocalApps(h.appContext(), ids)
+// AddGame submits either selected local candidates or one manual executable.
+func (h *Host) AddGame(request system.AddGameRequest) ([]*gamemodel.Game, error) {
+	return h.core.AddGame(h.appContext(), request)
 }
 
 // ClearLibrary deletes every game and configured local source.
@@ -247,11 +336,11 @@ func (h *Host) ClearLibrary() error {
 	return h.core.ClearLibrary(h.appContext())
 }
 
-func (h *Host) GetUISettings() (app.UISettings, error) {
+func (h *Host) GetUISettings() (system.UISettings, error) {
 	return h.core.UISettings(h.appContext())
 }
 
-func (h *Host) SaveUISettings(settings app.UISettings) error {
+func (h *Host) SaveUISettings(settings system.UISettings) error {
 	return h.core.SaveUISettings(h.appContext(), settings)
 }
 
@@ -284,16 +373,16 @@ func (h *Host) CompleteOnboarding() error {
 	return h.core.CompleteOnboarding(h.appContext())
 }
 
-func (h *Host) GetLibrarySettings() (app.LibrarySettings, error) {
+func (h *Host) GetLibrarySettings() (system.LibrarySettings, error) {
 	return h.core.LibrarySettings(h.appContext())
 }
 
-func (h *Host) SaveLibrarySettings(settings app.LibrarySettings) error {
+func (h *Host) SaveLibrarySettings(settings system.LibrarySettings) error {
 	return h.core.SaveLibrarySettings(h.appContext(), settings)
 }
 
 // CopyGameArtwork uses the artwork from another copy/store of the merged game.
-func (h *Host) CopyGameArtwork(gameID, sourceID string) (*models.Game, error) {
+func (h *Host) CopyGameArtwork(gameID, sourceID string) (*gamemodel.Game, error) {
 	return h.core.CopyGameArtwork(h.appContext(), gameID, sourceID)
 }
 
@@ -347,24 +436,24 @@ func (h *Host) GetRomFolders() []string {
 	return h.core.RomFolders()
 }
 
-func (h *Host) AddLocalFolder(path string) ([]*models.Game, error) {
+func (h *Host) AddLocalFolder(path string) ([]*gamemodel.Game, error) {
 	return h.core.AddLocalFolder(h.appContext(), path)
 }
 
-func (h *Host) RemoveLocalFolder(path string) ([]*models.Game, error) {
+func (h *Host) RemoveLocalFolder(path string) ([]*gamemodel.Game, error) {
 	return h.core.RemoveLocalFolder(h.appContext(), path)
 }
 
-func (h *Host) AddRomFolder(path string) ([]*models.Game, error) {
+func (h *Host) AddRomFolder(path string) ([]*gamemodel.Game, error) {
 	return h.core.AddRomFolder(h.appContext(), path)
 }
 
-func (h *Host) RemoveRomFolder(path string) ([]*models.Game, error) {
+func (h *Host) RemoveRomFolder(path string) ([]*gamemodel.Game, error) {
 	return h.core.RemoveRomFolder(h.appContext(), path)
 }
 
 // GetEmulators lists built-in/detected emulators and their launch profiles.
-func (h *Host) GetEmulators() []models.EmulatorDefinition {
+func (h *Host) GetEmulators() []emutypes.EmulatorDefinition {
 	return h.core.Emulators(h.appContext())
 }
 
@@ -374,7 +463,7 @@ func (h *Host) GetEmulationFolderProfiles() map[string]string {
 }
 
 // SaveEmulator creates or updates a user-defined emulator and its profiles.
-func (h *Host) SaveEmulator(input models.CustomEmulator) error {
+func (h *Host) SaveEmulator(input emutypes.CustomEmulator) error {
 	return h.core.SaveEmulator(h.appContext(), input)
 }
 
@@ -383,13 +472,13 @@ func (h *Host) RemoveEmulator(id string) error {
 }
 
 // AddEmulationFolder scans a folder with a specific emulator profile.
-func (h *Host) AddEmulationFolder(path, profileID string) ([]*models.Game, error) {
+func (h *Host) AddEmulationFolder(path, profileID string) ([]*gamemodel.Game, error) {
 	return h.core.AddEmulationFolder(h.appContext(), path, profileID)
 }
 
 // LoginStore opens the official WebView and, when it finishes, saves the session
 // and imports the library. It is a long call: the frontend shows "connecting".
-func (h *Host) LoginStore(storeID string) ([]*models.Game, error) {
+func (h *Host) LoginStore(storeID string) ([]*gamemodel.Game, error) {
 	return h.core.Login(h.appContext(), storeID)
 }
 
@@ -500,7 +589,7 @@ func (h *Host) OpenLogin(ctx context.Context, req auth.LoginRequest) (auth.Login
 
 // ── Deep Sleep ───────────────────────────────────────────────────────────────
 
-func (h *Host) LaunchFailed(game *models.Game, message string) {
+func (h *Host) LaunchFailed(game *gamemodel.Game, message string) {
 	h.mu.RLock()
 	app := h.app
 	h.mu.RUnlock()
@@ -511,7 +600,7 @@ func (h *Host) LaunchFailed(game *models.Game, message string) {
 
 // Sleep freezes the UI, releases artwork from memory, and returns the heap to the
 // system. The window is hidden only after the visual script has had a chance to run.
-func (h *Host) Sleep(game *models.Game) {
+func (h *Host) Sleep(game *gamemodel.Game) {
 	if game == nil || !h.sleeping.CompareAndSwap(false, true) {
 		return
 	}
@@ -539,7 +628,7 @@ func (h *Host) Sleep(game *models.Game) {
 }
 
 // Wake restores the window and resumes rendering as soon as possible.
-func (h *Host) Wake(game *models.Game) {
+func (h *Host) Wake(game *gamemodel.Game) {
 	if game == nil || !h.sleeping.CompareAndSwap(true, false) {
 		return
 	}
@@ -562,7 +651,7 @@ func (h *Host) Wake(game *models.Game) {
 
 // GetThemes lists the builtin theme and every installed theme package. The
 // frontend builds the theme picker from it and loads the chosen stylesheet.
-func (h *Host) GetThemes() ([]app.Theme, error) {
+func (h *Host) GetThemes() ([]system.Theme, error) {
 	return h.core.Themes(h.appContext())
 }
 
@@ -574,7 +663,7 @@ func (h *Host) GetPlugins() []pluginapi.Manifest {
 
 // GetPluginCatalog lists the plugins approved in the catalog and what is
 // already installed under ~/.local/share/playnux/plugins.
-func (h *Host) GetPluginCatalog() (app.PluginCatalog, error) {
+func (h *Host) GetPluginCatalog() (system.PluginCatalog, error) {
 	return h.core.PluginCatalog(h.appContext())
 }
 
@@ -614,7 +703,7 @@ func (h *Host) RemovePlugin(id string) error {
 	return h.core.RemovePlugin(h.appContext(), id)
 }
 
-func (h *Host) GetPluginSettings(id string) (app.PluginSettings, error) {
+func (h *Host) GetPluginSettings(id string) (system.PluginSettings, error) {
 	return h.core.PluginSettings(h.appContext(), id)
 }
 
@@ -626,12 +715,12 @@ func (h *Host) ClearPluginSettings(id string) error {
 	return h.core.ClearPluginSettings(h.appContext(), id)
 }
 
-func (h *Host) GetMetadataSettings() (app.MetadataSettings, error) {
+func (h *Host) GetMetadataSettings() (system.MetadataSettings, error) {
 	return h.core.MetadataSettings(h.appContext())
 }
 
 func (h *Host) SaveMetadataPolicy(automatic bool, sources []string, mode string) error {
-	return h.core.SaveMetadataPolicy(h.appContext(), app.MetadataPolicy{Automatic: automatic, Sources: sources, Mode: mode})
+	return h.core.SaveMetadataPolicy(h.appContext(), system.MetadataPolicy{Automatic: automatic, Sources: sources, Mode: mode})
 }
 
 func (h *Host) SetMetadataCredentials(id, clientID, key string) error {
@@ -646,12 +735,12 @@ func (h *Host) ConfigureSteam(accountID, key string, clearKey bool) error {
 	return h.core.ConfigureAccount(h.appContext(), "steam", accountID, key, clearKey)
 }
 
-func (h *Host) SearchGoogleImages(query string, transparent bool) ([]metadata.WebImage, error) {
+func (h *Host) SearchGoogleImages(query string, transparent bool) ([]artwork.WebImage, error) {
 	return h.searchGoogleImages(h.appContext(), query, transparent)
 }
 
-func (h *Host) ApplyWebImage(gameID, field string, image metadata.WebImage) error {
-	return h.core.ApplyWebImage(h.appContext(), gameID, field, image)
+func (h *Host) ImportGameArtwork(gameID, field, sourceURL string) error {
+	return h.core.ImportGameArtwork(h.appContext(), gameID, field, sourceURL)
 }
 
 func (h *Host) GetLaunchOptions(gameID string) (launcher.Options, error) {
@@ -677,70 +766,56 @@ func (h *Host) GetWindowsExecutable(gameID string) (string, error) {
 	return h.core.WindowsExecutable(h.appContext(), gameID)
 }
 
-func (h *Host) SaveGameDetails(gameID string, edit app.GameEdit) (*models.Game, error) {
+func (h *Host) SaveGameDetails(gameID string, edit system.GameEdit) (*gamemodel.Game, error) {
 	return h.core.SaveGameDetails(h.appContext(), gameID, edit)
 }
 
 // SetGameFavorite persists the user's favorite flag for a game.
-func (h *Host) SetGameFavorite(gameID string, favorite bool) (*models.Game, error) {
+func (h *Host) SetGameFavorite(gameID string, favorite bool) (*gamemodel.Game, error) {
 	return h.core.SetGameFavorite(h.appContext(), gameID, favorite)
 }
 
-func (h *Host) SetGameHidden(gameID string, hidden bool) (*models.Game, error) {
+func (h *Host) SetGameHidden(gameID string, hidden bool) (*gamemodel.Game, error) {
 	return h.core.SetGameHidden(h.appContext(), gameID, hidden)
 }
 
-func (h *Host) HiddenGames() ([]*models.Game, error) {
+func (h *Host) HiddenGames() ([]*gamemodel.Game, error) {
 	return h.core.HiddenGames(h.appContext())
 }
 
-func (h *Host) ApplyProviderArtwork(gameID, field string) error {
-	return h.core.ApplyProviderArtwork(h.appContext(), gameID, field)
-}
-
-func (h *Host) DownloadGameMetadata(gameID string, sources []string, mode string) (*models.Game, error) {
-	policy := app.MetadataPolicy{Sources: sources, Mode: mode}
+func (h *Host) DownloadGameMetadata(gameID string, sources []string, mode string) (*gamemodel.Game, error) {
+	policy := system.MetadataPolicy{Sources: sources, Mode: mode}
 	return h.core.EnrichGameUsingPolicy(h.appContext(), gameID, policy)
 }
 
-func (h *Host) SearchProviderArtwork(query, field string) ([]metadata.WebImage, error) {
-	return h.core.SearchProviderArtwork(h.appContext(), query, field)
-}
-
-func (h *Host) ApplySteamGridImage(gameID, field string, image metadata.WebImage) error {
-	return h.core.ApplySteamGridImage(h.appContext(), gameID, field, image)
+func (h *Host) PickPluginArtwork(pluginID, gameID, field, query string) error {
+	return h.core.PickPluginArtwork(h.appContext(), pluginID, gameID, field, query)
 }
 
 func (h *Host) GetTrailerSources(gameID string, highQuality bool) ([]string, error) {
 	return h.core.TrailerSources(h.appContext(), gameID, highQuality)
 }
 
-func (h *Host) GetGameRuntime(gameID string) (app.GameRuntime, error) {
+func (h *Host) GetGameRuntime(gameID string) (system.GameRuntime, error) {
 	return h.core.GameRuntime(h.appContext(), gameID)
 }
 
-// GetGameCompatibility returns ProtonDB recommendations and anti-cheat status
-// for the details banner.
-func (h *Host) GetGameCompatibility(gameID string) (app.GameCompatibility, error) {
-	return h.core.GameCompatibility(h.appContext(), gameID)
-}
-
-func (h *Host) SearchSteamApps(query string) ([]app.SteamAppCandidate, error) {
+func (h *Host) SearchSteamApps(query string) ([]system.SteamAppCandidate, error) {
 	ctx, cancel := context.WithTimeout(h.appContext(), 8*time.Second)
 	defer cancel()
 	return h.core.SearchSteamApps(ctx, query)
 }
 
-func (h *Host) GetGamePluginProperties(gameID string) ([]app.GamePluginProperty, error) {
+func (h *Host) GetGamePluginProperties(gameID string) ([]system.GamePluginProperty, error) {
 	return h.core.GamePluginProperties(h.appContext(), gameID)
 }
 
-func (h *Host) GetPluginFailures() []app.PluginFailure {
+func (h *Host) GetPluginFailures() []system.PluginFailure {
 	return h.core.PluginFailures()
 }
 
-func (h *Host) EnablePlugin(pluginID string) bool {
-	return h.core.EnablePlugin(pluginID)
+func (h *Host) EnablePlugin(pluginID string) error {
+	return h.core.EnablePlugin(h.appContext(), pluginID)
 }
 
 func (h *Host) SetGamePluginProperty(gameID, pluginID, key string, value any) error {

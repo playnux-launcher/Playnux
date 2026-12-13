@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/playnux/core/models"
+	gamemodel "github.com/playnux/core/game"
 )
 
 func TestListGamesAndGetGame(t *testing.T) {
@@ -19,7 +19,7 @@ func TestListGamesAndGetGame(t *testing.T) {
 
 	ctx := context.Background()
 	recent := time.Now().Add(-time.Hour)
-	games := []*models.Game{
+	games := []*gamemodel.Game{
 		{
 			GameID:       "1",
 			PluginID:     "steam",
@@ -113,8 +113,8 @@ func TestSetGameFavoritePersistsOnlyTheFavoriteFlag(t *testing.T) {
 	defer db.Close()
 
 	ctx := context.Background()
-	game := &models.Game{GameID: "favorite-1", PluginID: "steam", Source: "Steam", Name: "Favorite test", Description: "Keep metadata", Playtime: 900}
-	if err := db.UpsertGames(ctx, []*models.Game{game}); err != nil {
+	game := &gamemodel.Game{GameID: "favorite-1", PluginID: "steam", Source: "Steam", Name: "Favorite test", Description: "Keep metadata", Playtime: 900}
+	if err := db.UpsertGames(ctx, []*gamemodel.Game{game}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.SetGameFavorite(ctx, game.ID, true); err != nil {

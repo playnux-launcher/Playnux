@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
+	authsession "github.com/playnux/core/auth/session"
 	"github.com/playnux/core/database"
-	"github.com/playnux/core/models"
-	"github.com/playnux/core/store"
+	"github.com/playnux/core/sources/contracts"
 )
 
 type refreshProvider struct {
@@ -39,7 +39,7 @@ func TestSessionAuthRefreshesWithoutRevealingRefreshToken(t *testing.T) {
 	}
 	defer db.Close()
 	ctx := context.Background()
-	session := &models.Session{
+	session := &authsession.Session{
 		PluginID:     "epic",
 		AccountID:    "acc-1",
 		AccessToken:  "old-access",
@@ -99,7 +99,7 @@ func TestSessionAuthDoesNotRefreshFreshToken(t *testing.T) {
 		},
 	}
 	manager := NewManager(db, nil, provider)
-	auth, err := manager.sessionAuth(context.Background(), provider, &models.Session{
+	auth, err := manager.sessionAuth(context.Background(), provider, &authsession.Session{
 		PluginID:     "epic",
 		AccessToken:  "valid",
 		RefreshToken: "kept-secret",

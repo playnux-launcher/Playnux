@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/playnux/core/models"
-	"github.com/playnux/core/store"
+	gamemodel "github.com/playnux/core/game"
+	"github.com/playnux/core/sources/contracts"
 )
 
 type fakeChecker struct {
@@ -18,7 +18,7 @@ type fakeChecker struct {
 	running bool
 }
 
-func (f *fakeChecker) Running(*models.Game) bool {
+func (f *fakeChecker) Running(*gamemodel.Game) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.running
@@ -31,17 +31,17 @@ func (f *fakeChecker) set(value bool) {
 }
 
 type fakeSink struct {
-	slept chan *models.Game
-	woke  chan *models.Game
+	slept chan *gamemodel.Game
+	woke  chan *gamemodel.Game
 }
 
-func (f *fakeSink) Sleep(game *models.Game) { f.slept <- game }
-func (f *fakeSink) Wake(game *models.Game)  { f.woke <- game }
+func (f *fakeSink) Sleep(game *gamemodel.Game) { f.slept <- game }
+func (f *fakeSink) Wake(game *gamemodel.Game)  { f.woke <- game }
 
 type localProvider struct{ fakeProvider }
 
 func (localProvider) ID() string { return "linux" }
-func (localProvider) LaunchCommand(game *models.Game) (string, []string, error) {
+func (localProvider) LaunchCommand(game *gamemodel.Game) (string, []string, error) {
 	return game.Executable, nil, nil
 }
 
@@ -53,30 +53,30 @@ func (fakeProvider) Authenticate(context.Context, store.StoreAuth) error {
 	return nil
 }
 func (fakeProvider) IsAuthenticated() bool { return true }
-func (fakeProvider) FetchLibrary(context.Context) ([]*models.Game, error) {
+func (fakeProvider) FetchLibrary(context.Context) ([]*gamemodel.Game, error) {
 	return nil, nil
 }
-func (fakeProvider) LaunchCommand(*models.Game) (string, []string, error) {
+func (fakeProvider) LaunchCommand(*gamemodel.Game) (string, []string, error) {
 	return "true", nil, nil
 }
-func (fakeProvider) InstallCommand(*models.Game) (string, []string, error) {
+func (fakeProvider) InstallCommand(*gamemodel.Game) (string, []string, error) {
 	return "", nil, nil
 }
 
-func (fakeProvider) UninstallCommand(*models.Game) (string, []string, error) {
+func (fakeProvider) UninstallCommand(*gamemodel.Game) (string, []string, error) {
 	return "true", nil, nil
 }
 
 func TestLaunchSleepsAndWakesWithProcess(t *testing.T) {
 	checker := &fakeChecker{running: true}
-	sink := &fakeSink{slept: make(chan *models.Game, 1), woke: make(chan *models.Game, 1)}
+	sink := &fakeSink{slept: make(chan *gamemodel.Game, 1), woke: make(chan *gamemodel.Game, 1)}
 	instance := New(map[string]store.StoreProvider{"fake": fakeProvider{}}, checker, sink)
 	instance.PollInterval = 5 * time.Millisecond
 	instance.StartTimeout = 100 * time.Millisecond
 	instance.ExitGrace = 10 * time.Millisecond
 	defer instance.Close()
 
-	game := &models.Game{ID: "1", GameID: "42", PluginID: "fake", Name: "Fake Game"}
+	game := &gamemodel.Game{ID: "1", GameID: "42", PluginID: "fake", Name: "Fake Game"}
 	if err := instance.Launch(game); err != nil {
 		t.Fatal(err)
 	}
@@ -103,14 +103,14 @@ func TestLaunchSleepsAndWakesWithProcess(t *testing.T) {
 
 func TestLaunchRejectsDuplicateWhileMonitoring(t *testing.T) {
 	checker := &fakeChecker{running: true}
-	sink := &fakeSink{slept: make(chan *models.Game, 1), woke: make(chan *models.Game, 1)}
+	sink := &fakeSink{slept: make(chan *gamemodel.Game, 1), woke: make(chan *gamemodel.Game, 1)}
 	instance := New(map[string]store.StoreProvider{"fake": fakeProvider{}}, checker, sink)
 	instance.PollInterval = 5 * time.Millisecond
 	instance.ExitGrace = 5 * time.Millisecond
 	instance.StartTimeout = 100 * time.Millisecond
 	defer instance.Close()
 
-	game := &models.Game{ID: "1", GameID: "42", PluginID: "fake", Name: "Fake Game"}
+	game := &gamemodel.Game{ID: "1", GameID: "42", PluginID: "fake", Name: "Fake Game"}
 	if err := instance.Launch(game); err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestLaunchRejectsDuplicateWhileMonitoring(t *testing.T) {
 func TestLaunchReportsUnknownStore(t *testing.T) {
 	instance := New(nil, nil, nil)
 	instance.Close()
-	if err := instance.Launch(&models.Game{PluginID: "missing", Name: "X"}); err == nil {
+	if err := instance.Launch(&gamemodel.Game{PluginID: "missing", Name: "X"}); err == nil {
 		t.Fatal("expected an error for an unknown store")
 	}
 }
@@ -140,7 +140,7 @@ func TestLaunchLocalGameUsesInstallDirectory(t *testing.T) {
 	}
 	instance := New(map[string]store.StoreProvider{"linux": localProvider{}}, &fakeChecker{}, nil)
 	defer instance.Close()
-	game := &models.Game{
+	game := &gamemodel.Game{
 		ID: "local-game", PluginID: "linux", Name: "Local Game",
 		Executable: script, InstallDirectory: dir,
 	}
@@ -163,13 +163,13 @@ type diagnosticSink struct {
 	failed chan string
 }
 
-func (sink *diagnosticSink) LaunchFailed(_ *models.Game, message string) { sink.failed <- message }
+func (sink *diagnosticSink) LaunchFailed(_ *gamemodel.Game, message string) { sink.failed <- message }
 
 func TestLaunchReportsProcessFailureWithDiagnostics(t *testing.T) {
 	sink := &diagnosticSink{failed: make(chan string, 1)}
 	instance := New(map[string]store.StoreProvider{"fake": fakeProvider{}}, &fakeChecker{}, sink)
 	defer instance.Close()
-	game := &models.Game{ID: "broken", PluginID: "fake", Name: "Test failure"}
+	game := &gamemodel.Game{ID: "broken", PluginID: "fake", Name: "Test failure"}
 	if err := instance.LaunchWithOptions(game, Options{
 		Command:     "/bin/sh",
 		CommandArgs: []string{"-c", "printf '%s\\n' 'runtime missing' >&2; exit 7"},

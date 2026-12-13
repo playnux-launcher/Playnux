@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/playnux/core/metadata"
-	"github.com/playnux/core/pluginapi"
+	"github.com/playnux/core/plugins/api"
 )
 
 type fakeMetadataPlugin struct {
@@ -26,17 +26,11 @@ func (f *fakeMetadataPlugin) Manifest() pluginapi.Manifest {
 	}
 }
 
-func (f *fakeMetadataPlugin) Fields() []string { return []string{"description"} }
-
-func (f *fakeMetadataPlugin) WithSettings(settings map[string]string) pluginapi.MetadataPlugin {
+func (f *fakeMetadataPlugin) WithSettings(settings map[string]string) pluginapi.Plugin {
 	return &fakeMetadataPlugin{apiKey: settings["api_key"]}
 }
 
 func (f *fakeMetadataPlugin) Configured() bool { return f.apiKey != "" }
-
-func (f *fakeMetadataPlugin) Lookup(context.Context, string) (*pluginapi.Metadata, error) {
-	return nil, pluginapi.ErrMetadataNotFound
-}
 
 func TestMetadataCredentialsFlowIsPluginDriven(t *testing.T) {
 	core, err := newApp(":memory:", nil, nil, nil, []pluginapi.Plugin{&fakeMetadataPlugin{}})

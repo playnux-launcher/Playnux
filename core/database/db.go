@@ -10,7 +10,7 @@ import (
 	"github.com/playnux/core/database/repositories/sessions"
 	"github.com/playnux/core/database/repositories/settings"
 	"github.com/playnux/core/database/sqlite"
-	"github.com/playnux/core/models"
+	gamemodel "github.com/playnux/core/game"
 )
 
 type DB struct {
@@ -46,16 +46,16 @@ func (db *DB) Close() error {
 }
 
 // UpsertGames inserts or updates a list of games in a single fast atomic transaction.
-func (db *DB) UpsertGames(ctx context.Context, list []*models.Game) error {
+func (db *DB) UpsertGames(ctx context.Context, list []*gamemodel.Game) error {
 	return db.games.Upsert(ctx, list, false)
 }
 
 // UpsertStoreGames saves store metadata in the same transaction as the import.
-func (db *DB) UpsertStoreGames(ctx context.Context, list []*models.Game) error {
+func (db *DB) UpsertStoreGames(ctx context.Context, list []*gamemodel.Game) error {
 	return db.games.Upsert(ctx, list, true)
 }
 
 // SearchGames performs a fast search using the FTS5 virtual table.
-func (db *DB) SearchGames(ctx context.Context, term string, limit int) ([]*models.Game, error) {
+func (db *DB) SearchGames(ctx context.Context, term string, limit int) ([]*gamemodel.Game, error) {
 	return db.games.Search(ctx, term, limit)
 }

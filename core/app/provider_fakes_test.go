@@ -6,8 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/playnux/core/models"
-	"github.com/playnux/core/store"
+	emutypes "github.com/playnux/core/emulation/types"
+	gamemodel "github.com/playnux/core/game"
+	"github.com/playnux/core/sources/contracts"
 )
 
 // fakeLocalProvider reproduces only what is needed to test the app's
@@ -24,14 +25,14 @@ func (f *fakeLocalProvider) Authenticate(context.Context, store.StoreAuth) error
 }
 func (f *fakeLocalProvider) IsAuthenticated() bool { return true }
 func (f *fakeLocalProvider) IsLocal() bool         { return true }
-func (f *fakeLocalProvider) FetchLibrary(context.Context) ([]*models.Game, error) {
-	games := make([]*models.Game, 0)
+func (f *fakeLocalProvider) FetchLibrary(context.Context) ([]*gamemodel.Game, error) {
+	games := make([]*gamemodel.Game, 0)
 	for _, folder := range f.folders {
 		_ = filepath.WalkDir(folder, func(path string, entry os.DirEntry, err error) error {
 			if err != nil || entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sh") {
 				return nil
 			}
-			games = append(games, &models.Game{
+			games = append(games, &gamemodel.Game{
 				GameID:      "local:" + path,
 				PluginID:    "linux",
 				Source:      "Local",
@@ -44,13 +45,13 @@ func (f *fakeLocalProvider) FetchLibrary(context.Context) ([]*models.Game, error
 	}
 	return games, nil
 }
-func (f *fakeLocalProvider) LaunchCommand(game *models.Game) (string, []string, error) {
+func (f *fakeLocalProvider) LaunchCommand(game *gamemodel.Game) (string, []string, error) {
 	return game.Executable, nil, nil
 }
-func (f *fakeLocalProvider) InstallCommand(*models.Game) (string, []string, error) {
+func (f *fakeLocalProvider) InstallCommand(*gamemodel.Game) (string, []string, error) {
 	return "", nil, nil
 }
-func (f *fakeLocalProvider) UninstallCommand(*models.Game) (string, []string, error) {
+func (f *fakeLocalProvider) UninstallCommand(*gamemodel.Game) (string, []string, error) {
 	return "", nil, nil
 }
 func (f *fakeLocalProvider) AllowsLocalLaunch() bool     { return true }
@@ -63,13 +64,13 @@ func (f *fakeLocalProvider) Folders() []string { return append([]string(nil), f.
 func (f *fakeLocalProvider) SetFolders(folders []string) {
 	f.folders = append([]string(nil), folders...)
 }
-func (f *fakeLocalProvider) Candidates() []*models.Game { return nil }
-func (f *fakeLocalProvider) Selection() []string        { return append([]string(nil), f.selection...) }
-func (f *fakeLocalProvider) SetSelection(ids []string)  { f.selection = append([]string(nil), ids...) }
+func (f *fakeLocalProvider) Candidates() []*gamemodel.Game { return nil }
+func (f *fakeLocalProvider) Selection() []string           { return append([]string(nil), f.selection...) }
+func (f *fakeLocalProvider) SetSelection(ids []string)     { f.selection = append([]string(nil), ids...) }
 
 // IsLibraryExtra mimics the classification of imported tools; the complete
 // rules (desktop, Flatpak, paths) are tested in the Linux plugin.
-func (f *fakeLocalProvider) IsLibraryExtra(game *models.Game) bool {
+func (f *fakeLocalProvider) IsLibraryExtra(game *gamemodel.Game) bool {
 	if game == nil || game.PluginID != "linux" {
 		return false
 	}
@@ -78,7 +79,7 @@ func (f *fakeLocalProvider) IsLibraryExtra(game *models.Game) bool {
 
 // fakeStoreProvider covers a minimal remote store for orchestration tests.
 type fakeStoreProvider struct {
-	games []*models.Game
+	games []*gamemodel.Game
 }
 
 func (f *fakeStoreProvider) ID() string   { return "steam" }
@@ -88,16 +89,16 @@ func (f *fakeStoreProvider) Authenticate(context.Context, store.StoreAuth) error
 }
 func (f *fakeStoreProvider) IsAuthenticated() bool { return true }
 func (f *fakeStoreProvider) IsLocal() bool         { return true }
-func (f *fakeStoreProvider) FetchLibrary(context.Context) ([]*models.Game, error) {
+func (f *fakeStoreProvider) FetchLibrary(context.Context) ([]*gamemodel.Game, error) {
 	return f.games, nil
 }
-func (f *fakeStoreProvider) LaunchCommand(*models.Game) (string, []string, error) {
+func (f *fakeStoreProvider) LaunchCommand(*gamemodel.Game) (string, []string, error) {
 	return "", nil, nil
 }
-func (f *fakeStoreProvider) InstallCommand(*models.Game) (string, []string, error) {
+func (f *fakeStoreProvider) InstallCommand(*gamemodel.Game) (string, []string, error) {
 	return "", nil, nil
 }
-func (f *fakeStoreProvider) UninstallCommand(*models.Game) (string, []string, error) {
+func (f *fakeStoreProvider) UninstallCommand(*gamemodel.Game) (string, []string, error) {
 	return "", nil, nil
 }
 func (f *fakeStoreProvider) AllowsLocalLaunch() bool     { return true }
@@ -109,7 +110,7 @@ func (f *fakeStoreProvider) SyncIsAuthoritative() bool   { return true }
 type fakeEmulationProvider struct {
 	folders  []string
 	profiles map[string]string
-	custom   []models.EmulatorDefinition
+	custom   []emutypes.EmulatorDefinition
 }
 
 func (f *fakeEmulationProvider) ID() string   { return "emulation" }
@@ -119,8 +120,8 @@ func (f *fakeEmulationProvider) Authenticate(context.Context, store.StoreAuth) e
 }
 func (f *fakeEmulationProvider) IsAuthenticated() bool { return true }
 func (f *fakeEmulationProvider) IsLocal() bool         { return true }
-func (f *fakeEmulationProvider) FetchLibrary(context.Context) ([]*models.Game, error) {
-	games := make([]*models.Game, 0)
+func (f *fakeEmulationProvider) FetchLibrary(context.Context) ([]*gamemodel.Game, error) {
+	games := make([]*gamemodel.Game, 0)
 	for _, folder := range f.folders {
 		profile, found := f.FindEmulatorProfile(f.profiles[folder])
 		if !found {
@@ -131,7 +132,7 @@ func (f *fakeEmulationProvider) FetchLibrary(context.Context) ([]*models.Game, e
 				return nil
 			}
 			name := strings.TrimSuffix(entry.Name(), filepath.Ext(entry.Name()))
-			games = append(games, &models.Game{
+			games = append(games, &gamemodel.Game{
 				GameID:      "rom:" + path,
 				PluginID:    "emulation",
 				Source:      "Emulation",
@@ -145,13 +146,13 @@ func (f *fakeEmulationProvider) FetchLibrary(context.Context) ([]*models.Game, e
 	}
 	return games, nil
 }
-func (f *fakeEmulationProvider) LaunchCommand(game *models.Game) (string, []string, error) {
+func (f *fakeEmulationProvider) LaunchCommand(game *gamemodel.Game) (string, []string, error) {
 	return game.Executable, game.Arguments, nil
 }
-func (f *fakeEmulationProvider) InstallCommand(*models.Game) (string, []string, error) {
+func (f *fakeEmulationProvider) InstallCommand(*gamemodel.Game) (string, []string, error) {
 	return "", nil, nil
 }
-func (f *fakeEmulationProvider) UninstallCommand(*models.Game) (string, []string, error) {
+func (f *fakeEmulationProvider) UninstallCommand(*gamemodel.Game) (string, []string, error) {
 	return "", nil, nil
 }
 func (f *fakeEmulationProvider) AllowsLocalLaunch() bool     { return true }
@@ -177,14 +178,14 @@ func (f *fakeEmulationProvider) SetFolderProfiles(profiles map[string]string) {
 		f.profiles[folder] = profile
 	}
 }
-func (f *fakeEmulationProvider) Catalog() []models.EmulatorDefinition {
-	return append([]models.EmulatorDefinition(nil), f.custom...)
+func (f *fakeEmulationProvider) Catalog() []emutypes.EmulatorDefinition {
+	return append([]emutypes.EmulatorDefinition(nil), f.custom...)
 }
-func (f *fakeEmulationProvider) SetCustom(definitions []models.EmulatorDefinition) {
-	f.custom = append([]models.EmulatorDefinition(nil), definitions...)
+func (f *fakeEmulationProvider) SetCustom(definitions []emutypes.EmulatorDefinition) {
+	f.custom = append([]emutypes.EmulatorDefinition(nil), definitions...)
 }
 func (f *fakeEmulationProvider) IsBuiltIn(string) bool { return false }
-func (f *fakeEmulationProvider) Normalize(def models.EmulatorDefinition) (models.EmulatorDefinition, error) {
+func (f *fakeEmulationProvider) Normalize(def emutypes.EmulatorDefinition) (emutypes.EmulatorDefinition, error) {
 	for index := range def.Profiles {
 		if def.Profiles[index].Executable == "" {
 			def.Profiles[index].Executable = def.Executable
@@ -201,9 +202,9 @@ func (f *fakeEmulationProvider) Normalize(def models.EmulatorDefinition) (models
 	}
 	return def, nil
 }
-func (f *fakeEmulationProvider) FindEmulatorProfile(profileID string) (models.EmulatorProfile, bool) {
+func (f *fakeEmulationProvider) FindEmulatorProfile(profileID string) (emutypes.EmulatorProfile, bool) {
 	if profileID == "" {
-		return models.EmulatorProfile{}, false
+		return emutypes.EmulatorProfile{}, false
 	}
-	return models.FindEmulatorProfile(f.Catalog(), profileID)
+	return emutypes.FindEmulatorProfile(f.Catalog(), profileID)
 }

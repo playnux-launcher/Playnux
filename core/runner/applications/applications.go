@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/playnux/core/store"
+	"github.com/playnux/core/sources/contracts"
 )
 
 type application struct {

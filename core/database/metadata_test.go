@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/playnux/core/models"
+	gamemodel "github.com/playnux/core/game"
 )
 
 func TestLocalLaunchFieldsAndTrailerRoundTrip(t *testing.T) {
@@ -18,7 +18,7 @@ func TestLocalLaunchFieldsAndTrailerRoundTrip(t *testing.T) {
 	defer db.Close()
 
 	ctx := context.Background()
-	game := &models.Game{
+	game := &gamemodel.Game{
 		GameID:      "rom:/games/ps2/game.iso",
 		PluginID:    "emulation",
 		Source:      "Emulation",
@@ -30,7 +30,7 @@ func TestLocalLaunchFieldsAndTrailerRoundTrip(t *testing.T) {
 		Platforms:   []string{"PlayStation 2"},
 		IsInstalled: true,
 	}
-	if err := db.UpsertGames(ctx, []*models.Game{game}); err != nil {
+	if err := db.UpsertGames(ctx, []*gamemodel.Game{game}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -105,8 +105,8 @@ func TestGetGameAcceptsNullMigratedColumns(t *testing.T) {
 	defer db.Close()
 
 	ctx := context.Background()
-	game := &models.Game{GameID: "old", PluginID: "steam", Source: "Steam", Name: "Old"}
-	if err := db.UpsertGames(ctx, []*models.Game{game}); err != nil {
+	game := &gamemodel.Game{GameID: "old", PluginID: "steam", Source: "Steam", Name: "Old"}
+	if err := db.UpsertGames(ctx, []*gamemodel.Game{game}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.conn.ExecContext(ctx, `
@@ -133,7 +133,7 @@ func TestUpdateGameMetadataPreservesLibraryState(t *testing.T) {
 	defer db.Close()
 
 	ctx := context.Background()
-	game := &models.Game{
+	game := &gamemodel.Game{
 		GameID:      "42",
 		PluginID:    "steam",
 		Source:      "Steam",
@@ -142,7 +142,7 @@ func TestUpdateGameMetadataPreservesLibraryState(t *testing.T) {
 		Favorite:    true,
 		Playtime:    120,
 	}
-	if err := db.UpsertGames(ctx, []*models.Game{game}); err != nil {
+	if err := db.UpsertGames(ctx, []*gamemodel.Game{game}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -209,21 +209,21 @@ func TestStoreMetadataKeepsOriginalValuesSeparate(t *testing.T) {
 	}
 	defer db.Close()
 	ctx := context.Background()
-	game := &models.Game{
+	game := &gamemodel.Game{
 		GameID: "10", Source: "Steam", PluginID: "steam", Name: "Example",
 		Description: "Original synopsis", Icon: "original icon",
 	}
-	if err := db.UpsertStoreGames(ctx, []*models.Game{game}); err != nil {
+	if err := db.UpsertStoreGames(ctx, []*gamemodel.Game{game}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.SetGameArtwork(ctx, game.ID, "icon", "chosen icon"); err != nil {
 		t.Fatal(err)
 	}
-	newImport := &models.Game{
+	newImport := &gamemodel.Game{
 		GameID: "10", Source: "Steam", PluginID: "steam", Name: "Example",
 		CoverImage: "official cover",
 	}
-	if err := db.UpsertStoreGames(ctx, []*models.Game{newImport}); err != nil {
+	if err := db.UpsertStoreGames(ctx, []*gamemodel.Game{newImport}); err != nil {
 		t.Fatal(err)
 	}
 	official, err := db.StoreMetadata(ctx, "steam", "10")

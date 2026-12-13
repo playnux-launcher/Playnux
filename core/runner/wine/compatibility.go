@@ -12,9 +12,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/playnux/core/models"
+	gamemodel "github.com/playnux/core/game"
 	"github.com/playnux/core/runner/launcher"
-	"github.com/playnux/core/store"
+	"github.com/playnux/core/sources/contracts"
 )
 
 // Runner is a Proton/Wine version found on the system.
@@ -165,7 +165,7 @@ func stableVersion(name string) int {
 // ManualWindowsExecutable returns the .exe of a manually added game, when
 // present. Manual games store the path in GameID, in Executable, or in the
 // first argument, depending on the chosen file type.
-func ManualWindowsExecutable(game *models.Game) string {
+func ManualWindowsExecutable(game *gamemodel.Game) string {
 	if game == nil {
 		return ""
 	}
@@ -191,7 +191,7 @@ func ManualWindowsExecutable(game *models.Game) string {
 // WindowsExecutable resolves the Windows .exe behind a manual, Steam, GOG, or
 // Epic game. GOG/Epic ask the store plugin for the location; Steam and manual
 // games fall back to a shallow scan of the install folder.
-func WindowsExecutable(game *models.Game, locators ...store.InstallLocator) string {
+func WindowsExecutable(game *gamemodel.Game, locators ...store.InstallLocator) string {
 	if game == nil {
 		return ""
 	}
@@ -307,7 +307,7 @@ type Wiring struct {
 	ToolDirectories []string
 }
 
-func Apply(options *launcher.Options, game *models.Game, dataDir string, wiring ...Wiring) error {
+func Apply(options *launcher.Options, game *gamemodel.Game, dataDir string, wiring ...Wiring) error {
 	if game == nil || options == nil {
 		return nil
 	}

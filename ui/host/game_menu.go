@@ -36,6 +36,7 @@ func registerGameMenu(app *application.App, language string) {
 	}
 	add("Play", "Jogar", "play")
 	add("View details", "Ver detalhes", "details")
+	add("Hide from library", "Ocultar da biblioteca", "hide")
 	menu.AddSeparator()
 	add("Download metadata…", "Baixar metadados…", "metadata")
 	add("Edit cover…", "Editar capa…", "cover")

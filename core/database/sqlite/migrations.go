@@ -3,12 +3,24 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 )
 
-var migrations = []func(*sql.Tx) error{initializeLibrary, addPluginData, adoptManualGames}
+var migrations = []func(*sql.Tx) error{initializeLibrary, addPluginData, adoptManualGames, addPluginGameData, addWorkingDirectory}
+
+func addWorkingDirectory(tx *sql.Tx) error {
+	_, err := tx.Exec(`ALTER TABLE games ADD COLUMN working_directory TEXT`)
+	if err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+		return err
+	}
+	return nil
+}
 
 func migrateDatabase(db *sql.DB, path string) error {
 	ctx := context.Background()
@@ -93,6 +105,126 @@ CREATE INDEX IF NOT EXISTS idx_plugin_data_entity ON plugin_data(entity, entity_
 func adoptManualGames(tx *sql.Tx) error {
 	_, err := tx.Exec(`UPDATE games SET plugin_id = 'manual' WHERE plugin_id = 'linux' AND game_id LIKE 'manual:%'`)
 	return err
+}
+
+// addPluginGameData moves per-game extension values into one Core-owned record
+// per plugin/game. The old key/value rows are copied as JSON fields so existing
+// ProtonDB links and plugin properties remain readable after upgrading.
+func addPluginGameData(tx *sql.Tx) error {
+	if _, err := tx.Exec(`
+CREATE TABLE IF NOT EXISTS plugin_game_data (
+	plugin_id TEXT NOT NULL,
+	game_id TEXT NOT NULL,
+	data TEXT NOT NULL DEFAULT '{}',
+	checked_at DATETIME,
+	expires_at DATETIME,
+	updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	PRIMARY KEY (plugin_id, game_id),
+	FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_plugin_game_data_game ON plugin_game_data(game_id);
+`); err != nil {
+		return err
+	}
+
+	rows, err := tx.Query(`
+SELECT plugin_id, entity_id, key, value
+FROM plugin_data
+WHERE entity = 'game'
+ORDER BY plugin_id, entity_id, key;`)
+	if err != nil {
+		return err
+	}
+	type legacyValue struct{ pluginID, gameID, key, value string }
+	legacy := make([]legacyValue, 0)
+	for rows.Next() {
+		var value legacyValue
+		if err := rows.Scan(&value.pluginID, &value.gameID, &value.key, &value.value); err != nil {
+			rows.Close()
+			return err
+		}
+		legacy = append(legacy, value)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+
+	// Decode and re-encode values in Go rather than relying on SQLite JSON
+	// extensions, which are not enabled in every build of the driver.
+	groups := make(map[string]map[string]map[string]json.RawMessage)
+	type gameKey struct{ pluginID, gameID string }
+	type cacheTimes struct{ checkedAt, expiresAt time.Time }
+	cache := make(map[gameKey]cacheTimes)
+	for _, value := range legacy {
+		var valid int
+		if err := tx.QueryRow(`SELECT 1 FROM games WHERE id = ?`, value.gameID).Scan(&valid); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				continue // Retain orphaned legacy values instead of discarding data.
+			}
+			return err
+		}
+		if groups[value.pluginID] == nil {
+			groups[value.pluginID] = make(map[string]map[string]json.RawMessage)
+		}
+		if groups[value.pluginID][value.gameID] == nil {
+			groups[value.pluginID][value.gameID] = make(map[string]json.RawMessage)
+		}
+		// Compatibility data previously lived inside one private cache envelope.
+		// Flatten it once during migration so runtime/theme code sees ordinary
+		// plugin fields. Mark it due now: the new worker refreshes it at a paced
+		// rate without hiding the cached values from the UI.
+		if value.key == "playnux.compatibility.lookup.v1" {
+			var old struct {
+				CheckedAt time.Time                  `json:"checked_at"`
+				Values    map[string]json.RawMessage `json:"values"`
+			}
+			if json.Unmarshal([]byte(value.value), &old) == nil && old.Values != nil {
+				for key, raw := range old.Values {
+					groups[value.pluginID][value.gameID][key] = raw
+				}
+				if !old.CheckedAt.IsZero() {
+					cache[gameKey{value.pluginID, value.gameID}] = cacheTimes{
+						checkedAt: old.CheckedAt.UTC(),
+						expiresAt: old.CheckedAt.UTC(),
+					}
+				}
+				continue
+			}
+		}
+		groups[value.pluginID][value.gameID][value.key] = json.RawMessage(value.value)
+	}
+	for pluginID, games := range groups {
+		for gameID, fields := range games {
+			data, err := json.Marshal(fields)
+			if err != nil {
+				return err
+			}
+			times := cache[gameKey{pluginID, gameID}]
+			var checkedAt, expiresAt any
+			if !times.checkedAt.IsZero() {
+				checkedAt, expiresAt = times.checkedAt, times.expiresAt
+			}
+			if _, err := tx.Exec(`
+INSERT INTO plugin_game_data (plugin_id, game_id, data, checked_at, expires_at)
+VALUES (?, ?, ?, ?, ?)
+ON CONFLICT(plugin_id, game_id) DO UPDATE SET
+	data = excluded.data, checked_at = excluded.checked_at, expires_at = excluded.expires_at;`, pluginID, gameID, string(data), checkedAt, expiresAt); err != nil {
+				return err
+			}
+		}
+	}
+	for pluginID, games := range groups {
+		for gameID := range games {
+			if _, err := tx.Exec(`DELETE FROM plugin_data WHERE plugin_id = ? AND entity = 'game' AND entity_id = ?`, pluginID, gameID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // migrateGames adds columns introduced after the first schema version. New
