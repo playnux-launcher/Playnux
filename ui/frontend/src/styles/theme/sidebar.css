@@ -119,14 +119,14 @@
 }
 
 .details-row-item { position: relative; }
-.details-row-item .details-row { padding-inline-end: 2rem; }
+.details-row-item .details-row { padding-inline-end: 2.8rem; }
 
 .details-row-more {
   position: absolute;
-  inset: 50% .28rem auto auto;
+  inset: 50% .55rem auto auto;
   transform: translateY(-50%);
-  width: 1.6rem;
-  min-height: 1.7rem;
+  width: 2rem;
+  min-height: 2rem;
   border: 0;
   border-radius: var(--control-radius);
   background: transparent;
@@ -167,4 +167,4 @@
 .details-row-copy span, .details-row-pip { display: none; }
 .details-row-favorite { font-size: var(--font-2xs); }
 .details-row-copy strong { font-size: var(--font-sm); }
-.details-row-more { width: 1.35rem; min-height: 1.35rem; }
+.details-row-more { width: 2rem; min-height: 2rem; }

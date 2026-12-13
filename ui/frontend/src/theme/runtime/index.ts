@@ -3,11 +3,10 @@
  *
  * Classic script, one global. A theme loads it before its own bundle:
  *
- *   <link rel="stylesheet" href="/theme-runtime/v1/playnux-theme.css">
- *   <script src="/theme-runtime/v1/playnux-theme.js"></script>
+ *   <link rel="stylesheet" href="/theme-runtime/v2/playnux-theme.css">
+ *   <script src="/theme-runtime/v2/playnux-theme.js"></script>
  *
- * The runtime is additive to the theme bridge in API v1: a theme that ignores
- * it keeps using the raw messages.
+ * The runtime wraps the v2 theme bridge and exposes the same public data request.
  */
 import * as bridge from "./bridge";
 import * as data from "./data";

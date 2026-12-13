@@ -1,26 +1,47 @@
 import * as Host from "../../bindings/github.com/playnux/ui/host/host.js";
-import type { Game } from "../../bindings/github.com/playnux/core/models/models.js";
-import type { CompatibilityField, GameCompatibility } from "../../bindings/github.com/playnux/core/app/models.js";
+import type { Game } from "../../bindings/github.com/playnux/core/game/models.js";
 import { t } from "../i18n";
 import { renderAntiCheatBanner, type AntiCheatInfo } from "../plugins/anticheat";
 import { renderProtonCard, type ProtonIntelligence } from "../plugins/protondb";
 
-const cache = new Map<string, { payload: GameCompatibility; expires: number }>();
-const compatibilityViewTTL = 60_000;
-const pending = new Map<string, Promise<GameCompatibility>>();
-const fallbacks = new WeakMap<HTMLElement, HTMLElement>();
-
-function emptyPayload(): GameCompatibility {
-  return { blocks: [] };
+interface DataDefinition {
+  key: string;
+  label: string;
+  type: string;
+  entity?: string;
+  slot?: string;
+  priority?: number;
 }
 
-export async function fetchCompatibility(game: Game): Promise<GameCompatibility> {
+interface PluginGameData {
+  name?: string;
+  definition?: DataDefinition[];
+  fields?: Record<string, unknown>;
+  checkedAt?: string;
+  expiresAt?: string;
+}
+
+interface GameData {
+  game: Record<string, unknown>;
+  plugins: Record<string, PluginGameData>;
+}
+
+const cache = new Map<string, { payload: GameData; expires: number }>();
+const compatibilityViewTTL = 60_000;
+const pending = new Map<string, Promise<GameData>>();
+const fallbacks = new WeakMap<HTMLElement, HTMLElement>();
+
+function emptyPayload(): GameData {
+  return { game: {}, plugins: {} };
+}
+
+export async function fetchGameData(game: Game): Promise<GameData> {
   const cached = cache.get(game.id);
   if (cached && cached.expires > Date.now()) return cached.payload;
   const running = pending.get(game.id);
   if (running) return running;
 
-  const request = Host.GetGameCompatibility(game.id)
+  const request = Host.GetGameData(game.id)
     .then((payload) => {
       const value = payload ?? emptyPayload();
       cache.set(game.id, { payload: value, expires: Date.now() + compatibilityViewTTL });
@@ -57,28 +78,28 @@ function slotContainer(container: HTMLElement, slot: string, reserved: Set<strin
   return scope.querySelector<HTMLElement>(`[data-plugin-slot="${slot}"]`);
 }
 
-function renderField(blockID: string, field: CompatibilityField, runtime: string): HTMLElement | null {
-  if (blockID === "protondb" && field.key === "protondb") {
-    const intelligence = field.value as ProtonIntelligence;
+function renderField(pluginID: string, field: DataDefinition, value: unknown, runtime: string): HTMLElement | null {
+  if (pluginID === "protondb" && field.key === "protondb") {
+    const intelligence = value as ProtonIntelligence;
     if (!intelligence?.app_id && !intelligence?.available && !runtime) return null;
     return renderProtonCard(intelligence, runtime);
   }
-  if (blockID === "anticheat" && field.key === "anticheat") {
-    return renderAntiCheatBanner(field.value as AntiCheatInfo);
+  if (pluginID === "anticheat" && field.key === "anticheat") {
+    return renderAntiCheatBanner(value as AntiCheatInfo);
   }
-  return renderGenericField(field);
+  return renderGenericField(field, value);
 }
 
-function renderGenericField(field: CompatibilityField): HTMLElement | null {
-  const formatted = formatValue(field.value, field.type);
+function renderGenericField(field: DataDefinition, value: unknown): HTMLElement | null {
+  const formatted = formatValue(value, field.type);
   if (!formatted) return null;
   const wrapper = document.createElement("div");
   wrapper.className = "plugin-field";
   const label = document.createElement("strong");
   label.textContent = field.label;
-  const value = document.createElement("span");
-  value.textContent = formatted;
-  wrapper.append(label, value);
+  const valueNode = document.createElement("span");
+  valueNode.textContent = formatted;
+  wrapper.append(label, valueNode);
   return wrapper;
 }
 
@@ -99,7 +120,7 @@ function formatValue(value: unknown, type: string | undefined): string {
   return String(value);
 }
 
-/** Loads and renders compatibility data contributed by the registered plugins. */
+/** Loads and renders game data declared by plugins in the Core response. */
 export function renderCompatibility(container: HTMLElement, game: Game | null, description?: HTMLElement | null): void {
   const id = game?.id ?? "";
   const fallback = description ? fallbackContainer(description) : null;
@@ -113,14 +134,24 @@ export function renderCompatibility(container: HTMLElement, game: Game | null, d
   if (!game) return;
 
   void Promise.all([
-    fetchCompatibility(game).catch(() => emptyPayload()),
+    fetchGameData(game).catch(() => emptyPayload()),
     game.is_installed ? Host.GetGameRuntime(game.id).catch(() => null) : null,
   ]).then(([payload, runtime]) => {
     if (container.dataset.gameId !== game.id) return;
     const reserved = themeSlots();
     const runtimeLabel = runtime?.running || runtime?.configured || "";
-    const entries = (payload.blocks ?? []).flatMap((block) =>
-      (block.fields ?? []).map((field) => ({ block, field })),
+    const entries = Object.entries(payload.plugins ?? {}).flatMap(([pluginID, data]) =>
+      (data.definition ?? [])
+        .filter((field) => !field.entity || field.entity === "game")
+        .filter((field) => data.fields && Object.hasOwn(data.fields, field.key))
+        .map((field) => ({
+          pluginID,
+          pluginName: data.name || pluginID,
+          field,
+          value: data.fields?.[field.key],
+          checkedAt: data.checkedAt,
+          stale: Boolean(data.expiresAt && Date.parse(data.expiresAt) <= Date.now()),
+        })),
     );
     entries.sort((a, b) => (a.field.priority ?? 0) - (b.field.priority ?? 0));
 
@@ -129,20 +160,20 @@ export function renderCompatibility(container: HTMLElement, game: Game | null, d
     const described = new Set<string>();
     const dates = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
     let protonRendered = false;
-    for (const { block, field } of entries) {
-      const node = renderField(block.plugin_id, field, runtimeLabel);
+    for (const { pluginID, pluginName, field, value, checkedAt, stale } of entries) {
+      const node = renderField(pluginID, field, value, runtimeLabel);
       if (!node) continue;
-      if (block.stale && block.checked_at && !described.has(block.plugin_id)) {
-        const checked = new Date(block.checked_at);
+      if (stale && checkedAt && !described.has(pluginID)) {
+        const checked = new Date(checkedAt);
         if (Number.isFinite(checked.getTime())) {
           const age = document.createElement("small");
           age.className = "compatibility-cache-note";
-          age.textContent = t("{0}: saved report from {1}", block.name, dates.format(checked));
+          age.textContent = t("{0}: saved report from {1}", pluginName, dates.format(checked));
           node.append(age);
         }
-        described.add(block.plugin_id);
+        described.add(pluginID);
       }
-      protonRendered = protonRendered || (block.plugin_id === "protondb" && field.key === "protondb");
+      protonRendered = protonRendered || (pluginID === "protondb" && field.key === "protondb");
       const slot = slotContainer(container, field.slot ?? "", reserved);
       if (!slot) {
         appended.push(node);

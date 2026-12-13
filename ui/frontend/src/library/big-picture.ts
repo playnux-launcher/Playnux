@@ -1,6 +1,6 @@
 import { t } from "../i18n";
 import { Window } from "@wailsio/runtime";
-import type { Game } from "../../bindings/github.com/playnux/core/models/models";
+import type { Game } from "../../bindings/github.com/playnux/core/game/models";
 import { canLaunch } from "../shared/format";
 import { backgroundTrailer } from "./media";
 import { createBigPictureDetails } from "./big-picture-details";

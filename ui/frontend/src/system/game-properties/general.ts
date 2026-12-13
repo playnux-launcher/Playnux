@@ -1,7 +1,9 @@
 import * as Host from "../../../bindings/github.com/playnux/ui/host/host.js";
-import type { Game } from "../../../bindings/github.com/playnux/core/models/models.js";
+import type { Game } from "../../../bindings/github.com/playnux/core/game/models.js";
 import { t } from "../../i18n";
 import { byId } from "../../components/ui";
+import { pickOne } from "../../components/pick-one";
+import { loadArtworkImage } from "../../shared/artwork-images";
 import type { PropertiesTab } from "./dirty-state";
 
 export interface GeneralPropertiesOptions {
@@ -99,42 +101,40 @@ export function createGeneralPropertiesController(options: GeneralPropertiesOpti
           const summary = document.createElement("div");
           summary.className = "plugin-steam-current";
           if (current?.image) {
-            const image = document.createElement("img"); image.src = current.image; image.alt = ""; summary.append(image);
+            const image = document.createElement("img"); image.alt = ""; loadArtworkImage(image, current.image, "icon"); summary.append(image);
           }
           const currentName = document.createElement("span");
           currentName.textContent = current?.name ? `${current.name} (${current.app_id})` : t("No Steam game linked");
           summary.append(currentName);
           const search = document.createElement("input");
           search.type = "search"; search.placeholder = t("Search Steam games"); search.value = target.name;
-          const results = document.createElement("div"); results.className = "plugin-steam-results";
           const searchButton = document.createElement("button");
           searchButton.type = "button"; searchButton.className = "ghost-button"; searchButton.textContent = t("Search");
           const fieldsVersion = fieldsGeneration;
           searchButton.addEventListener("click", async () => {
             const request = fieldsGeneration;
-            results.replaceChildren(); searchButton.disabled = true;
+            searchButton.disabled = true;
             try {
               const candidates = await Host.SearchSteamApps(search.value.trim());
               if (request !== fieldsGeneration || !options.isCurrent(target)) return;
-              for (const candidate of candidates ?? []) {
-                const option = document.createElement("button"); option.type = "button"; option.className = "plugin-steam-option";
-                const image = document.createElement("img"); image.src = candidate.image; image.alt = ""; image.loading = "lazy";
-                const title = document.createElement("span"); title.textContent = candidate.name;
-                option.append(image, title);
-                option.addEventListener("click", async () => {
-                  option.disabled = true;
-                  try {
-                    await Host.SetGamePluginProperty(target.id, field.plugin_id, field.key, candidate);
-                    if (request === fieldsGeneration && fieldsVersion === fieldsGeneration && options.isCurrent(target)) await renderPluginFields(target);
-                  } catch (error) { pluginStatus.textContent = options.error(error); option.disabled = false; }
-                });
-                results.append(option);
+              if (!candidates?.length) {
+                pluginStatus.textContent = t("No Steam games found.");
+                return;
               }
-              if (!candidates?.length) results.textContent = t("No Steam games found.");
+              const selected = await pickOne("details", candidates.map((candidate) => ({
+                id: candidate.app_id,
+                title: candidate.name,
+                thumbnailUrl: candidate.image,
+                value: candidate,
+              })));
+              if (!selected || request !== fieldsGeneration || !options.isCurrent(target)) return;
+              const candidate = selected.value as typeof candidates[number];
+              await Host.SetGamePluginProperty(target.id, field.plugin_id, field.key, candidate);
+              if (request === fieldsGeneration && fieldsVersion === fieldsGeneration && options.isCurrent(target)) await renderPluginFields(target);
             } catch (error) { if (request === fieldsGeneration) pluginStatus.textContent = options.error(error); }
             finally { if (request === fieldsGeneration) searchButton.disabled = false; }
           });
-          wrapper.append(summary, search, searchButton, results);
+          wrapper.append(summary, search, searchButton);
         } else {
           const input = document.createElement(field.type === "long_text" ? "textarea" : "input");
           if (input instanceof HTMLInputElement) input.type = field.type === "number" ? "number" : field.type === "date" ? "date" : field.type === "url" ? "url" : "text";
@@ -231,9 +231,12 @@ export function createGeneralPropertiesController(options: GeneralPropertiesOpti
       render();
       status.textContent = t("Metadata updated from providers.");
     }).catch((error) => {
-      const message = options.error(error);
+      const rawMessage = String(error ?? "");
+      const notFound = rawMessage.toLowerCase().includes("game not found in metadata provider");
+      const message = notFound ? t("No matching game was found in the selected providers.") : options.error(error);
       if (generation === gameGeneration && options.isCurrent(target)) status.textContent = message;
-      options.recordGameError(target.name, t("Metadata"), message);
+      if (notFound) options.toast(message);
+      else options.recordGameError(target.name, t("Metadata"), message);
     }).finally(() => {
       if (generation === gameGeneration) {
         options.setBusy(false);

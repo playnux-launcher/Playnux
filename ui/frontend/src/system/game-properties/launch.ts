@@ -1,6 +1,6 @@
 import { Browser } from "@wailsio/runtime";
 import * as Host from "../../../bindings/github.com/playnux/ui/host/host.js";
-import type { Game } from "../../../bindings/github.com/playnux/core/models/models.js";
+import type { Game } from "../../../bindings/github.com/playnux/core/game/models.js";
 import type { Runner } from "../../../bindings/github.com/playnux/core/runner/wine/models.js";
 import { t } from "../../i18n";
 import { byId, facts } from "../../components/ui";
@@ -10,7 +10,6 @@ import {
   officialProtonDownloads,
   openProtonReports,
   protonDownload,
-  protonFromCompatibility,
   recommendationText,
   runnerMatches,
   runtimeLabel,
@@ -225,9 +224,9 @@ export function createLaunchController(options: LaunchOptions): LaunchController
     });
 
     if (hasProtonReports(target)) {
-      void Host.GetGameCompatibility(target.id).then((payload) => {
+      void Host.GetGameData(target.id).then((payload) => {
         if (!current()) return;
-        const protondb = protonFromCompatibility(payload);
+        const protondb = payload?.plugins?.protondb?.fields?.protondb as ProtonIntelligence | undefined;
         reportDetails = protondb ?? null;
         recommendation.hidden = false;
         recommendation.textContent = `ProtonDB · ${recommendationText(protondb, effectiveRuntime)}`;

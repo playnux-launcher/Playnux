@@ -1,4 +1,4 @@
-import type { Game } from "../../bindings/github.com/playnux/core/models/models";
+import type { Game } from "../../bindings/github.com/playnux/core/game/models";
 import { initials } from "../shared/format";
 import { setArtworkImage } from "../shared/artwork-images";
 

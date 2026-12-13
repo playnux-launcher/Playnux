@@ -47,6 +47,13 @@
         <kbd>/</kbd>
       </label>
 
+      <!-- Background download status stays beside search until dismissed. -->
+      <div id="background-downloads" class="background-downloads" hidden>
+        <span role="status"></span>
+        <progress aria-label="Download progress"></progress>
+        <button class="ghost-button compact" type="button" aria-label="Dismiss download status">×</button>
+      </div>
+
       <!-- 3. View switcher (List / Grid) and Big Picture -->
       <div class="toolbar">
         <div class="view-switch" role="group" aria-label="View mode">
@@ -60,12 +67,6 @@
         <button id="big-picture-open" class="ghost-button compact" type="button" title="Big Picture mode" aria-label="Big Picture mode"><svg class="toolbar-icon" aria-hidden="true"><use href="#toolbar-icon-fullscreen"/></svg></button>
       </div>
 
-      <!-- Background download notification -->
-      <div id="background-downloads" class="background-downloads" hidden>
-        <span role="status"></span>
-        <progress aria-label="Download progress"></progress>
-        <button class="ghost-button compact" type="button" aria-label="Dismiss download status">×</button>
-      </div>
     </header>
 
     <main class="workspace">
@@ -492,6 +493,7 @@
           </div>
           <p id="plugin-catalog-status" class="properties-status" role="status"></p>
           <progress id="plugin-catalog-progress" class="plugin-operation-progress" aria-label="Plugin operation in progress" hidden></progress>
+          <ol id="plugin-catalog-queue" class="plugin-install-queue" aria-label="Plugin installation queue" hidden></ol>
           <div id="plugin-catalog" class="plugin-catalog"></div>
         </section>
         <section data-integration-panel="downloads" hidden>
@@ -708,9 +710,7 @@
               </div>
               <div class="desktop-actions">
                 <button id="artwork-browser" type="button" class="ghost-button" hidden>Open Google Images…</button>
-                <button id="artwork-steamgriddb" type="button" class="ghost-button">Use highest rated</button>
               </div>
-              <div id="artwork-results" aria-label="Search results"></div>
             </fieldset>
             <div class="artwork-replacement">
               <img id="artwork-preview" alt="Selected image preview" hidden>
@@ -804,6 +804,30 @@
           <span>Name (optional)</span>
           <input id="manual-name" type="text" placeholder="Display name in the library" autocomplete="off"/>
         </label>
+        <label class="field" for="manual-launch-mode">
+          <span>Launch mode</span>
+          <select id="manual-launch-mode">
+            <option value="automatic" selected>Automatic</option>
+            <option value="custom">Custom command</option>
+          </select>
+        </label>
+        <div id="manual-custom-launch" class="manual-custom-launch" hidden>
+          <label class="field" for="manual-command">
+            <span>Command</span>
+            <input id="manual-command" type="text" placeholder="Command to run" autocomplete="off" spellcheck="false"/>
+          </label>
+          <label class="field" for="manual-arguments">
+            <span>Arguments (one per line)</span>
+            <textarea id="manual-arguments" rows="3" placeholder="--fullscreen&#10;--config /path/to/config"></textarea>
+          </label>
+          <label class="field" for="manual-working-directory">
+            <span>Working directory (optional)</span>
+            <div class="path-row">
+              <input id="manual-working-directory" type="text" placeholder="Use executable folder" autocomplete="off" spellcheck="false"/>
+              <button id="manual-pick-working-directory" class="ghost-button" type="button">Browse…</button>
+            </div>
+          </label>
+        </div>
         <div class="dialog-actions">
           <button id="manual-cancel" class="ghost-button" type="button">Cancel</button>
           <button id="manual-submit" class="primary-button" type="submit">Add game</button>

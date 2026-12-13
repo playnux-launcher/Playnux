@@ -7,7 +7,7 @@
  */
 
 import * as HostService from "../../bindings/github.com/playnux/ui/host/host.js";
-import type { Game } from "../../bindings/github.com/playnux/core/models/models.js";
+import type { Game } from "../../bindings/github.com/playnux/core/game/models.js";
 import type { PlaynuxGameCardElement } from "../components/game-card";
 import { byId } from "../components/ui";
 import { t, language } from "../i18n";

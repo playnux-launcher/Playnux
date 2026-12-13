@@ -9,8 +9,8 @@ while the rest of the screen keeps the selected game. An installed theme has a
 `plugin.json` manifest and can provide an HTML `entry`, a CSS `style`, or both. HTML themes own their content and
 navigation inside the library and Big Picture. Playnux hosts them in an isolated
 frame and sends public game data, capabilities, and UI preferences through the
-versioned theme bridge in `frontend.ts`. Themes request plugin compatibility
-data for the selected game explicitly; the host validates every action and keeps
+versioned theme bridge in `frontend.ts`. Themes request aggregated game data
+for the selected game explicitly; the host validates every action and keeps
 uninstall confirmation, operation locking, and error notifications. See the
 SDK's `docs/THEMES.md` for the message contract, public fields, actions, and
 remaining limitations. The SDK ships three fixtures, none of which is a default
@@ -25,9 +25,9 @@ Removing a theme falls back to Playnux Dark.
 ## Shared runtime
 
 `runtime/` holds the host-owned (optional) theme runtime that ships inside the
-app at `/theme-runtime/v1/`: a classic IIFE assigned to `window.PlaynuxTheme`
+app at `/theme-runtime/v2/`: a classic IIFE assigned to `window.PlaynuxTheme`
 plus its stylesheet. It is built by `dev/build-runtime.mjs` into
-`public/theme-runtime/v1/`, which Vite copies into `dist/`.
+`public/theme-runtime/v2/`, which Vite copies into `dist/`.
 
 | Module | Owner of |
 | --- | --- |
@@ -44,9 +44,10 @@ plus its stylesheet. It is built by `dev/build-runtime.mjs` into
 | `ui.ts` | Toast and clock. |
 | `base.css` | Default skin in the `playnux-runtime` layer; a theme's stylesheet always wins. |
 
-Adding to the runtime is additive: the contract version stays `v1` and the path
-stays `/theme-runtime/v1/`. A change that would break an existing theme needs a
-`v2` path.
+The data-request protocol changed in v2, so the runtime uses `/theme-runtime/v2/`.
+Themes that use bridge v1 must update to the v2 runtime or Playnux will fall back
+to its built-in interface for that theme. `plugin.json` `apiVersion` is the
+separate plugin contract and does not version the theme bridge.
 
 Declare palette variables on `:root`. View rules can select elements inside
 the Playnux shell, game drawer, and notifications. Big Picture has a separate

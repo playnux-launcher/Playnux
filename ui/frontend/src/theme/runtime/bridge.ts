@@ -6,14 +6,13 @@
  * library snapshot, and wraps the outbound envelopes (ready, action, request,
  * preferences) so a theme never repeats the channel constants.
  *
- * The runtime only adds to API v1. A theme that ignores it keeps working with
- * the raw bridge.
+ * The v2 runtime exposes aggregated game data and wraps the raw theme bridge.
  */
 import { createPreferences, type PreferenceValues, type PreferencesStore } from "./preferences";
 import { language as currentLanguage, setLanguage, type Language } from "./i18n";
 
-export const CHANNEL = "playnux:theme";
-export const VERSION = 1;
+import { CHANNEL, VERSION } from "./contract";
+export { CHANNEL, VERSION } from "./contract";
 
 export interface ThemeCapabilities {
   launch: boolean;
@@ -72,19 +71,17 @@ export interface ThemeTrailerSources {
   youtubeUrl: string;
 }
 
-export interface PluginBlock {
-  plugin_id: string;
-  name: string;
-  error?: string;
-  fields: Array<Record<string, unknown>>;
+export interface ThemePluginGameData {
+  name?: string;
+  fields?: Record<string, unknown>;
+  definition?: Array<Record<string, unknown>>;
+  checkedAt?: string;
+  expiresAt?: string;
 }
 
-export interface PluginAnswer {
-  gameId: string;
-  requestId: string;
-  status: "ready" | "empty" | "error";
-  blocks: PluginBlock[];
-  error?: string;
+export interface ThemeGameData {
+  game: Record<string, unknown>;
+  plugins: Record<string, ThemePluginGameData>;
 }
 
 export interface ActionResult {
@@ -99,7 +96,6 @@ export interface ConnectOptions {
    *  in Big Picture; the host then hides its fixed dock. */
   ownsBigPictureControls?: boolean;
   onState?(state: ThemeState): void;
-  onPlugins?(answer: PluginAnswer): void;
   onActionResult?(result: ActionResult): void;
   onPreferences?(values: PreferenceValues): void;
   /** Runs once the host answered the first state, before `onState`. */
@@ -111,7 +107,7 @@ export interface Connection {
   ready(): void;
   /** action sends a host action; gameId is optional for shell actions. */
   action(name: string, gameId?: string, extra?: Record<string, unknown>): void;
-  requestPlugins(gameId: string, requestId: string): void;
+  getGameData(gameId: string): Promise<ThemeGameData>;
   getTrailerSources(gameId: string, highQuality?: boolean): Promise<ThemeTrailerSources>;
   state(): ThemeState | null;
   language(): Language;
@@ -130,7 +126,14 @@ export function connect(options: ConnectOptions = {}): Connection {
   let state: ThemeState | null = null;
   let opened = false;
   let ready = false;
+  let gameDataRequestSequence = 0;
   let trailerRequestSequence = 0;
+  const pendingGameDataRequests = new Map<string, {
+    gameId: string;
+    resolve: (data: ThemeGameData) => void;
+    reject: (error: Error) => void;
+    timer: number;
+  }>();
   const pendingTrailerRequests = new Map<string, {
     gameId: string;
     resolve: (result: ThemeTrailerSources) => void;
@@ -174,15 +177,21 @@ export function connect(options: ConnectOptions = {}): Connection {
       return;
     }
 
-    if (data.type === "plugins") {
-      const answer: PluginAnswer = {
-        gameId: String(data.gameId ?? ""),
-        requestId: String(data.requestId ?? ""),
-        status: data.status === "error" ? "error" : data.status === "empty" ? "empty" : "ready",
-        blocks: Array.isArray(data.blocks) ? data.blocks : [],
-        error: typeof data.error === "string" ? data.error : undefined,
-      };
-      options.onPlugins?.(answer);
+    if (data.type === "gameDataResult") {
+      const requestId = String(data.requestId ?? "");
+      const pending = pendingGameDataRequests.get(requestId);
+      if (!pending || pending.gameId !== String(data.gameId ?? "")) return;
+      window.clearTimeout(pending.timer);
+      pendingGameDataRequests.delete(requestId);
+      if (typeof data.error === "string" && data.error) {
+        pending.reject(new Error(data.error));
+      } else {
+        const payload = data.data && typeof data.data === "object" ? data.data : {};
+        pending.resolve({
+          game: payload.game && typeof payload.game === "object" ? payload.game : {},
+          plugins: payload.plugins && typeof payload.plugins === "object" ? payload.plugins : {},
+        });
+      }
       return;
     }
 
@@ -228,8 +237,19 @@ export function connect(options: ConnectOptions = {}): Connection {
       if (state?.busy && name !== "favorite") return;
       post({ type: "action", action: name, ...(gameId ? { gameId } : {}), ...extra });
     },
-    requestPlugins(gameId, requestId) {
-      post({ type: "request", request: "gamePlugins", gameId, requestId });
+    getGameData(gameId) {
+      if (!gameId || !state?.games.some((game) => game.id === gameId)) {
+        return Promise.reject(new Error("Game is not available in the current library."));
+      }
+      const requestId = `game-data-${++gameDataRequestSequence}`;
+      return new Promise((resolve, reject) => {
+        const timer = window.setTimeout(() => {
+          pendingGameDataRequests.delete(requestId);
+          reject(new Error("Timed out while loading game data."));
+        }, 12_000);
+        pendingGameDataRequests.set(requestId, { gameId, resolve, reject, timer });
+        post({ type: "request", request: "gameData", gameId, requestId });
+      });
     },
     getTrailerSources(gameId, highQuality = false) {
       const empty: ThemeTrailerSources = { sources: [], youtubeUrl: "" };

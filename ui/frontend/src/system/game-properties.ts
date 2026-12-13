@@ -1,5 +1,5 @@
 import { t } from "../i18n";
-import type { Game } from "../../bindings/github.com/playnux/core/models/models.js";
+import type { Game } from "../../bindings/github.com/playnux/core/game/models.js";
 import { sourceLabel } from "../shared/format";
 import { byId } from "../components/ui";
 import { createPropertiesDirtyState } from "./game-properties/dirty-state";

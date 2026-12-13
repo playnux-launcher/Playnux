@@ -172,10 +172,17 @@ export function createSettingsReports(options: Options) {
   }
 
   async function openPluginReport(plugin: InstalledPlugin): Promise<void> {
+    let pluginFailure = "No plugin failure is currently recorded.";
     try {
       if (!reportVersion) reportVersion = await Host.GetVersion();
     } catch {
       reportVersion = "";
+    }
+    try {
+      const failure = (await Host.GetPluginFailures())?.find((item) => item.plugin_id === plugin.id);
+      if (failure) pluginFailure = failure.message;
+    } catch {
+      // The report still opens with the saved app notification history.
     }
     const item = plugin.item;
     const details = [
@@ -183,14 +190,12 @@ export function createSettingsReports(options: Options) {
       `- ID: ${plugin.id}`,
       `- Category: ${plugin.category}`,
       `- Installed version: ${plugin.version}`,
-      `- Playnux version: ${reportVersion || "unknown"}`,
-      `- Operating system: ${navigator.platform || "unknown"}`,
       `- Listed in official catalog: ${item ? "yes" : "no"}`,
       `- Project repository: ${item?.repository || item?.homepage || "not declared"}`,
       ...reportFacts().map(([name, value]) => `- ${name}: ${value}`),
     ].join("\n");
     const title = `[Plugin report] ${plugin.name} ${plugin.version}`;
-    const body = `### Package and system\n${details}\n\n### What should be reviewed?\nDescribe the behavior, concern, or error you encountered.\n\n### Recent Playnux errors\n${errorReportSection()}\n`;
+    const body = `### Package and system\n${details}\n\n### What should be reviewed?\nDescribe the behavior, concern, or error you encountered.\n\n### Plugin error\n${pluginFailure}\n\n### Recent Playnux errors\n${errorReportSection()}\n`;
     let url = issueURL(catalogIssueTracker, pluginTemplate, title, body);
     const repository = githubRepoURL(item?.repository || "") || githubRepoURL(item?.homepage || "");
     if (repository) {

@@ -14,6 +14,8 @@ import { messageOf, showToast } from "../shared/feedback";
 export interface PluginFailureOptions {
   /** Opens the plugin report for the plugin that failed. */
   reportPlugin: (pluginID: string) => void;
+  /** Adds the failure to the persistent notifications and report history. */
+  notify: (name: string, message: string) => void;
 }
 
 export interface PluginFailureNotice {
@@ -34,12 +36,21 @@ export function setupPluginFailures(options: PluginFailureOptions): PluginFailur
     item.className = "plugin-failure-item";
     const summary = document.createElement("p");
     summary.textContent = t("{0} was disabled after an error: {1}", name, message);
+    const dismiss = document.createElement("button");
+    dismiss.type = "button";
+    dismiss.className = "plugin-failure-close";
+    dismiss.textContent = "×";
+    dismiss.setAttribute("aria-label", t("Close"));
+    dismiss.addEventListener("click", () => {
+      item.remove();
+      if (!list.childElementCount) notice.hidden = true;
+    });
     const report = document.createElement("button");
     report.type = "button";
     report.className = "primary-button";
     report.textContent = t("Report plugin error");
     report.addEventListener("click", () => options.reportPlugin(pluginID));
-    item.append(summary, report);
+    item.append(dismiss, summary, report);
     if (canEnable) {
       const enable = document.createElement("button");
       enable.type = "button";
@@ -56,6 +67,7 @@ export function setupPluginFailures(options: PluginFailureOptions): PluginFailur
     }
     list.append(item);
     notice.hidden = false;
+    options.notify(name, message);
   }
 
   async function refresh(): Promise<void> {

@@ -1,6 +1,6 @@
 import { Browser } from "@wailsio/runtime";
 import type { CatalogItem, StoreInfo } from "../../../bindings/github.com/playnux/core/app/models.js";
-import type { Manifest } from "../../../bindings/github.com/playnux/core/pluginapi/models.js";
+import type { Manifest } from "../../../bindings/github.com/playnux/core/plugins/api/models.js";
 import { language, t } from "../../i18n";
 import { el, emptyState, mount } from "../../components/ui";
 
@@ -22,10 +22,13 @@ export interface InstalledPlugin {
   category: string;
   loaded: boolean;
   configurable: boolean;
+  connected?: boolean;
   updateAvailable: boolean;
   panel: string;
   store?: string;
   item?: CatalogItem;
+  failure?: string;
+  queueState?: CatalogInstallState;
 }
 
 export interface PluginActions {
@@ -40,6 +43,14 @@ export interface PluginActions {
   close: () => void;
   /** Opens a prefilled report for an installed plugin or theme. */
   report: (plugin: InstalledPlugin) => void;
+  enable: (plugin: InstalledPlugin) => void;
+}
+
+export interface CatalogInstallState {
+  label: string;
+  status: "ready" | "pending" | "failed" | "working";
+  phase?: "waiting" | "installing" | "updating" | "failed";
+  error?: string;
 }
 
 function storeCategory(item: Pick<CatalogItem, "id" | "category">): string {
@@ -62,7 +73,7 @@ function categoryLabel(category: string): string {
   }
 }
 
-function configFor(state: PluginCatalogState, id: string, category: string): Pick<InstalledPlugin, "loaded" | "configurable" | "panel" | "store"> {
+function configFor(state: PluginCatalogState, id: string, category: string): Pick<InstalledPlugin, "loaded" | "configurable" | "connected" | "panel" | "store"> {
   // A theme is a stylesheet: once installed there is nothing to load on the
   // next launch, so it never asks for a restart.
   if (category === "theme") {
@@ -70,7 +81,7 @@ function configFor(state: PluginCatalogState, id: string, category: string): Pic
   }
   const store = state.stores.find((item) => item.id === id);
   if (store) {
-    return { loaded: true, configurable: true, panel: "stores", store: id };
+    return { loaded: true, configurable: true, connected: store.connected, panel: "stores", store: id };
   }
   if (state.providerPanels.has(id)) {
     return { loaded: true, configurable: true, panel: id };
@@ -189,8 +200,29 @@ function repositoryURL(item: CatalogItem): string {
   return item.repository ? `https://github.com/${item.repository}` : "";
 }
 
-function actionButtons(item: CatalogItem, actions: PluginActions): HTMLElement[] {
+function actionButtons(item: CatalogItem, actions: PluginActions, state?: CatalogInstallState): HTMLElement[] {
   const controls: HTMLElement[] = [];
+  if (state?.phase && state.phase !== "failed") {
+    const progress = el("button", {
+      type: "button",
+      class: "primary-button",
+      text: state.phase === "waiting" ? t("Waiting") : state.phase === "updating" ? t("Updating…") : t("Installing…"),
+      disabled: true,
+      "aria-busy": "true",
+    }) as HTMLButtonElement;
+    controls.push(progress);
+    return controls;
+  }
+  if (state?.phase === "failed") {
+    const retry = el("button", {
+      type: "button",
+      class: "primary-button",
+      text: t("Retry"),
+    }) as HTMLButtonElement;
+    retry.addEventListener("click", () => item.installed && item.update_available ? actions.update(item) : actions.install(item));
+    controls.push(retry);
+    return controls;
+  }
   if (!item.installed) {
     const install = el("button", {
       type: "button",
@@ -224,8 +256,9 @@ function pluginCard(
   item: Pick<CatalogItem, "id" | "name" | "category" | "version" | "description" | "review_status">,
   catalog: CatalogItem | undefined,
   controls: HTMLElement[],
-  state?: { label: string; status: "ready" | "pending" },
+  state?: CatalogInstallState,
   onOpen?: () => void,
+  failure?: string,
 ): HTMLElement {
   const developer = catalog?.author || catalog?.repository?.split("/")[0];
   const affiliation = storefrontIcon(item) ? t("Unofficial integration") : "";
@@ -254,8 +287,13 @@ function pluginCard(
       : null,
   );
   if (onOpen) body.addEventListener("click", onOpen);
-  return el("article", { class: "plugin-catalog-item plugin-card" },
+  return el("article", {
+    class: "plugin-catalog-item plugin-card",
+    // Shared identity lets both panels patch the card in place.
+    dataset: { pluginId: item.id },
+  },
     body,
+    failure ? el("p", { class: "plugin-failure-message", role: "status", text: failure }) : null,
     el("footer", { class: "plugin-card-footer" },
       el("span", { class: "plugin-card-category", text: t(storeCategory(item)) }),
       controls.length ? el("div", { class: "desktop-actions plugin-catalog-actions" }, ...controls) : null,
@@ -272,14 +310,74 @@ export function renderEmptyPluginStore(root: HTMLElement, message: string): void
 const storeFilter = { query: "", category: "", status: "all" };
 const installedFilter = { query: "", category: "", status: "all" };
 
-export function renderPluginStore(root: HTMLElement, items: CatalogItem[], actions: PluginActions): void {
-  renderPluginBrowser(root, items, storeFilter, (item) => pluginCard(
-    item,
-    item,
-    actionButtons(item, actions),
-    item.installed ? { label: t("Installed"), status: "ready" } : undefined,
-    () => actions.open(item),
-  ));
+export function renderPluginStore(
+  root: HTMLElement,
+  items: CatalogItem[],
+  actions: PluginActions,
+  getState: (item: CatalogItem) => CatalogInstallState | undefined,
+): void {
+  renderPluginBrowser(root, items, storeFilter, (item) => {
+    return pluginCard(
+      item,
+      item,
+      actionButtons(item, actions, getState(item)),
+      getState(item),
+      () => actions.open(item),
+    );
+  });
+}
+
+function patchPluginCard(
+  root: HTMLElement,
+  pluginID: string,
+  state: CatalogInstallState | undefined,
+  controls: HTMLElement[],
+  failure = "",
+): void {
+  const card = [...root.querySelectorAll<HTMLElement>(".plugin-card[data-plugin-id]")]
+    .find((candidate) => candidate.dataset.pluginId === pluginID);
+  if (!card) return;
+
+  const text = card.querySelector<HTMLElement>(".plugin-card-text");
+  const previousState = text?.querySelector(".settings-installed-state");
+  previousState?.remove();
+  if (state && text) {
+    text.append(el("span", {
+      class: "settings-installed-state",
+      dataset: { state: state.status },
+      text: state.label,
+    }));
+  }
+  const existingFailure = card.querySelector<HTMLElement>(".plugin-failure-message");
+  if (failure) {
+    if (existingFailure) existingFailure.textContent = failure;
+    else card.querySelector(".plugin-card-open")?.after(el("p", {
+      class: "plugin-failure-message",
+      role: "status",
+      text: failure,
+    }));
+  } else existingFailure?.remove();
+
+  const footer = card.querySelector<HTMLElement>(".plugin-card-footer");
+  if (!footer) return;
+  let actionArea = footer.querySelector<HTMLElement>(".plugin-catalog-actions");
+  if (controls.length) {
+    if (!actionArea) {
+      actionArea = el("div", { class: "desktop-actions plugin-catalog-actions" });
+      footer.append(actionArea);
+    }
+    actionArea.replaceChildren(...controls);
+  } else actionArea?.remove();
+}
+
+/** Patches a catalog card in place; the list and scroll container stay mounted. */
+export function updatePluginStoreItem(
+  root: HTMLElement,
+  item: CatalogItem,
+  actions: PluginActions,
+  state: CatalogInstallState | undefined,
+): void {
+  patchPluginCard(root, item.id, state, actionButtons(item, actions, state));
 }
 
 function renderPluginBrowser<T extends Pick<CatalogItem, "id" | "category" | "name" | "description"> & {
@@ -368,7 +466,7 @@ function renderPluginBrowser<T extends Pick<CatalogItem, "id" | "category" | "na
 }
 
 /** One plugin with everything the catalog published about it. */
-export function renderPluginInfo(root: HTMLElement, item: CatalogItem, actions: PluginActions): void {
+export function renderPluginInfo(root: HTMLElement, item: CatalogItem, actions: PluginActions, installState?: CatalogInstallState): void {
   const back = el("button", {
     type: "button",
     class: "ghost-button plugin-details-back",
@@ -412,11 +510,99 @@ export function renderPluginInfo(root: HTMLElement, item: CatalogItem, actions: 
     ),
     item.description ? el("p", { class: "plugin-details-description", text: item.description }) : null,
     rows.length ? el("dl", { class: "desktop-properties plugin-details-properties" }, ...rows) : null,
-    el("div", { class: "desktop-actions" }, ...actionButtons(item, actions)),
+    el("div", { class: "desktop-actions" }, ...actionButtons(item, actions, installState)),
   );
 }
 
 /** Installed tab: every installed plugin opens its own settings. */
+function installedCardState(plugin: InstalledPlugin): CatalogInstallState {
+  if (plugin.failure) return { label: t("Disabled after error"), status: "failed" };
+  if (plugin.queueState) return plugin.queueState;
+  if (plugin.store) {
+    return plugin.connected
+      ? { label: t("Connected"), status: "ready" }
+      : { label: t("Not connected"), status: "pending" };
+  }
+  return {
+    label: plugin.loaded ? t("Loaded") : t("Restart to load"),
+    status: plugin.loaded ? "ready" : "pending",
+  };
+}
+
+function installedCardControls(plugin: InstalledPlugin, actions: PluginActions): HTMLElement[] {
+  if (plugin.queueState?.phase && plugin.item) {
+    return actionButtons(plugin.item, actions, plugin.queueState);
+  }
+
+  const controls: HTMLElement[] = [];
+  if (plugin.failure) {
+    const enable = el("button", {
+      type: "button",
+      class: "primary-button",
+      text: t("Enable plugin"),
+    }) as HTMLButtonElement;
+    enable.addEventListener("click", (event) => {
+      event.stopPropagation();
+      actions.enable(plugin);
+    });
+    controls.push(enable);
+  }
+  if (plugin.configurable) {
+    const configure = el("button", {
+      type: "button",
+      class: "primary-button",
+      text: t("Configure"),
+    }) as HTMLButtonElement;
+    configure.addEventListener("click", () => actions.configure(plugin));
+    controls.push(configure);
+  }
+  if (plugin.updateAvailable && plugin.item) {
+    const update = el("button", {
+      type: "button",
+      class: "ghost-button",
+      text: t("Update to {0}", plugin.item.version ?? ""),
+    }) as HTMLButtonElement;
+    update.addEventListener("click", () => actions.update(plugin.item!));
+    controls.push(update);
+  }
+  if (plugin.item) {
+    const remove = el("button", {
+      type: "button",
+      class: "ghost-button danger-button",
+      text: t("Remove"),
+    }) as HTMLButtonElement;
+    remove.addEventListener("click", () => actions.remove(plugin.item!));
+    controls.push(remove);
+  }
+  const report = el("button", {
+    type: "button",
+    class: "ghost-button",
+    text: t("Report plugin"),
+    title: t("Report this plugin or theme to the official catalog maintainers."),
+  }) as HTMLButtonElement;
+  report.addEventListener("click", (event) => {
+    event.stopPropagation();
+    actions.report(plugin);
+  });
+  controls.push(report);
+  return controls;
+}
+
+/** Patches an installed card in place using the same card state and controls as the catalog. */
+export function updateInstalledPluginItem(
+  root: HTMLElement,
+  plugin: InstalledPlugin,
+  actions: PluginActions,
+): void {
+  patchPluginCard(
+    root,
+    plugin.id,
+    installedCardState(plugin),
+    installedCardControls(plugin, actions),
+    plugin.failure,
+  );
+}
+
 export function renderInstalledPlugins(
   root: HTMLElement,
   plugins: InstalledPlugin[],
@@ -436,51 +622,9 @@ export function renderInstalledPlugins(
     return;
   }
   renderPluginBrowser(root, plugins, installedFilter, (plugin) => {
-    const controls: HTMLElement[] = [];
-    if (plugin.configurable) {
-      const configure = el("button", {
-        type: "button",
-        class: "primary-button",
-        text: t("Configure"),
-      }) as HTMLButtonElement;
-      configure.addEventListener("click", () => actions.configure(plugin));
-      controls.push(configure);
-    }
-    if (plugin.updateAvailable && plugin.item) {
-      const update = el("button", {
-        type: "button",
-        class: "ghost-button",
-        text: t("Update to {0}", plugin.item.version ?? ""),
-      }) as HTMLButtonElement;
-      update.addEventListener("click", () => actions.update(plugin.item!));
-      controls.push(update);
-    }
-    if (plugin.item) {
-      const remove = el("button", {
-        type: "button",
-        class: "ghost-button danger-button",
-        text: t("Remove"),
-      }) as HTMLButtonElement;
-      remove.addEventListener("click", () => actions.remove(plugin.item!));
-      controls.push(remove);
-    }
-    const report = el("button", {
-      type: "button",
-      class: "ghost-button",
-      text: t("Report plugin"),
-      title: t("Report this plugin or theme to the official catalog maintainers."),
-    }) as HTMLButtonElement;
-    report.addEventListener("click", (event) => {
-      event.stopPropagation();
-      actions.report(plugin);
-    });
-    controls.push(report);
     const item = plugin.item;
     const open = item ? () => actions.open(item)
       : plugin.configurable ? () => actions.configure(plugin) : undefined;
-    return pluginCard(plugin, item, controls, {
-      label: plugin.loaded ? t("Loaded") : t("Restart to load"),
-      status: plugin.loaded ? "ready" : "pending",
-    }, open);
+    return pluginCard(plugin, item, installedCardControls(plugin, actions), installedCardState(plugin), open, plugin.failure);
   });
 }

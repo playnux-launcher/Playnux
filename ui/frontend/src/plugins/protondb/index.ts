@@ -1,6 +1,6 @@
 import { t } from "../../i18n";
 import { Browser } from "@wailsio/runtime";
-import type { Game } from "../../../bindings/github.com/playnux/core/models/models.js";
+import type { Game } from "../../../bindings/github.com/playnux/core/game/models.js";
 
 import type { Intelligence } from "./types.js";
 import type { GameCompatibility } from "../../../bindings/github.com/playnux/core/app/models.js";

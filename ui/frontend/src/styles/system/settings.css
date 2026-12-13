@@ -122,6 +122,8 @@
 .settings-installed-state { flex: none; color: var(--system-muted); font-size: var(--font-xs); }
 .settings-installed-state[data-state="pending"] { color: var(--warning-text); }
 .settings-installed-state[data-state="ready"] { color: var(--success-text); }
+.settings-installed-state[data-state="failed"] { color: var(--danger-text, #ff7676); }
+.settings-installed-state[data-state="working"] { color: var(--system-accent); }
 
 /* Panel: header with title and description, then the field groups. */
 .integrations-content {

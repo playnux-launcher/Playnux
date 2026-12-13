@@ -7,7 +7,7 @@
  * owns no state of its own.
  */
 
-import type { Game } from "../../bindings/github.com/playnux/core/models/models.js";
+import type { Game } from "../../bindings/github.com/playnux/core/game/models.js";
 import { byId } from "../components/ui";
 import {
   bigPictureButton,

@@ -1,5 +1,5 @@
 /**
- * Builds the shared theme runtime into `public/theme-runtime/v1/`.
+ * Builds the shared theme runtime into `public/theme-runtime/v2/`.
  *
  * The output is a classic IIFE that assigns `window.PlaynuxTheme`: a sandboxed
  * theme frame has an opaque origin, so a module script would be a cross-origin
@@ -8,14 +8,46 @@
  *
  * Runs automatically from `npm run dev` and `npm run build`.
  */
-import { copyFile, mkdir } from "node:fs/promises";
+import { copyFile, mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { rolldown } from "rolldown";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const source = join(root, "src/theme/runtime");
-const output = join(root, "public/theme-runtime/v1");
+const goContract = await readFile(join(root, "../../core/api/theme/contract.go"), "utf8");
+const tsContract = await readFile(join(source, "contract.ts"), "utf8");
+const goString = (name) => {
+  const match = new RegExp(`${name}\\s*=\\s*"([^"]+)"`).exec(goContract);
+  if (!match) throw new Error(`Theme contract is missing ${name}`);
+  return match[1];
+};
+const goNumber = (name) => {
+  const match = new RegExp(`${name}\\s*=\\s*(\\d+)`).exec(goContract);
+  if (!match) throw new Error(`Theme contract is missing ${name}`);
+  return Number(match[1]);
+};
+const tsString = (name) => {
+  const match = new RegExp(`${name}\\s*=\\s*"([^"]+)"`).exec(tsContract);
+  if (!match) throw new Error(`Theme TypeScript contract is missing ${name}`);
+  return match[1];
+};
+const tsNumber = (name) => {
+  const match = new RegExp(`${name}\\s*=\\s*(\\d+)`).exec(tsContract);
+  if (!match) throw new Error(`Theme TypeScript contract is missing ${name}`);
+  return Number(match[1]);
+};
+const bridgeChannel = goString("ThemeBridgeChannel");
+const bridgeVersion = goNumber("ThemeBridgeVersion");
+const framePrefix = goString("ThemeFramePrefix");
+const runtimePrefix = goString("ThemeRuntimePrefix");
+if (tsString("CHANNEL") !== bridgeChannel || tsNumber("VERSION") !== bridgeVersion ||
+    tsString("THEME_FRAME_PREFIX") !== framePrefix ||
+    tsString("THEME_RUNTIME_PREFIX") !== runtimePrefix ||
+    runtimePrefix !== `/theme-runtime/v${bridgeVersion}/`) {
+  throw new Error("Go and TypeScript theme bridge contracts differ");
+}
+const output = join(root, `public/theme-runtime/v${bridgeVersion}`);
 const production = process.argv.includes("--production");
 
 await mkdir(output, { recursive: true });
@@ -39,4 +71,4 @@ await bundle.close();
 // The stylesheet is a single file, so it is copied instead of bundled.
 await copyFile(join(source, "base.css"), join(output, "playnux-theme.css"));
 
-console.log(`theme runtime → public/theme-runtime/v1 (${production ? "production" : "development"})`);
+console.log(`theme runtime → public/theme-runtime/v${bridgeVersion} (${production ? "production" : "development"})`);

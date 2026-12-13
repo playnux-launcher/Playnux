@@ -183,70 +183,69 @@ function extraGames() {
 
 const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
-function pluginPayload(index: number) {
+function gameDataPayload(index: number) {
+  const checkedAt = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString();
+  const expiresAt = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   if (index === 0) {
     return {
-      blocks: [
-        {
-          plugin_id: "protondb", name: "ProtonDB",
-          fields: [{
-            key: "protondb", label: "ProtonDB", type: "json", slot: "compatibility", priority: 20,
-            value: {
-              app_id: "1145360", tier: "platinum", confidence: "strong", total: 142,
-              recommended: "Proton 9.0-4", basis: "Based on the latest Platinum reports.",
-              url: "https://www.protondb.com/app/1145360", recent: ["platinum", "platinum", "gold"],
-            },
-          }],
+      game: {},
+      plugins: {
+        protondb: {
+          name: "ProtonDB", checkedAt, expiresAt,
+          definition: [{ key: "protondb", entity: "game", label: "ProtonDB", type: "json", slot: "compatibility", priority: 20 }],
+          fields: { protondb: {
+            app_id: "1145360", tier: "platinum", confidence: "strong", total: 142,
+            recommended: "Proton 9.0-4", basis: "Based on the latest Platinum reports.",
+            url: "https://www.protondb.com/app/1145360", recent: ["platinum", "platinum", "gold"],
+          } },
         },
-        {
-          plugin_id: "anticheat", name: "Anti-Cheat",
-          fields: [{
-            key: "anticheat", label: "Anti-Cheat", type: "json", slot: "compatibility", priority: 10,
-            value: { found: true, status: "Supported", risk: "safe", warning: false, anticheats: ["Easy Anti-Cheat"], notes: ["Enabled for all modes."] },
-          }],
+        anticheat: {
+          name: "Anti-Cheat", checkedAt,
+          definition: [{ key: "anticheat", entity: "game", label: "Anti-Cheat", type: "json", slot: "compatibility", priority: 10 }],
+          fields: { anticheat: { found: true, status: "Supported", risk: "safe", warning: false, anticheats: ["Easy Anti-Cheat"], notes: ["Enabled for all modes."] } },
         },
-        {
-          plugin_id: "session-notes", name: "Session Notes",
-          fields: [{ key: "note", label: "Session note", type: "text", value: "Finished the first run. Try the alternate ending next." }],
+        "session-notes": {
+          name: "Session Notes",
+          definition: [{ key: "note", entity: "game", label: "Session note", type: "text" }],
+          fields: { note: "Finished the first run. Try the alternate ending next." },
         },
-      ],
+      },
     };
   }
   if (index === 1) {
-    // Mirrors the values returned by Playnux-SDK/templates/example-misc, so the
-    // example theme rendering can be checked without loading a native plugin in
-    // the browser preview.
     return {
-      blocks: [{
-        plugin_id: "misc-example",
-        name: "Compatibility / Utility Example",
-        fields: [
-          { key: "demo_status", label: "Demo status", type: "text", slot: "compatibility", priority: 10,
-            value: "Active (read-only demo)" },
-          { key: "demo_details", label: "Demo details", type: "json", slot: "compatibility", priority: 20,
-            value: {
+      game: {},
+      plugins: {
+        "misc-example": {
+          name: "Compatibility / Utility Example",
+          definition: [
+            { key: "demo_status", entity: "game", label: "Demo status", type: "text", slot: "compatibility", priority: 10 },
+            { key: "demo_details", entity: "game", label: "Demo details", type: "json", slot: "compatibility", priority: 20 },
+          ],
+          fields: {
+            demo_status: "Active (read-only demo)",
+            demo_details: {
               game: "Hollow Knight", game_id: "367520", source: "steam", plugin_version: "1.1.0",
               read_only: true, checks: ["no-network", "no-filesystem"],
-            } },
-        ],
-      }],
+            },
+          },
+        },
+      },
     };
-  }
-  if (index === 2) {
-    return { blocks: [{ plugin_id: "protondb", name: "ProtonDB", error: "The report service is temporarily unavailable.", fields: [] }] };
   }
   if (index === 4) {
     return {
-      blocks: [{
-        plugin_id: "protondb", name: "ProtonDB",
-        fields: [{
-          key: "protondb", label: "ProtonDB", type: "json", slot: "compatibility", priority: 20,
-          value: { tier: "silver", recommended: "Proton Experimental", basis: "Older reports are mixed.", url: "https://www.protondb.com/app/588650" },
-        }],
-      }],
+      game: {},
+      plugins: {
+        protondb: {
+          name: "ProtonDB", checkedAt, expiresAt,
+          definition: [{ key: "protondb", entity: "game", label: "ProtonDB", type: "json", slot: "compatibility", priority: 20 }],
+          fields: { protondb: { tier: "silver", recommended: "Proton Experimental", basis: "Older reports are mixed.", url: "https://www.protondb.com/app/588650" } },
+        },
+      },
     };
   }
-  return { blocks: [] };
+  return { game: {}, plugins: {} };
 }
 
 const entries = [
@@ -325,14 +324,15 @@ export async function call(method: string, ...args: unknown[]): Promise<unknown>
       game.favorite = Boolean(args[1]);
       return game;
     }
-    case "GetGameCompatibility": {
+    case "GetGameData": {
       const id = String(args[0]);
       const game = (await library).find((entry) => entry.id === id);
       if (!game) throw new Error("Game not found in the preview library.");
       const index = (await library).indexOf(game);
       // The delayed response lets the theme demonstrate stale-response handling.
       await wait(index === 4 ? 1400 : 280);
-      return pluginPayload(index);
+      if (index === 2) throw new Error("The game-data request failed in the preview.");
+      return gameDataPayload(index);
     }
     case "GetGameRuntime":
     case "GetLaunchOptions": return {};

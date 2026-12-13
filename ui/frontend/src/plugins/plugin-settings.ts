@@ -1,6 +1,6 @@
 import { Browser } from "@wailsio/runtime";
 import * as Host from "../../bindings/github.com/playnux/ui/host/host.js";
-import type { Manifest, SettingField } from "../../bindings/github.com/playnux/core/pluginapi/models.js";
+import type { Manifest, SettingField } from "../../bindings/github.com/playnux/core/plugins/api/models.js";
 import type { PluginSettings } from "../../bindings/github.com/playnux/core/app/models.js";
 import { t } from "../i18n";
 import { setSettingState, type SettingsOperations } from "./settings";

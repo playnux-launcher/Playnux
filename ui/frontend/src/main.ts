@@ -1,10 +1,11 @@
 import "./styles/index.css";
 import { Events } from "@wailsio/runtime";
 import * as HostService from "../bindings/github.com/playnux/ui/host/host.js";
-import type { Game } from "../bindings/github.com/playnux/core/models/models.js";
-import type { Manifest } from "../bindings/github.com/playnux/core/pluginapi/models.js";
+import type { Game } from "../bindings/github.com/playnux/core/game/models.js";
+import type { Manifest } from "../bindings/github.com/playnux/core/plugins/api/models.js";
 import "./components/game-card";
 import { byId } from "./components/ui";
+import { pickOne, type PickMode, type PickOption } from "./components/pick-one";
 import {
   applyThemeStylesheets,
   applyUISettings,
@@ -50,6 +51,7 @@ import {
   renderView,
   selectDetails,
   setViewMode,
+  hideGame,
   updateCounts,
   updateFilterButtons,
   updateSectionTitle,
@@ -72,6 +74,10 @@ const recordGameError = setupNotifications(
 
 const pluginFailures = setupPluginFailures({
   reportPlugin: (pluginID) => settingsDialog.reportPlugin(pluginID),
+  notify: (name, message) => {
+    recordGameError(name, t("Plugin disabled"), message);
+    void settingsDialog.refreshPluginStatus();
+  },
 });
 
 let bigPictureCoverUsers = 0;
@@ -177,7 +183,7 @@ const themeFrontend = createThemeFrontend(byId("theme-frontend"), {
     if (updated) applyUpdatedGame(updated);
   },
   properties: (game) => properties.open(game, "general"),
-  plugins: (gameID) => HostService.GetGameCompatibility(gameID),
+  gameData: (gameID) => HostService.GetGameData(gameID),
   addGame: manualAdd.open,
   settings: () => settingsDialog.open("appearance"),
   store: () => settingsDialog.open("catalog"),
@@ -398,6 +404,17 @@ Events.On("gameplay:launch-error", (event) => {
   showToast(t("{0} failed. See Notifications.", result.game), true);
 });
 
+Events.On("playnux:pick-one-request", (event) => {
+  const request = event.data as { requestId?: string; mode?: PickMode; options?: PickOption[] } | null;
+  if (!request?.requestId || !request.options?.length || (request.mode !== "img" && request.mode !== "details")) return;
+  void pickOne(request.mode, request.options)
+    .then((selected) => HostService.ResolvePickOne(request.requestId!, selected?.id ?? ""))
+    .catch((error: unknown) => {
+      void HostService.ResolvePickOne(request.requestId!, "");
+      showToast(messageOf(error), true);
+    });
+});
+
 Events.On("gameplay:wake", () => {
   // Local playtime is finalized by the process monitor before this event.
   void reloadAll(false);
@@ -413,6 +430,7 @@ Events.On("library:game-menu", (event) => {
       if (state.viewMode === "details") void selectDetails(game);
       else void openDrawer(game);
       break;
+    case "hide": void hideGame(game); break;
     case "metadata": properties.open(game, "general"); break;
     case "cover": properties.open(game, "artwork"); break;
     case "icon": properties.open(game, "artwork"); break;

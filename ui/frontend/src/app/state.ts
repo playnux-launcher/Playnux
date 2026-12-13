@@ -8,7 +8,7 @@
  * disagreeing about the current selection.
  */
 
-import type { Game } from "../../bindings/github.com/playnux/core/models/models.js";
+import type { Game } from "../../bindings/github.com/playnux/core/game/models.js";
 import type { StoreInfo } from "../../bindings/github.com/playnux/core/app/models.js";
 import { DEFAULT_UI_SETTINGS, type UISettingsLike } from "../theme/appearance";
 import { canLaunch, launchBlockReason } from "../shared/format";

@@ -1,6 +1,6 @@
 import { t } from "../i18n";
 import { Events } from "@wailsio/runtime";
-import type { Game } from "../../bindings/github.com/playnux/core/models/models";
+import type { Game } from "../../bindings/github.com/playnux/core/game/models";
 
 // Go freezes the heap and releases the covers; the web side only swaps what
 // is on screen. Images become a transparent pixel to release decoded textures

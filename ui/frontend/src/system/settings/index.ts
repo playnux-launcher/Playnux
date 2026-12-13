@@ -1,7 +1,7 @@
 import * as Host from "../../../bindings/github.com/playnux/ui/host/host.js";
-import type { Game } from "../../../bindings/github.com/playnux/core/models/models.js";
+import type { Game } from "../../../bindings/github.com/playnux/core/game/models.js";
 import type { LibrarySettings, MetadataSettings, StoreInfo, Theme } from "../../../bindings/github.com/playnux/core/app/models.js";
-import type { Manifest } from "../../../bindings/github.com/playnux/core/pluginapi/models.js";
+import type { Manifest } from "../../../bindings/github.com/playnux/core/plugins/api/models.js";
 
 import { applyFontScale, DEFAULT_UI_SETTINGS, MAX_FONT_SCALE, MIN_FONT_SCALE, type UISettingsLike } from "../../theme/appearance";
 import { createBackgroundDownloads } from "../background-downloads";
@@ -71,6 +71,7 @@ export function setupSettings(options: Options) {
   const storeConfig = byId("integration-store-config");
   const catalogList = byId("plugin-catalog");
   const catalogStatus = byId("plugin-catalog-status");
+  const catalogQueue = byId<HTMLOListElement>("plugin-catalog-queue");
   const catalogProgress = byId("plugin-catalog-progress");
   const catalogInstallFile = byId<HTMLButtonElement>("plugin-catalog-install-file");
   const content = byId("integration-content");
@@ -107,6 +108,7 @@ export function setupSettings(options: Options) {
   const pluginCatalog = createPluginCatalogController({
     catalogList,
     catalogStatus,
+    catalogQueue,
     installedList,
     installedStatus,
     installFileButton: catalogInstallFile,
@@ -216,7 +218,7 @@ export function setupSettings(options: Options) {
     const list = byId("library-hidden-games");
     const statusLine = byId("library-hidden-status");
     try {
-      const games = await Host.HiddenGames();
+      const games = ((await Host.HiddenGames()) ?? []).filter((game): game is Game => game !== null);
       byId("library-hidden-empty").hidden = games.length > 0;
       list.replaceChildren(...games.map((game) => {
         const row = document.createElement("li");
@@ -520,6 +522,8 @@ export function setupSettings(options: Options) {
   async function loadPluginPanels(): Promise<void> {
     if (pluginsLoaded) return;
     pluginsLoaded = true;
+    const activePanel = currentPanel;
+    const activeScrollTop = content.scrollTop;
     try {
       const manifests = (await Host.GetPlugins()) ?? [];
       pluginManifests = manifests;
@@ -551,8 +555,17 @@ export function setupSettings(options: Options) {
       // list instead of leaving an empty content area.
       const existingPanels = new Set(Array.from(content.querySelectorAll<HTMLElement>("[data-integration-panel]"))
         .map((node) => node.dataset.integrationPanel));
-      if (!existingPanels.has(currentPanel)) currentPanel = "installed";
-      if (dialog.open) showPanel(currentPanel);
+      if (!existingPanels.has(currentPanel)) {
+        currentPanel = "installed";
+        if (dialog.open) showPanel(currentPanel);
+      } else if (dialog.open) {
+        // Rebuilding plugin settings can keep the current panel, but must not
+        // route through showPanel(): that resets the shared settings scroller.
+        for (const section of content.querySelectorAll<HTMLElement>("[data-integration-panel]")) {
+          section.hidden = section.dataset.integrationPanel !== currentPanel;
+        }
+        content.scrollTop = activePanel === currentPanel ? activeScrollTop : content.scrollTop;
+      }
       nav.render(navigationState());
     } catch (error) {
       pluginsLoaded = false;
@@ -723,6 +736,7 @@ export function setupSettings(options: Options) {
       const plugin = installedPlugins(navigationState()).find((entry) => entry.id === pluginID);
       if (plugin) void reports.openPluginReport(plugin);
     },
+    refreshPluginStatus: () => pluginCatalog.refreshPluginStatus(),
     close: () => dialog.close(),
     isOpen: () => dialog.open,
     refreshStores: () => {

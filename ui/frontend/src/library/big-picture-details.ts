@@ -1,8 +1,8 @@
-import type { Game } from "../../bindings/github.com/playnux/core/models/models";
+import type { Game } from "../../bindings/github.com/playnux/core/game/models";
 import { canLaunch, formatPlaytime, launchBlockReason, lastPlayedLabel } from "../shared/format";
 import { setArtworkImage } from "../shared/artwork-images";
-import { fetchCompatibility } from "./compatibility";
-import { protonFromCompatibility } from "../plugins/protondb";
+import { fetchGameData } from "./compatibility";
+import type { ProtonIntelligence } from "../plugins/protondb";
 import { t } from "../i18n";
 
 interface TrailerView {
@@ -50,12 +50,13 @@ export function createBigPictureDetails(options: BigPictureDetailsOptions): BigP
     compatibility.hidden = true;
     if (!game) return;
     compatibilityTimer = window.setTimeout(() => {
-      void fetchCompatibility(game).then((payload) => {
+      void fetchGameData(game).then((payload) => {
         if (!isActive() || compatibilityGame !== id) return;
-        const proton = protonFromCompatibility(payload);
+        const proton = payload?.plugins?.protondb?.fields?.protondb as ProtonIntelligence | undefined;
         const tier = proton?.tier;
         if (!tier || !proton.available) return;
-        const saved = payload.blocks?.find((block) => block.plugin_id === "protondb")?.stale;
+        const expiresAt = payload.plugins?.protondb?.expiresAt;
+        const saved = Boolean(expiresAt && Date.parse(expiresAt) <= Date.now());
         compatibility.textContent = saved ? t("ProtonDB · {0} (saved)", tier) : `ProtonDB · ${tier}`;
         compatibility.hidden = false;
       }).catch(() => undefined);

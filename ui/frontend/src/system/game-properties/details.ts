@@ -1,4 +1,4 @@
-import type { Game } from "../../../bindings/github.com/playnux/core/models/models.js";
+import type { Game } from "../../../bindings/github.com/playnux/core/game/models.js";
 import { language, t } from "../../i18n";
 import { facts } from "../../components/ui";
 import { formatPlaytime, formatSize, lastPlayedLabel, sourceLabel } from "../../shared/format";
