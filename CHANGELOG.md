@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.3.0 — In development (Alpha)
+
+### Core architecture and APIs
+
+- Split the Core into domain packages and separate System UI and theme API
+  contracts, making the Wails host a transport adapter.
+- Add a shared game-data API with Core-managed persistence and gradual expiry
+  refresh for plugin-owned data.
+- Move Linux game discovery into the Core sources area and unify manual and
+  detected game additions behind `AddGame`, including custom launch commands.
+
+### Plugin store
+
+- Keep the catalog list mounted while an install or update runs, preserving its
+  scroll position instead of jumping back to the top.
+- Show queued, installing, updating, and completed states on each plugin card,
+  with overall download progress and completion status.
+
+### Core and plugins
+
+- Add `GetGameData` and `AddGameData` for the complete game record and
+  plugin-owned namespaces, with Core-managed SQLite persistence and migration
+  of saved compatibility data.
+- Queue missing game data in small background batches and refresh expired
+  plugin data gradually. Stable metadata such as IGDB and SteamGridDB data does
+  not expire automatically; dynamic compatibility data can set an expiry.
+- Migrate official plugins, theme consumers, SDK examples, and developer docs
+  to the shared API. Image values remain URL or path references and are loaded
+  separately.
+
 ## 0.2.2-alpha — Alpha
 
 - Replace the old P mark in the in-app Playnux header with the current logo.
