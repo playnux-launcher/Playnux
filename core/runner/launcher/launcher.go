@@ -73,8 +73,6 @@ func New(providers map[string]store.StoreProvider, checker ProcessChecker, sink 
 type Options struct {
 	Directory   string            `json:"directory"`
 	Arguments   []string          `json:"arguments"`
-	Runner      string            `json:"runner,omitempty"`
-	ProtonPath  string            `json:"proton_path,omitempty"`
 	Command     string            `json:"-"`
 	CommandArgs []string          `json:"-"`
 	Environment map[string]string `json:"-"`
@@ -96,8 +94,7 @@ func (l *Launcher) LaunchWithOptions(game *gamemodel.Game, options Options) erro
 	command := options.Command
 	args := append([]string(nil), options.CommandArgs...)
 	if command == "" {
-		// A custom Proton/Wine runner does not need the store client to be
-		// installed; only fall back to the provider when no override exists.
+		// Use the source command only when the plugin did not provide an override.
 		if provider != nil {
 			var err error
 			command, args, err = guardedLaunchCommand(provider, game)
@@ -231,7 +228,7 @@ func (l *Launcher) monitor(game *gamemodel.Game, failed <-chan struct{}) {
 }
 
 // waitUntilStopped requires a few negative reads in a row so the UI is not
-// woken up during a Proton or store launcher process handoff.
+// woken up during a launcher or wrapper process handoff.
 func (l *Launcher) waitUntilStopped(game *gamemodel.Game) {
 	missing := 0
 	for !l.isClosed() {

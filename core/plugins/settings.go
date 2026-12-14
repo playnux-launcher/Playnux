@@ -43,7 +43,7 @@ func (s Settings) Read(ctx context.Context, id string, configured bool) (PluginS
 		return PluginSettings{}, err
 	}
 	result := PluginSettings{Plugin: manifest, Values: make(map[string]string), Saved: make(map[string]bool), Configured: configured}
-	for _, field := range manifest.Settings {
+	for _, field := range manifest.SettingFields() {
 		if field.Secret {
 			result.Saved[field.Key] = strings.TrimSpace(values[field.Key]) != ""
 			continue
@@ -59,8 +59,9 @@ func (s Settings) Save(ctx context.Context, id string, values map[string]string,
 		return fmt.Errorf("unknown plugin")
 	}
 	manifest := registered.Manifest()
-	known := make(map[string]bool, len(manifest.Settings))
-	for _, field := range manifest.Settings {
+	fields := manifest.SettingFields()
+	known := make(map[string]bool, len(fields))
+	for _, field := range fields {
 		known[field.Key] = true
 	}
 	for key := range values {
@@ -72,15 +73,20 @@ func (s Settings) Save(ctx context.Context, id string, values map[string]string,
 	if err != nil {
 		return err
 	}
-	saved := make(map[string]string, len(manifest.Settings))
-	for _, field := range manifest.Settings {
-		value := strings.TrimSpace(values[field.Key])
+	saved := make(map[string]string, len(fields))
+	for _, field := range fields {
+		value, provided := values[field.Key]
+		if !provided {
+			value = existing[field.Key]
+		} else {
+			value = strings.TrimSpace(value)
+		}
 		if field.Secret && value == "" {
 			value = existing[field.Key]
 		}
 		saved[field.Key] = value
 	}
-	for _, field := range manifest.Settings {
+	for _, field := range manifest.SettingFields() {
 		if field.Required && saved[field.Key] == "" {
 			return fmt.Errorf("fill in all required settings")
 		}
@@ -112,6 +118,9 @@ func (s Settings) Clear(ctx context.Context, id string, reload func() error) err
 }
 
 func SessionKey(manifest pluginapi.Manifest) string {
+	if manifest.Kind == pluginapi.KindStore {
+		return manifest.ID
+	}
 	if manifest.Kind == pluginapi.KindMetadata {
 		return metadataSettingsPrefix + manifest.ID
 	}
@@ -130,26 +139,30 @@ func LoadSettings(ctx context.Context, store SessionStore, manifest pluginapi.Ma
 }
 
 func ValuesFromSession(manifest pluginapi.Manifest, session *authsession.Session) map[string]string {
-	settings := make(map[string]string, len(manifest.Settings))
+	settings := make(map[string]string, len(manifest.SettingFields()))
 	if len(session.Settings) > 0 {
-		for _, field := range manifest.Settings {
+		for _, field := range manifest.SettingFields() {
 			settings[field.Key] = session.Settings[field.Key]
 		}
 		return settings
 	}
-	for _, field := range manifest.Settings {
+	for _, field := range manifest.SettingFields() {
 		if field.Secret {
 			settings[field.Key] = session.APIKey
-		} else {
+		} else if field.Key == "account_id" {
 			settings[field.Key] = session.AccountID
+		} else if field.Default != "" {
+			settings[field.Key] = field.Default
+		} else {
+			settings[field.Key] = ""
 		}
 	}
 	return settings
 }
 
 func ValuesFromCredentials(manifest pluginapi.Manifest, clientID, key string) map[string]string {
-	settings := make(map[string]string, len(manifest.Settings))
-	for _, field := range manifest.Settings {
+	settings := make(map[string]string, len(manifest.SettingFields()))
+	for _, field := range manifest.SettingFields() {
 		if field.Secret {
 			settings[field.Key] = key
 		} else {
@@ -171,15 +184,22 @@ func SaveSettings(ctx context.Context, store SessionStore, manifest pluginapi.Ma
 	if empty {
 		return store.DeleteSession(ctx, key)
 	}
-	session := &authsession.Session{PluginID: key, Settings: values}
+	session, err := store.LoadSession(ctx, key)
+	if errors.Is(err, database.ErrSessionNotFound) {
+		session = &authsession.Session{PluginID: key}
+	} else if err != nil {
+		return err
+	}
+	if session == nil {
+		session = &authsession.Session{PluginID: key}
+	}
+	session.Settings = values
 	// Keep compatibility with store providers and metadata code still using the legacy fields.
-	for _, field := range manifest.Settings {
+	for _, field := range manifest.SettingFields() {
 		value := strings.TrimSpace(values[field.Key])
 		if field.Secret {
-			if session.APIKey == "" {
-				session.APIKey = value
-			}
-		} else if session.AccountID == "" {
+			session.APIKey = value
+		} else if field.Key == "account_id" {
 			session.AccountID = value
 		}
 	}

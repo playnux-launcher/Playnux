@@ -49,11 +49,11 @@ type fakeProvider struct{}
 
 func (fakeProvider) ID() string   { return "fake" }
 func (fakeProvider) Name() string { return "Fake" }
-func (fakeProvider) Authenticate(context.Context, store.StoreAuth) error {
+func (fakeProvider) UseCredentials(context.Context, store.Credentials) error {
 	return nil
 }
 func (fakeProvider) IsAuthenticated() bool { return true }
-func (fakeProvider) FetchLibrary(context.Context) ([]*gamemodel.Game, error) {
+func (fakeProvider) ListOwnedGames(context.Context) ([]*gamemodel.Game, error) {
 	return nil, nil
 }
 func (fakeProvider) LaunchCommand(*gamemodel.Game) (string, []string, error) {

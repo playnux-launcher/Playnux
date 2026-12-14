@@ -16,7 +16,8 @@ type GameData struct {
 
 // GameDataUpdate is the input to AddGameData. Fields and ExpiresAt target the
 // calling plugin's namespace automatically. Game and Plugins are explicit
-// destinations for base-game or cross-plugin updates.
+// destinations for base-game or cross-plugin updates. A JSON null resets a
+// field: in Game it stores SQL NULL; in a plugin namespace it removes the key.
 type GameDataUpdate struct {
 	Fields    map[string]json.RawMessage `json:"fields,omitempty"`
 	ExpiresAt *time.Time                 `json:"expiresAt,omitempty"`
@@ -36,17 +37,24 @@ type PluginGameData struct {
 }
 
 // GameDataAPI is the Core-owned persistence API injected into plugins that
-// implement GameDataAPIConsumer. AddGameData applies a partial update: omitted
-// fields are preserved. A plugin may write the standard game group or any
-// plugin namespace; the namespace identifies storage, not write permission.
-// GetGameData without a namespace returns the complete view. Supplying "game"
-// returns only standard properties; any other namespace returns only that
-// plugin's extension group. Reads consult Core persistence on every call, so
-// a background write appears in the next read; an already-rendered screen is
-// not pushed a separate refresh event.
+// implement GameDataAPIConsumer. GetGameData without a namespace returns the
+// standard game fields and every plugin namespace. AddGameData applies one
+// partial update: omitted fields are preserved, and a JSON null resets the
+// field (SQL NULL in Game, key removal in a plugin namespace). A plugin may
+// write the standard game group or any plugin namespace; the namespace
+// identifies storage, not write permission. AddGameData returns the complete
+// updated view. There is no separate operation for plugin data: Fields and
+// Plugins cover it. Declared editable game properties are merged into their
+// owning plugin's group alongside its extension data. Supplying "game" to
+// GetGameData returns only standard properties; any other namespace returns
+// only that plugin's group, including its declared game properties. Plugin
+// settings and credentials are never included. Reads consult Core persistence
+// on every call, so a background write appears in the next read; an
+// already-rendered screen is not pushed a separate refresh event.
 type GameDataAPI interface {
-	AddGameData(ctx context.Context, gameID string, update GameDataUpdate) error
+	AddGameData(ctx context.Context, gameID string, update GameDataUpdate) (GameData, error)
 	GetGameData(ctx context.Context, gameID string, namespace ...string) (GameData, error)
+	GameLaunchAPI
 }
 
 // GameDataAPIConsumer receives a scoped API client from the Core. The client

@@ -58,7 +58,8 @@ func (p *orderedMetadataPlugin) RefreshGameData(ctx context.Context, gameID stri
 	for key, value := range p.state.fields {
 		patch[key] = append(json.RawMessage(nil), value...)
 	}
-	return p.api.AddGameData(ctx, gameID, pluginapi.GameDataUpdate{Game: patch})
+	_, err := p.api.AddGameData(ctx, gameID, pluginapi.GameDataUpdate{Game: patch})
+	return err
 }
 
 func TestEnrichGameContinuesAfterProviderFailure(t *testing.T) {

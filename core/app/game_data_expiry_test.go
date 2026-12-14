@@ -65,10 +65,11 @@ func (p *expiryTestPlugin) RefreshGameData(ctx context.Context, gameID string) e
 		return errors.New("temporary source error")
 	}
 	expires := time.Now().UTC().Add(24 * time.Hour)
-	return p.api.AddGameData(ctx, gameID, pluginapi.GameDataUpdate{
+	_, err := p.api.AddGameData(ctx, gameID, pluginapi.GameDataUpdate{
 		Fields:    map[string]json.RawMessage{"value": json.RawMessage(`"fresh"`)},
 		ExpiresAt: &expires,
 	})
+	return err
 }
 
 func setupExpiredGame(t *testing.T, fail bool) (*App, *expiryTestPlugin, string) {
