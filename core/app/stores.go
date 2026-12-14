@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	gamemodel "github.com/playnux/core/game"
 )
 
@@ -36,7 +37,9 @@ func (c *App) Stores(ctx context.Context) []StoreInfo {
 	for _, item := range items {
 		info := StoreInfo{
 			ID: item.ID, Name: item.Name, Connected: item.Connected,
-			APIKeySaved: item.APIKeySaved, AccountID: item.AccountID,
+			Local:                   item.Local,
+			SupportsInstalledImport: item.SupportsInstalledImport,
+			APIKeySaved:             item.APIKeySaved, AccountID: item.AccountID,
 			LoginUnavailableReason: item.LoginUnavailableReason,
 		}
 		for _, client := range item.Clients {
@@ -59,5 +62,13 @@ func (g storeCallGuard) CallStore(id, name string, call func() error) error {
 // ConfigureAccount persists a store's public account credentials without
 // opening its login window.
 func (c *App) ConfigureAccount(ctx context.Context, storeID, accountID, key string, clearKey bool) error {
-	return c.manager.ConfigureAccount(ctx, storeID, accountID, key, clearKey)
+	if err := c.manager.ConfigureAccount(ctx, storeID, accountID, key, clearKey); err != nil {
+		return err
+	}
+	// Account configuration is a Core-owned store workflow: after saving any
+	// provider's credentials, immediately run its normal library sync.
+	if _, err := c.SyncStore(ctx, storeID); err != nil {
+		return fmt.Errorf("account saved, but library synchronization failed: %w", err)
+	}
+	return nil
 }

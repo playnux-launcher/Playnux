@@ -6,6 +6,7 @@ package app
 
 import (
 	"context"
+	"crypto/ed25519"
 	"fmt"
 	"github.com/playnux/core/api/system"
 	"net/http"
@@ -30,11 +31,6 @@ import (
 	coreSettings "github.com/playnux/core/settings"
 	coreSources "github.com/playnux/core/sources"
 	"github.com/playnux/core/sources/contracts"
-)
-
-const (
-	settingLocalFolders = "local.folders"
-	settingROMFolders   = coreEmulation.FoldersSetting
 )
 
 type StoreInfo = system.StoreInfo
@@ -70,10 +66,15 @@ type App struct {
 	artworkActions     map[string]pluginapi.ArtworkActionProvider
 	configured         map[string]bool
 	catalogClient      *http.Client
+	catalogSigningKeys map[string]ed25519.PublicKey
 }
 
-// DefaultDBPath returns ~/.config/playnux/playnux.db (or the XDG equivalent).
+// DefaultDBPath returns an explicit development override or
+// ~/.config/playnux/playnux.db (the XDG equivalent).
 func DefaultDBPath() (string, error) {
+	if path := strings.TrimSpace(os.Getenv("PLAYNUX_DB_PATH")); path != "" {
+		return filepath.Abs(path)
+	}
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
@@ -171,11 +172,9 @@ func newApp(dbPath string, view auth.WebView, sink launcher.Sink, providers []st
 			managed.SetApplicationCommand(apps.Command)
 		}
 	}
-	core.storeService = coreSources.New(core.manager, providers, core.db, core.apps, core.libraryService, storeCallGuard{app: core})
-	if err := core.loadFolders(context.Background()); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
+	storeGuard := storeCallGuard{app: core}
+	core.manager.SetProviderCallGuard(storeGuard)
+	core.storeService = coreSources.New(core.manager, providers, core.db, core.apps, core.libraryService, storeGuard)
 	if err := core.emulationService.Load(context.Background()); err != nil {
 		_ = db.Close()
 		return nil, err

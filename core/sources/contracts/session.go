@@ -17,6 +17,7 @@ func SessionFromAuth(pluginID string, auth StoreAuth) *authsession.Session {
 		ExpiresAt:    auth.ExpiresAt,
 		Cookies:      auth.Cookies,
 		APIKey:       auth.APIKey,
+		Extension:    auth.Extension,
 	}
 }
 
@@ -29,6 +30,7 @@ func AuthFromSession(s *authsession.Session) StoreAuth {
 		ExpiresAt:    s.ExpiresAt,
 		Cookies:      s.Cookies,
 		APIKey:       s.APIKey,
+		Extension:    s.Extension,
 	}
 }
 

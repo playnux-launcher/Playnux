@@ -8,7 +8,7 @@ func (p *Provider) Manifest() pluginapi.Manifest {
 		ID:          "linux",
 		Name:        "Local games",
 		Version:     "1.0.0",
-		Description: "System .desktop shortcuts and DRM-free folders.",
+		Description: "System .desktop shortcuts and Flatpak games.",
 		Kind:        pluginapi.KindStore,
 		Capabilities: []pluginapi.Capability{
 			pluginapi.CapabilityLocalLibrary,

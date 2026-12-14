@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	authsession "github.com/playnux/core/auth/session"
@@ -71,9 +72,9 @@ func (f *providerFake) Name() string {
 	}
 	return f.name
 }
-func (f *providerFake) Authenticate(context.Context, store.StoreAuth) error { return nil }
-func (f *providerFake) IsAuthenticated() bool                               { return true }
-func (f *providerFake) FetchLibrary(context.Context) ([]*gamemodel.Game, error) {
+func (f *providerFake) UseCredentials(context.Context, store.Credentials) error { return nil }
+func (f *providerFake) IsAuthenticated() bool                                   { return true }
+func (f *providerFake) ListOwnedGames(context.Context) ([]*gamemodel.Game, error) {
 	return f.games, f.fetchErr
 }
 func (f *providerFake) LaunchCommand(*gamemodel.Game) (string, []string, error) {
@@ -151,6 +152,22 @@ func TestSyncAuthenticatesFetchesAndPersistsGames(t *testing.T) {
 	}
 	if recorder.calls != 1 {
 		t.Fatalf("authoritative recorder calls = %d, want 1", recorder.calls)
+	}
+}
+
+func TestSyncRepositoryFailureDoesNotDisableProvider(t *testing.T) {
+	ctx := context.Background()
+	auth := &authFake{}
+	repo := &repositoryFake{err: errors.New("disk full")}
+	provider := &providerFake{id: "steam", name: "Steam", games: []*gamemodel.Game{{GameID: "g1"}}}
+	guard := &guardFake{disabled: make(map[string]bool)}
+	service := New(auth, []store.StoreProvider{provider}, repo, nil, &recorderFake{}, guard)
+
+	if _, err := service.Sync(ctx, "steam"); err == nil || !strings.Contains(err.Error(), "disk full") {
+		t.Fatalf("Sync() error = %v, want repository error", err)
+	}
+	if guard.disabled["steam"] {
+		t.Fatal("repository failure disabled the provider")
 	}
 }
 

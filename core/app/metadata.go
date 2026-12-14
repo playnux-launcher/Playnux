@@ -130,7 +130,7 @@ type MetadataPolicy = system.MetadataPolicy
 type MetadataSettings = system.MetadataSettings
 
 func (c *App) MetadataPolicy(ctx context.Context) (MetadataPolicy, error) {
-	policy := MetadataPolicy{Sources: c.metadataSources(), Mode: metadata.ModeMissing}
+	policy := MetadataPolicy{Automatic: true, Sources: c.metadataSources(), Mode: metadata.ModeMissing}
 	raw, err := c.db.GetSetting(ctx, metadataPolicyKey)
 	if errors.Is(err, database.ErrSettingNotFound) {
 		return policy, nil

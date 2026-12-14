@@ -25,7 +25,6 @@ type Store interface {
 	StoreMetadata(context.Context, string, string) (*gamemodel.Game, error)
 	SetGameArtwork(context.Context, string, string, string) error
 	ClearLibrary(context.Context) error
-	DeleteGamesByGameIDPrefix(context.Context, string, string) (int64, error)
 	GetSetting(context.Context, string) (string, error)
 	SetSetting(context.Context, string, string) error
 }

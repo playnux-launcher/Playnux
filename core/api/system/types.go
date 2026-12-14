@@ -17,13 +17,15 @@ type ApplicationStatus struct {
 }
 
 type StoreInfo struct {
-	ID                     string              `json:"id"`
-	Name                   string              `json:"name"`
-	Connected              bool                `json:"connected"`
-	Clients                []ApplicationStatus `json:"clients"`
-	APIKeySaved            bool                `json:"api_key_saved"`
-	AccountID              string              `json:"account_id,omitempty"`
-	LoginUnavailableReason string              `json:"login_unavailable_reason,omitempty"`
+	ID                      string              `json:"id"`
+	Name                    string              `json:"name"`
+	Connected               bool                `json:"connected"`
+	Local                   bool                `json:"local"`
+	SupportsInstalledImport bool                `json:"supports_installed_import"`
+	Clients                 []ApplicationStatus `json:"clients"`
+	APIKeySaved             bool                `json:"api_key_saved"`
+	AccountID               string              `json:"account_id,omitempty"`
+	LoginUnavailableReason  string              `json:"login_unavailable_reason,omitempty"`
 }
 
 type LibrarySettings struct {
@@ -107,6 +109,7 @@ type CatalogItem struct {
 	Name             string `json:"name"`
 	Category         string `json:"category"`
 	Description      string `json:"description,omitempty"`
+	ReadmeURL        string `json:"readme_url,omitempty"`
 	Author           string `json:"author,omitempty"`
 	Repository       string `json:"repository,omitempty"`
 	Homepage         string `json:"homepage,omitempty"`
@@ -125,24 +128,12 @@ type PluginCatalog struct {
 	Warning string        `json:"warning,omitempty"`
 }
 
+type PluginReadme struct {
+	Markdown string `json:"markdown"`
+	BaseURL  string `json:"base_url"`
+}
+
 type PluginFailure = coreplugins.Failure
-
-type SteamAppCandidate struct {
-	AppID string `json:"app_id"`
-	Name  string `json:"name"`
-	Image string `json:"image"`
-}
-
-type GamePluginProperty struct {
-	PluginID    string `json:"plugin_id"`
-	PluginName  string `json:"plugin_name"`
-	Key         string `json:"key"`
-	Label       string `json:"label"`
-	Type        string `json:"type"`
-	Tab         string `json:"tab"`
-	Description string `json:"description,omitempty"`
-	Value       any    `json:"value,omitempty"`
-}
 
 type Theme struct {
 	ID          string `json:"id"`
@@ -153,13 +144,6 @@ type Theme struct {
 	Entry       string `json:"entry,omitempty"`
 	Stylesheet  string `json:"stylesheet,omitempty"`
 	Builtin     bool   `json:"builtin"`
-}
-
-type GameRuntime struct {
-	Configured string `json:"configured"`
-	Automatic  string `json:"automatic"`
-	Running    string `json:"running"`
-	LastUsed   string `json:"last_used,omitempty"`
 }
 
 type UISettings = coreSettings.UI

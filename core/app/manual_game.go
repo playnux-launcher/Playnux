@@ -7,55 +7,30 @@ import (
 
 	"github.com/playnux/core/api/system"
 	"github.com/playnux/core/game"
-	"github.com/playnux/core/plugins/builtin/manualgame"
+	"github.com/playnux/core/library/manualgame"
 	"github.com/playnux/core/sources/contracts"
 )
 
-// registeredGameCandidates exposes the candidates supplied by the platform
-// source without making ManualGame depend on Linux or another OS provider.
-type registeredGameCandidates struct {
-	providers map[string]store.StoreProvider
-}
-
-func (s registeredGameCandidates) ListCandidates(context.Context) ([]manualgame.Candidate, error) {
-	var result []manualgame.Candidate
-	for _, provider := range s.providers {
+// ListGameCandidates scans the local source once and annotates those results
+// with their persisted library state.
+func (c *App) ListGameCandidates(ctx context.Context) ([]system.LocalApp, error) {
+	var candidates []*game.Game
+	for _, provider := range c.providers {
 		local, ok := provider.(store.LocalLibrary)
-		if !ok {
-			continue
-		}
-		for _, candidate := range local.Candidates() {
-			if candidate == nil {
-				continue
-			}
-			result = append(result, manualgame.Candidate{
-				ID: candidate.GameID, Executable: candidate.Executable,
-				Name: candidate.Name, Source: candidate.Source,
-				Icon: candidate.Icon,
-			})
+		if ok {
+			candidates = local.Candidates()
+			break
 		}
 	}
-	return result, nil
-}
-
-// ListGameCandidates returns platform-discovered games alongside their
-// current library state. ManualGame owns the discovery contract; the library
-// service supplies the persisted Added state.
-func (c *App) ListGameCandidates(ctx context.Context) ([]system.LocalApp, error) {
-	candidates, err := manualgame.ListCandidates(ctx, registeredGameCandidates{providers: c.providers})
+	apps, err := c.libraryService.AnnotateLocalApps(ctx, candidates)
 	if err != nil {
 		return nil, err
 	}
-	added := make(map[string]bool)
-	for _, item := range c.libraryService.LocalApps(ctx) {
-		added[item.ID] = item.Added
-	}
-	result := make([]system.LocalApp, 0, len(candidates))
-	for _, candidate := range candidates {
+	result := make([]system.LocalApp, 0, len(apps))
+	for _, app := range apps {
 		result = append(result, system.LocalApp{
-			ID: candidate.ID, Executable: candidate.Executable, Name: candidate.Name,
-			Source: candidate.Source, Icon: candidate.Icon, Added: added[candidate.ID],
-			Running: candidate.Running,
+			ID: app.ID, Executable: app.Executable, Name: app.Name,
+			Source: app.Source, Icon: app.Icon, Added: app.Added, Running: app.Running,
 		})
 	}
 	return result, nil

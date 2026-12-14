@@ -47,6 +47,9 @@ func TestMetadataCredentialsFlowIsPluginDriven(t *testing.T) {
 	if sources := settings.Policy.Sources; len(sources) != 2 || sources[0] != "store" || sources[1] != "fake-metadata" {
 		t.Fatalf("default sources = %v", sources)
 	}
+	if !settings.Policy.Automatic {
+		t.Fatal("automatic metadata import should be enabled by default")
+	}
 	if settings.SavedKeys["fake-metadata"] || settings.IGDB || settings.SteamGridDB {
 		t.Fatalf("plugin without credentials appeared configured: %+v", settings)
 	}

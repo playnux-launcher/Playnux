@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"time"
 
@@ -9,16 +10,20 @@ import (
 	gamemodel "github.com/playnux/core/game"
 )
 
-// StoreAuth represents the credentials and tokens used to query the store's
-// digital account.
-type StoreAuth struct {
-	AccountID    string    `json:"account_id"`
-	AccessToken  string    `json:"access_token"`
-	RefreshToken string    `json:"refresh_token"`
-	ExpiresAt    time.Time `json:"expires_at"`
-	Cookies      string    `json:"cookies"`
-	APIKey       string    `json:"api_key"`
+// Credentials is the standard credential package a plugin returns to the Core
+// and receives back (without the refresh token) when a session is used.
+type Credentials struct {
+	AccountID    string          `json:"account_id,omitempty"`
+	AccessToken  string          `json:"access_token,omitempty"`
+	RefreshToken string          `json:"refresh_token,omitempty"`
+	ExpiresAt    time.Time       `json:"expires_at,omitempty"`
+	Cookies      string          `json:"cookies,omitempty"`
+	APIKey       string          `json:"api_key,omitempty"`
+	Extension    json.RawMessage `json:"extension,omitempty"`
 }
+
+// StoreAuth is kept as an alias for source compatibility with older call sites.
+type StoreAuth = Credentials
 
 // StoreProvider is the interface each store implements to sync the complete
 // digital library (purchased games that are cloud-only plus installed games).
@@ -29,14 +34,12 @@ type StoreProvider interface {
 	// Name is the human-readable store name (for example "Steam", "GOG Galaxy", "Epic Games Store")
 	Name() string
 
-	// Authenticate runs the login flow or validates the token
-	Authenticate(ctx context.Context, auth StoreAuth) error
+	// UseCredentials configures the provider with the saved credentials. The
+	// Core never hands the refresh token to the plugin.
+	UseCredentials(ctx context.Context, credentials Credentials) error
 
-	// IsAuthenticated reports whether the digital session is active
-	IsAuthenticated() bool
-
-	// FetchLibrary fetches ALL games owned by the digital account (installed or not)
-	FetchLibrary(ctx context.Context) ([]*gamemodel.Game, error)
+	// ListOwnedGames returns ALL games owned by the digital account (installed or not).
+	ListOwnedGames(ctx context.Context) ([]*gamemodel.Game, error)
 
 	// LaunchCommand returns the OS command or URI that starts the game
 	LaunchCommand(game *gamemodel.Game) (string, []string, error)
@@ -48,9 +51,8 @@ type StoreProvider interface {
 	UninstallCommand(game *gamemodel.Game) (string, []string, error)
 }
 
-// WebLoginSpec describes a store's web login flow. The Wails bridge uses this
-// data to open the window, know when the successful redirect finished, and which
-// cookies must be captured.
+// WebLoginSpec describes the generic login window the Core can open for a
+// plugin. The plugin chooses the URL and the data it needs back from the page.
 type WebLoginSpec struct {
 	URL               string
 	CookieNames       []string
@@ -59,47 +61,40 @@ type WebLoginSpec struct {
 	UnavailableReason string
 }
 
-// WebAuthenticator is implemented by stores whose login happens in a WebView.
-type WebAuthenticator interface {
-	WebLogin() WebLoginSpec
+// LoginResult is the generic data captured from the login window.
+type LoginResult struct {
+	RedirectURL string
+	Body        string
+	Cookies     map[string]string
 }
 
-// CodeExchangeSpec describes how to exchange the redirect's authorization code
-// for tokens. The plugin only declares the endpoint and format; the Core sends
-// the request so the refresh token never has to exist inside the plugin.
-type CodeExchangeSpec struct {
-	URL             string
-	HTTPMethod      string
-	ClientID        string
-	ClientSecret    string
-	BasicAuth       bool
-	ClientIDInBody  bool
-	RedirectURI     string
-	ExtraParameters map[string]string
+// LoginUI is the generic window/callback capability handed to Login.
+type LoginUI interface {
+	OpenWebLogin(ctx context.Context, spec WebLoginSpec) (LoginResult, error)
 }
 
-// CodeExchanger is implemented by stores that return an authorization code on
-// the redirect (Epic, GOG, and Xbox). The Core performs the declared exchange.
-type CodeExchanger interface {
-	CodeExchangeSpec() CodeExchangeSpec
+// LoginProvider is implemented by stores that have an interactive login.
+// The plugin conducts the login (OAuth, cookies, device flow, API key, or a
+// custom flow) and returns only its own credentials to the Core.
+type LoginProvider interface {
+	Login(ctx context.Context, ui LoginUI) (Credentials, error)
 }
 
-// CookieAuthenticator is implemented by stores whose digital session is proven
-// by cookies (Steam).
-type CookieAuthenticator interface {
-	AuthFromCookies(cookies map[string]string) (StoreAuth, error)
+// LoginAvailability exposes a reason when a store cannot open an interactive
+// login on the current system, without describing the flow in the Core.
+type LoginAvailability interface {
+	LoginUnavailableReason() string
 }
 
-// AuthSnapshotter exposes the current credential state, including tokens
-// refreshed during sync, so the Core can persist them.
-type AuthSnapshotter interface {
-	AuthSnapshot() StoreAuth
+// CredentialsSnapshotter exposes credentials rotated during a sync so the
+// Core can persist them.
+type CredentialsSnapshotter interface {
+	UpdatedCredentials() Credentials
 }
 
-// TokenRefreshSpec describes how to renew an OAuth access token without the
-// refresh token leaving the Core. The plugin only declares the endpoint and
-// format; the request and persistence stay in the Core.
-type TokenRefreshSpec struct {
+// OAuthRefreshSpec describes how to renew a standard OAuth access token
+// without the refresh token leaving the Core.
+type OAuthRefreshSpec struct {
 	URL             string
 	HTTPMethod      string
 	ClientID        string
@@ -109,10 +104,11 @@ type TokenRefreshSpec struct {
 	ExtraParameters map[string]string
 }
 
-// TokenRefresher is implemented by OAuth stores that accept declarative
-// refresh. Without this interface the Core keeps the legacy flow.
-type TokenRefresher interface {
-	TokenRefreshSpec() TokenRefreshSpec
+// OAuthRefresher is implemented by OAuth stores that accept declarative
+// refresh. Without this interface the plugin renews its own session and
+// returns the updated credentials through UpdatedCredentials.
+type OAuthRefresher interface {
+	OAuthRefreshSpec() (OAuthRefreshSpec, bool)
 }
 
 // ProcessInfo is the neutral reading of a system process handed to the plugin.
@@ -128,26 +124,6 @@ type ProcessInfo struct {
 // environment variables or their own arguments (for example, SteamAppId).
 type ProcessMatcher interface {
 	MatchesProcess(game *gamemodel.Game, process ProcessInfo) bool
-}
-
-// ProcessRunnerNamer lets the store explain which Proton/Wine shows up in the
-// game processes. Without it the Core uses the executable name.
-type ProcessRunnerNamer interface {
-	ProcessRunner(process ProcessInfo) string
-}
-
-// RuntimeReport is a game's runner state, calculated by the plugin that knows
-// the store. Empty fields are left for the Core to fill in.
-type RuntimeReport struct {
-	Configured string
-	Automatic  string
-	LastUsed   string
-}
-
-// RuntimeReporter lets the store explain which runner will start the game
-// without the Core knowing the client's internal files.
-type RuntimeReporter interface {
-	Runtime(game *gamemodel.Game) RuntimeReport
 }
 
 // FullLibraryProvider marks stores whose sync represents the account's entire
@@ -175,31 +151,16 @@ type UnifiableProvider interface {
 	Unifiable() bool
 }
 
-// LocalLaunchProvider reports whether the game accepts its own launch options
-// (working directory, arguments, Proton/Wine).
-type LocalLaunchProvider interface {
-	AllowsLocalLaunch() bool
-}
-
-// CompatibilityProvider reports whether the game accepts a custom Proton/Wine
-// runner command. Emulation, for example, returns the command ready to run.
-type CompatibilityProvider interface {
-	SupportsCompatibility() bool
-}
-
-// LocalProvider marks sources that need no account or session (.desktop games,
-// Flatpak, DRM-free folders, and ROMs). They appear connected and sync only by
-// reading the disk.
+// LocalProvider marks sources that need no account or session, such as Linux
+// desktop entries, Flatpak, and emulation. They appear connected and sync by
+// reading local system state.
 type LocalProvider interface {
 	IsLocal() bool
 }
 
-// LocalLibrary is the capability of local sources that manage folders and the
-// desktop application selection. The Core uses this interface without knowing
-// the provider.
+// LocalLibrary exposes desktop application discovery and user selection for
+// local sources. The Core uses this interface without knowing the provider.
 type LocalLibrary interface {
-	Folders() []string
-	SetFolders([]string)
 	Candidates() []*gamemodel.Game
 	Selection() []string
 	SetSelection([]string)
@@ -275,19 +236,6 @@ type AccountIDValidator interface {
 	ValidateAccountID(accountID string) error
 }
 
-// RuntimeLocations exposes folders where the client stores libraries and
-// configuration, used to discover an installed game's runner.
-type RuntimeLocations interface {
-	LibraryDirectories() []string
-	Roots() []string
-}
-
-// CompatibilityToolLocations exposes extra folders where the store keeps
-// managed Proton/Wine (for example, Heroic tools).
-type CompatibilityToolLocations interface {
-	CompatibilityToolDirectories() []string
-}
-
 // TrailerProvider resolves trailer sources without exposing the store implementation.
 type TrailerProvider interface {
 	TrailerSources(ctx context.Context, gameID string, highQuality bool) []string
@@ -298,8 +246,6 @@ type InstallInfo struct {
 	InstallDirectory string
 	Executable       string
 	Platform         string
-	WineName         string
-	WineBinary       string
 }
 
 // ExecutablePath returns the full executable path, when known.

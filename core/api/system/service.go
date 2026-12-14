@@ -5,11 +5,10 @@ package system
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/playnux/core/game"
 	"github.com/playnux/core/plugins/api"
-	"github.com/playnux/core/runner/launcher"
-	"github.com/playnux/core/runner/wine"
 )
 
 // API contains the use cases exposed to the System UI, including the small
@@ -24,6 +23,9 @@ type API interface {
 	SearchGames(context.Context, string) ([]*game.Game, error)
 	GetGame(context.Context, string) (*game.Game, error)
 	GetGameDataForDisplay(context.Context, string) (pluginapi.GameData, error)
+	AddGameData(context.Context, string, pluginapi.GameDataUpdate) (pluginapi.GameData, error)
+	GetGameLaunch(context.Context, string) (pluginapi.GameLaunch, error)
+	AddGameLaunch(context.Context, string, pluginapi.GameLaunchUpdate) (pluginapi.GameLaunch, error)
 	Stores(context.Context) []StoreInfo
 	SyncStore(context.Context, string) ([]*game.Game, error)
 	EnrichGame(context.Context, string) (*game.Game, error)
@@ -45,10 +47,7 @@ type API interface {
 	LibrarySettings(context.Context) (LibrarySettings, error)
 	SaveLibrarySettings(context.Context, LibrarySettings) error
 	CopyGameArtwork(context.Context, string, string) (*game.Game, error)
-	LocalFolders() []string
 	RomFolders() []string
-	AddLocalFolder(context.Context, string) ([]*game.Game, error)
-	RemoveLocalFolder(context.Context, string) ([]*game.Game, error)
 	AddRomFolder(context.Context, string) ([]*game.Game, error)
 	RemoveRomFolder(context.Context, string) ([]*game.Game, error)
 	Emulators(context.Context) []EmulatorDefinition
@@ -64,22 +63,22 @@ type API interface {
 	Themes(context.Context) ([]Theme, error)
 	Plugins() []pluginapi.Manifest
 	PluginCatalog(context.Context) (PluginCatalog, error)
+	PluginReadme(context.Context, string) (PluginReadme, error)
 	InstallPlugin(context.Context, string) error
 	InstallPluginPackage(context.Context, string) error
 	RemovePlugin(context.Context, string) error
 	PluginSettings(context.Context, string) (PluginSettings, error)
 	SavePluginSettings(context.Context, string, map[string]string) error
 	ClearPluginSettings(context.Context, string) error
+	RunPluginAction(context.Context, string, json.RawMessage) (json.RawMessage, error)
 	MetadataSettings(context.Context) (MetadataSettings, error)
 	SaveMetadataPolicy(context.Context, MetadataPolicy) error
 	SetMetadataCredentials(context.Context, string, string, string) error
 	SaveGameArtwork(context.Context, string, string, string) error
 	ConfigureAccount(context.Context, string, string, string, bool) error
 	ImportGameArtwork(context.Context, string, string, string) error
-	LaunchOptions(context.Context, *game.Game) (launcher.Options, error)
-	SaveLaunchOptions(context.Context, string, string, []string, string, string) error
-	CompatibilityRunners(context.Context) []wine.Runner
-	WindowsExecutable(context.Context, string) (string, error)
+	GetLaunchCommand(context.Context, string) (pluginapi.LaunchCommand, error)
+	SaveLaunchCommand(context.Context, string, string) error
 	SaveGameDetails(context.Context, string, GameEdit) (*game.Game, error)
 	SetGameFavorite(context.Context, string, bool) (*game.Game, error)
 	SetGameHidden(context.Context, string, bool) (*game.Game, error)
@@ -87,10 +86,6 @@ type API interface {
 	EnrichGameUsingPolicy(context.Context, string, MetadataPolicy) (*game.Game, error)
 	PickPluginArtwork(context.Context, string, string, string, string) error
 	TrailerSources(context.Context, string, bool) ([]string, error)
-	GameRuntime(context.Context, string) (GameRuntime, error)
-	SearchSteamApps(context.Context, string) ([]SteamAppCandidate, error)
-	GamePluginProperties(context.Context, string) ([]GamePluginProperty, error)
 	PluginFailures() []PluginFailure
 	EnablePlugin(context.Context, string) error
-	SetGamePluginProperty(context.Context, string, string, string, any) error
 }

@@ -18,20 +18,6 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
-func writeExecutable(t *testing.T, path string, elf bool) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	content := []byte("#!/bin/sh\nexit 0\n")
-	if elf {
-		content = []byte("\x7fELF\x02\x01\x01\x00rest")
-	}
-	if err := os.WriteFile(path, content, 0o755); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestProviderReadsDesktopAndFlatpakEntries(t *testing.T) {
 	root := t.TempDir()
 	desktop := filepath.Join(root, "applications")
@@ -75,7 +61,7 @@ Categories=Game;
 
 	provider := &Provider{desktopDirs: []string{desktop}, flatpakDirs: []string{flatpak}}
 	provider.SetSelection([]string{"hades", "org.example.Game"})
-	games, err := provider.FetchLibrary(nil)
+	games, err := provider.ListOwnedGames(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,72 +98,6 @@ Categories=Game;
 	}
 	if !byName["Hades"] || !byName["Flatpak Game"] {
 		t.Fatalf("games = %+v", games)
-	}
-}
-
-func TestScanGameFolderFindsScriptsAndELF(t *testing.T) {
-	root := t.TempDir()
-	writeExecutable(t, filepath.Join(root, "Hades", "Hades.sh"), false)
-	writeExecutable(t, filepath.Join(root, "Celeste", "Celeste"), true)
-	writeExecutable(t, filepath.Join(root, "Celeste", "bin", "helper"), true)
-	writeFile(t, filepath.Join(root, "Celeste", "readme.txt"), "docs")
-
-	games := scanGameFolder(root)
-	if len(games) != 2 {
-		t.Fatalf("expected 2 games, got %d: %+v", len(games), games)
-	}
-	for _, game := range games {
-		switch game.Name {
-		case "Hades":
-			if filepath.Base(game.Executable) != "Hades.sh" {
-				t.Fatalf("Hades executable = %s", game.Executable)
-			}
-		case "Celeste":
-			if filepath.Base(game.Executable) != "Celeste" {
-				t.Fatalf("Celeste executable = %s", game.Executable)
-			}
-		default:
-			t.Fatalf("unexpected game: %+v", game)
-		}
-		if !game.IsInstalled || game.PluginID != "linux" {
-			t.Fatalf("incomplete game: %+v", game)
-		}
-	}
-}
-
-func TestScanIgnoresStoreFoldersAndLaunchers(t *testing.T) {
-	root := t.TempDir()
-	writeExecutable(t, filepath.Join(root, "Hades", "Hades.sh"), false)
-	writeExecutable(t, filepath.Join(root, "SteamLibrary", "steamapps", "common", "Celeste", "Celeste"), true)
-	writeExecutable(t, filepath.Join(root, "MyGames", "steamapps", "common", "Hollow Knight", "hollow.sh"), false)
-
-	games := scanGameFolder(root)
-	if len(games) != 1 || games[0].Name != "Hades" {
-		t.Fatalf("local scan included a store folder: %+v", games)
-	}
-
-	desktop := filepath.Join(root, "applications")
-	writeFile(t, filepath.Join(desktop, "minecraft-launcher.desktop"), `[Desktop Entry]
-Name=Minecraft Launcher
-Exec=minecraft-launcher
-Categories=Game;
-`)
-	writeFile(t, filepath.Join(desktop, "hades.desktop"), `[Desktop Entry]
-Name=Hades
-Exec=hades
-Categories=Game;
-`)
-	provider := &Provider{desktopDirs: []string{desktop}}
-	if all := provider.Candidates(); len(all) != 1 || all[0].Name != "Hades" {
-		t.Fatalf("candidates should hide the launcher: %+v", all)
-	}
-	provider.SetSelection([]string{"hades"})
-	apps, err := provider.FetchLibrary(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(apps) != 1 || apps[0].Name != "Hades" {
-		t.Fatalf("the launcher showed up as a game: %+v", apps)
 	}
 }
 

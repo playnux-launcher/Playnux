@@ -80,32 +80,9 @@ func (c *App) SaveGameDetails(ctx context.Context, id string, edit GameEdit) (*g
 
 const manualPluginID = "manual"
 
-// LocalFolders returns the configured DRM-free folders.
-func (c *App) LocalFolders() []string {
-	return c.libraryService.LocalFolders()
-}
-
 // RomFolders returns the extra ROM folders (beyond EmuDeck's defaults).
 func (c *App) RomFolders() []string {
 	return c.emulationService.Folders()
-}
-
-// AddLocalFolder saves a DRM-free folder and syncs the local source.
-func (c *App) AddLocalFolder(ctx context.Context, path string) ([]*gamemodel.Game, error) {
-	sourceID, err := c.libraryService.AddLocalFolder(ctx, path)
-	if err != nil {
-		return nil, err
-	}
-	return c.SyncStore(ctx, sourceID)
-}
-
-// RemoveLocalFolder stops scanning a DRM-free folder and refreshes its source.
-func (c *App) RemoveLocalFolder(ctx context.Context, path string) ([]*gamemodel.Game, error) {
-	sourceID, err := c.libraryService.RemoveLocalFolder(ctx, path)
-	if err != nil {
-		return nil, err
-	}
-	return c.SyncStore(ctx, sourceID)
 }
 
 // AddRomFolder saves an extra ROM folder and syncs the emulation source.
@@ -124,10 +101,4 @@ func (c *App) RemoveRomFolder(ctx context.Context, path string) ([]*gamemodel.Ga
 		return nil, err
 	}
 	return c.SyncStore(ctx, sourceID)
-}
-
-// loadFolders restores DRM-free folder settings during app startup. ROM folder
-// settings are restored by emulation.Service.Load with the other emulator data.
-func (c *App) loadFolders(ctx context.Context) error {
-	return c.libraryService.LoadLocalFolders(ctx)
 }

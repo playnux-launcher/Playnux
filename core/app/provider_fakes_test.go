@@ -11,39 +11,20 @@ import (
 	"github.com/playnux/core/sources/contracts"
 )
 
-// fakeLocalProvider reproduces only what is needed to test the app's
-// orchestration. The real desktop/Flatpak scan lives in the Linux plugin.
+// fakeLocalProvider reproduces only what is needed to test app orchestration.
 type fakeLocalProvider struct {
-	folders   []string
 	selection []string
 }
 
 func (f *fakeLocalProvider) ID() string   { return "linux" }
 func (f *fakeLocalProvider) Name() string { return "Local fake" }
-func (f *fakeLocalProvider) Authenticate(context.Context, store.StoreAuth) error {
+func (f *fakeLocalProvider) UseCredentials(context.Context, store.Credentials) error {
 	return nil
 }
 func (f *fakeLocalProvider) IsAuthenticated() bool { return true }
 func (f *fakeLocalProvider) IsLocal() bool         { return true }
-func (f *fakeLocalProvider) FetchLibrary(context.Context) ([]*gamemodel.Game, error) {
-	games := make([]*gamemodel.Game, 0)
-	for _, folder := range f.folders {
-		_ = filepath.WalkDir(folder, func(path string, entry os.DirEntry, err error) error {
-			if err != nil || entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sh") {
-				return nil
-			}
-			games = append(games, &gamemodel.Game{
-				GameID:      "local:" + path,
-				PluginID:    "linux",
-				Source:      "Local",
-				Name:        strings.TrimSuffix(entry.Name(), ".sh"),
-				IsInstalled: true,
-				Executable:  path,
-			})
-			return nil
-		})
-	}
-	return games, nil
+func (f *fakeLocalProvider) ListOwnedGames(context.Context) ([]*gamemodel.Game, error) {
+	return nil, nil
 }
 func (f *fakeLocalProvider) LaunchCommand(game *gamemodel.Game) (string, []string, error) {
 	return game.Executable, nil, nil
@@ -54,16 +35,7 @@ func (f *fakeLocalProvider) InstallCommand(*gamemodel.Game) (string, []string, e
 func (f *fakeLocalProvider) UninstallCommand(*gamemodel.Game) (string, []string, error) {
 	return "", nil, nil
 }
-func (f *fakeLocalProvider) AllowsLocalLaunch() bool     { return true }
-func (f *fakeLocalProvider) SupportsCompatibility() bool { return true }
-func (f *fakeLocalProvider) Unifiable() bool             { return true }
-func (f *fakeLocalProvider) FolderScope(folder string) store.FolderScope {
-	return store.FolderScope{Source: "Local", GameIDPrefix: "local:" + folder + "/"}
-}
-func (f *fakeLocalProvider) Folders() []string { return append([]string(nil), f.folders...) }
-func (f *fakeLocalProvider) SetFolders(folders []string) {
-	f.folders = append([]string(nil), folders...)
-}
+func (f *fakeLocalProvider) Unifiable() bool               { return true }
 func (f *fakeLocalProvider) Candidates() []*gamemodel.Game { return nil }
 func (f *fakeLocalProvider) Selection() []string           { return append([]string(nil), f.selection...) }
 func (f *fakeLocalProvider) SetSelection(ids []string)     { f.selection = append([]string(nil), ids...) }
@@ -84,12 +56,12 @@ type fakeStoreProvider struct {
 
 func (f *fakeStoreProvider) ID() string   { return "steam" }
 func (f *fakeStoreProvider) Name() string { return "Steam fake" }
-func (f *fakeStoreProvider) Authenticate(context.Context, store.StoreAuth) error {
+func (f *fakeStoreProvider) UseCredentials(context.Context, store.Credentials) error {
 	return nil
 }
 func (f *fakeStoreProvider) IsAuthenticated() bool { return true }
 func (f *fakeStoreProvider) IsLocal() bool         { return true }
-func (f *fakeStoreProvider) FetchLibrary(context.Context) ([]*gamemodel.Game, error) {
+func (f *fakeStoreProvider) ListOwnedGames(context.Context) ([]*gamemodel.Game, error) {
 	return f.games, nil
 }
 func (f *fakeStoreProvider) LaunchCommand(*gamemodel.Game) (string, []string, error) {
@@ -101,10 +73,8 @@ func (f *fakeStoreProvider) InstallCommand(*gamemodel.Game) (string, []string, e
 func (f *fakeStoreProvider) UninstallCommand(*gamemodel.Game) (string, []string, error) {
 	return "", nil, nil
 }
-func (f *fakeStoreProvider) AllowsLocalLaunch() bool     { return true }
-func (f *fakeStoreProvider) SupportsCompatibility() bool { return true }
-func (f *fakeStoreProvider) Unifiable() bool             { return true }
-func (f *fakeStoreProvider) SyncIsAuthoritative() bool   { return true }
+func (f *fakeStoreProvider) Unifiable() bool           { return true }
+func (f *fakeStoreProvider) SyncIsAuthoritative() bool { return true }
 
 // fakeEmulationProvider covers the emulation contract without depending on the builtin.
 type fakeEmulationProvider struct {
@@ -115,12 +85,12 @@ type fakeEmulationProvider struct {
 
 func (f *fakeEmulationProvider) ID() string   { return "emulation" }
 func (f *fakeEmulationProvider) Name() string { return "Emulation fake" }
-func (f *fakeEmulationProvider) Authenticate(context.Context, store.StoreAuth) error {
+func (f *fakeEmulationProvider) UseCredentials(context.Context, store.Credentials) error {
 	return nil
 }
 func (f *fakeEmulationProvider) IsAuthenticated() bool { return true }
 func (f *fakeEmulationProvider) IsLocal() bool         { return true }
-func (f *fakeEmulationProvider) FetchLibrary(context.Context) ([]*gamemodel.Game, error) {
+func (f *fakeEmulationProvider) ListOwnedGames(context.Context) ([]*gamemodel.Game, error) {
 	games := make([]*gamemodel.Game, 0)
 	for _, folder := range f.folders {
 		profile, found := f.FindEmulatorProfile(f.profiles[folder])
@@ -155,9 +125,7 @@ func (f *fakeEmulationProvider) InstallCommand(*gamemodel.Game) (string, []strin
 func (f *fakeEmulationProvider) UninstallCommand(*gamemodel.Game) (string, []string, error) {
 	return "", nil, nil
 }
-func (f *fakeEmulationProvider) AllowsLocalLaunch() bool     { return true }
-func (f *fakeEmulationProvider) SupportsCompatibility() bool { return false }
-func (f *fakeEmulationProvider) Unifiable() bool             { return false }
+func (f *fakeEmulationProvider) Unifiable() bool { return false }
 func (f *fakeEmulationProvider) FolderScope(folder string) store.FolderScope {
 	return store.FolderScope{Source: "Emulation", GameIDPrefix: "rom:" + folder + "/"}
 }

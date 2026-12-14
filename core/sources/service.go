@@ -49,13 +49,15 @@ type Client struct {
 }
 
 type Info struct {
-	ID                     string
-	Name                   string
-	Connected              bool
-	Clients                []Client
-	APIKeySaved            bool
-	AccountID              string
-	LoginUnavailableReason string
+	ID                      string
+	Name                    string
+	Connected               bool
+	Local                   bool
+	SupportsInstalledImport bool
+	Clients                 []Client
+	APIKeySaved             bool
+	AccountID               string
+	LoginUnavailableReason  string
 }
 
 type Service struct {
@@ -79,89 +81,98 @@ func New(auth AuthManager, providers []store.StoreProvider, repository Repositor
 }
 
 func (s *Service) Sync(ctx context.Context, id string) ([]*gamemodel.Game, error) {
-	games, err := invoke(s.guard, id, func() ([]*gamemodel.Game, error) {
-		provider, err := s.provider(id)
-		if err != nil {
-			return nil, err
-		}
-		if err := s.auth.Authenticate(ctx, id); err != nil {
-			return nil, err
-		}
-		games, err := provider.FetchLibrary(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if err := s.repository.UpsertStoreGames(ctx, games); err != nil {
-			return nil, err
-		}
-		_ = s.auth.PersistProviderSession(ctx, id)
-		return games, nil
+	provider, err := s.provider(id)
+	if err != nil {
+		return s.remember(ctx, id, nil, err)
+	}
+	if err := s.auth.Authenticate(ctx, id); err != nil {
+		return s.remember(ctx, id, nil, err)
+	}
+	var games []*gamemodel.Game
+	err = s.call(id, func() error {
+		var err error
+		games, err = provider.ListOwnedGames(ctx)
+		return err
 	})
+	if err == nil {
+		err = s.repository.UpsertStoreGames(ctx, games)
+	}
+	if err == nil {
+		err = s.auth.PersistProviderSession(ctx, id)
+	}
 	return s.remember(ctx, id, games, err)
 }
 
 func (s *Service) Login(ctx context.Context, id string) ([]*gamemodel.Game, error) {
-	games, err := invoke(s.guard, id, func() ([]*gamemodel.Game, error) {
-		provider, err := s.provider(id)
-		if err != nil {
-			return nil, err
-		}
-		_, err = s.auth.Login(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		games, err := provider.FetchLibrary(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("session saved, but syncing %s failed: %w", provider.Name(), err)
-		}
-		if err := s.repository.UpsertStoreGames(ctx, games); err != nil {
-			return nil, err
-		}
-		_ = s.auth.PersistProviderSession(ctx, id)
-		return games, err
+	provider, err := s.provider(id)
+	if err != nil {
+		return s.remember(ctx, id, nil, err)
+	}
+	if _, err := s.auth.Login(ctx, id); err != nil {
+		return s.remember(ctx, id, nil, err)
+	}
+	var games []*gamemodel.Game
+	err = s.call(id, func() error {
+		var err error
+		games, err = provider.ListOwnedGames(ctx)
+		return err
 	})
+	if err != nil {
+		err = fmt.Errorf("session saved, but syncing %s failed: %w", provider.Name(), err)
+	} else {
+		err = s.repository.UpsertStoreGames(ctx, games)
+	}
+	if err == nil {
+		err = s.auth.PersistProviderSession(ctx, id)
+	}
 	return s.remember(ctx, id, games, err)
 }
 
 func (s *Service) ImportInstalled(ctx context.Context, id string) ([]*gamemodel.Game, error) {
-	return invoke(s.guard, id, func() ([]*gamemodel.Game, error) {
-		provider, err := s.provider(id)
-		if err != nil {
-			return nil, err
-		}
-		importer, ok := provider.(store.InstalledImporter)
-		if !ok {
-			return nil, fmt.Errorf("store %s does not support importing installed games only", provider.Name())
-		}
-		games, err := importer.FetchInstalled(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("import installed games from %s: %w", provider.Name(), err)
-		}
-		if err := s.repository.UpsertStoreGames(ctx, games); err != nil {
-			return nil, err
-		}
-		return games, nil
+	provider, err := s.provider(id)
+	if err != nil {
+		return nil, err
+	}
+	importer, ok := provider.(store.InstalledImporter)
+	if !ok {
+		return nil, fmt.Errorf("store %s does not support importing installed games only", provider.Name())
+	}
+	var games []*gamemodel.Game
+	err = s.call(id, func() error {
+		var err error
+		games, err = importer.FetchInstalled(ctx)
+		return err
 	})
+	if err != nil {
+		return nil, fmt.Errorf("import installed games from %s: %w", provider.Name(), err)
+	}
+	if err := s.repository.UpsertStoreGames(ctx, games); err != nil {
+		return nil, err
+	}
+	return games, nil
 }
 
 func (s *Service) ConnectAccount(ctx context.Context, id, accountID string) ([]*gamemodel.Game, error) {
-	return invoke(s.guard, id, func() ([]*gamemodel.Game, error) {
-		provider, err := s.provider(id)
-		if err != nil {
-			return nil, err
-		}
-		if _, err := s.auth.ConnectAccount(ctx, id, accountID); err != nil {
-			return nil, err
-		}
-		games, err := provider.FetchLibrary(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("account connected, but the import failed: %w", err)
-		}
-		if err := s.repository.UpsertStoreGames(ctx, games); err != nil {
-			return nil, err
-		}
-		return games, nil
+	provider, err := s.provider(id)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.auth.ConnectAccount(ctx, id, accountID); err != nil {
+		return nil, err
+	}
+	var games []*gamemodel.Game
+	err = s.call(id, func() error {
+		var err error
+		games, err = provider.ListOwnedGames(ctx)
+		return err
 	})
+	if err != nil {
+		return nil, fmt.Errorf("account connected, but the import failed: %w", err)
+	}
+	if err := s.repository.UpsertStoreGames(ctx, games); err != nil {
+		return nil, err
+	}
+	return games, nil
 }
 
 func (s *Service) DetectAccountID(id string) (string, error) {
@@ -186,14 +197,15 @@ func (s *Service) List(ctx context.Context) []Info {
 	items := make([]Info, 0, len(s.providers))
 	clientStatus := make(map[store.ApplicationID]Client)
 	for id, provider := range s.providers {
-		info := Info{ID: id, Name: id}
+		_, canImportInstalled := provider.(store.InstalledImporter)
+		info := Info{ID: id, Name: id, SupportsInstalledImport: canImportInstalled}
 		var name string
 		if s.providerCall(id, func() { name = provider.Name() }) == nil && name != "" {
 			info.Name = name
 		}
-		if web, ok := provider.(store.WebAuthenticator); ok {
+		if availability, ok := provider.(store.LoginAvailability); ok {
 			var reason string
-			if s.providerCall(id, func() { reason = web.WebLogin().UnavailableReason }) == nil {
+			if s.providerCall(id, func() { reason = availability.LoginUnavailableReason() }) == nil {
 				info.LoginUnavailableReason = reason
 			}
 		}
@@ -203,6 +215,7 @@ func (s *Service) List(ctx context.Context) []Info {
 				isLocal = false
 			}
 		}
+		info.Local = isLocal
 		if isLocal {
 			info.Connected = true
 		} else if s.repository != nil {
@@ -269,22 +282,4 @@ func (s *Service) provider(id string) (store.StoreProvider, error) {
 		return nil, fmt.Errorf("store %q is not registered", id)
 	}
 	return provider, nil
-}
-
-func invoke[T any](guard PluginCallGuard, id string, call func() (T, error)) (result T, err error) {
-	var callErr error
-	run := func() error {
-		result, callErr = call()
-		return callErr
-	}
-	if guard != nil {
-		err = guard.CallStore(id, id, run)
-	} else {
-		err = run()
-	}
-	if err != nil {
-		var zero T
-		return zero, err
-	}
-	return result, nil
 }

@@ -1,7 +1,6 @@
 package manualgame
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -56,26 +55,5 @@ func TestBuildCustomCommandPreservesArgumentsAndWorkingDirectory(t *testing.T) {
 func TestBuildRejectsMissingExecutable(t *testing.T) {
 	if _, err := Build(Input{Executable: filepath.Join(t.TempDir(), "missing")}); err == nil {
 		t.Fatal("Build accepted a missing executable")
-	}
-}
-
-type candidateSource struct{ candidates []Candidate }
-
-func (s candidateSource) ListCandidates(context.Context) ([]Candidate, error) {
-	return s.candidates, nil
-}
-
-func TestListCandidates(t *testing.T) {
-	want := []Candidate{{ID: "app-1", Name: "Game", Source: "Linux", Executable: "/games/game"}}
-	got, err := ListCandidates(context.Background(), candidateSource{candidates: want})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("ListCandidates() = %#v, want %#v", got, want)
-	}
-	got, err = ListCandidates(context.Background(), nil)
-	if err != nil || len(got) != 0 {
-		t.Fatalf("ListCandidates(nil) = %#v, %v; want empty result", got, err)
 	}
 }

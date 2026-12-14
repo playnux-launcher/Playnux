@@ -17,30 +17,37 @@ const (
 )
 
 type LocalApp struct {
-	ID      string
-	Name    string
-	Source  string
-	Icon    string
-	Added   bool
-	Running bool
+	ID         string
+	Executable string
+	Name       string
+	Source     string
+	Icon       string
+	Added      bool
+	Running    bool
 }
 
-func (s *Service) LocalApps(ctx context.Context) []LocalApp {
-	local, _ := s.localLibrary()
-	if local == nil {
-		return nil
-	}
+// AnnotateLocalApps marks candidates already discovered by the local source with
+// their persisted library state. Discovery stays with the source and happens once.
+func (s *Service) AnnotateLocalApps(ctx context.Context, candidates []*gamemodel.Game) ([]LocalApp, error) {
 	existing := make(map[string]bool)
-	if games, err := s.db.ListGames(ctx, "all", 5000); err == nil {
-		for _, game := range games {
-			existing[game.GameID] = true
+	games, err := s.db.ListGames(ctx, "all", 5000)
+	if err != nil {
+		return nil, err
+	}
+	for _, game := range games {
+		existing[game.GameID] = true
+	}
+	apps := make([]LocalApp, 0, len(candidates))
+	for _, game := range candidates {
+		if game == nil {
+			continue
 		}
+		apps = append(apps, LocalApp{
+			ID: game.GameID, Executable: game.Executable, Name: game.Name,
+			Source: game.Source, Icon: game.Icon, Added: existing[game.GameID],
+		})
 	}
-	apps := make([]LocalApp, 0)
-	for _, game := range local.Candidates() {
-		apps = append(apps, LocalApp{ID: game.GameID, Name: game.Name, Source: game.Source, Icon: game.Icon, Added: existing[game.GameID]})
-	}
-	return apps
+	return apps, nil
 }
 
 // AddLocalApps records the selected candidates and returns their source ID;

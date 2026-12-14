@@ -1,6 +1,5 @@
-// Package linux integrates native Linux games: .desktop entries with the Game
-// category, exported Flatpak applications, and executables from DRM-free
-// folders chosen by the user.
+// Package linux integrates native Linux games from .desktop entries and
+// exported Flatpak applications.
 package linux
 
 import (
@@ -18,12 +17,10 @@ import (
 	"github.com/playnux/core/sources/contracts"
 )
 
-// Provider is the local source of system games. It requires no login; the list
-// of DRM-free folders is configured by the Core and persisted in the database.
+// Provider is the local source of system games. It requires no login.
 type Provider struct {
 	mu sync.RWMutex
 
-	folders     []string
 	selection   []string
 	desktopDirs []string
 	flatpakDirs []string
@@ -49,22 +46,7 @@ func (p *Provider) Name() string { return "Linux / Flatpak" }
 // IsLocal tells the Core that this source only reads the disk.
 func (p *Provider) IsLocal() bool { return true }
 
-func (p *Provider) Authenticate(context.Context, store.StoreAuth) error { return nil }
-func (p *Provider) IsAuthenticated() bool                               { return true }
-
-// SetFolders replaces the scanned DRM-free folders.
-func (p *Provider) SetFolders(folders []string) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.folders = cleanFolders(folders)
-}
-
-// Folders returns a copy of the configured folders.
-func (p *Provider) Folders() []string {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-	return append([]string(nil), p.folders...)
-}
+func (p *Provider) UseCredentials(context.Context, store.Credentials) error { return nil }
 
 // SetSelection defines which system applications enter the library. The
 // .desktop/Flatpak scan is no longer automatic: the user picks the apps in
@@ -113,10 +95,9 @@ func (p *Provider) Candidates() []*gamemodel.Game {
 	return result
 }
 
-// FetchLibrary combines the chosen applications, Flatpak exports, and local
-// folders. User entries take priority over system ones, and Flatpak exports
-// replace the generic .desktop of the same application.
-func (p *Provider) FetchLibrary(context.Context) ([]*gamemodel.Game, error) {
+// FetchLibrary returns the chosen applications. Flatpak exports replace the
+// generic .desktop entry for the same application.
+func (p *Provider) ListOwnedGames(context.Context) ([]*gamemodel.Game, error) {
 	games := make(map[string]*gamemodel.Game)
 
 	p.mu.RLock()
@@ -135,18 +116,6 @@ func (p *Provider) FetchLibrary(context.Context) ([]*gamemodel.Game, error) {
 	for key, game := range games {
 		if !selected[game.GameID] {
 			delete(games, key)
-		}
-	}
-
-	p.mu.RLock()
-	folders := append([]string(nil), p.folders...)
-	p.mu.RUnlock()
-	for _, folder := range folders {
-		if isStoreLibraryPath(folder) {
-			continue
-		}
-		for _, game := range scanGameFolder(folder) {
-			games["folder:"+game.GameID] = game
 		}
 	}
 
@@ -181,15 +150,7 @@ func (p *Provider) UninstallCommand(*gamemodel.Game) (string, []string, error) {
 	return "", nil, fmt.Errorf("linux: remove the game through the package manager or delete the folder")
 }
 
-// FolderScope lets the Core clear the cards of a removed folder without
-// knowing this source's ID prefix.
-func (p *Provider) FolderScope(folder string) store.FolderScope {
-	return store.FolderScope{Source: "Local", GameIDPrefix: "local:" + folder + "/"}
-}
-
-func (p *Provider) Unifiable() bool             { return true }
-func (p *Provider) AllowsLocalLaunch() bool     { return true }
-func (p *Provider) SupportsCompatibility() bool { return true }
+func (p *Provider) Unifiable() bool { return true }
 
 // ── .desktop entries ──────────────────────────────────────────────────────
 
@@ -422,177 +383,8 @@ func categoryNames(categories []string) []string {
 	return result
 }
 
-// ── DRM-free folders ───────────────────────────────────────────────────────
-
-type candidate struct {
-	path  string
-	name  string
-	depth int
-	group string
-	dir   string
-	score int
-}
-
-// scanGameFolder finds ELF executables with +x permission and .sh scripts.
-// Each first-level subfolder is treated as a game; when the folder itself is
-// a game, every executable is grouped under it.
-func scanGameFolder(root string) []*gamemodel.Game {
-	root = filepath.Clean(strings.TrimSpace(root))
-	if root == "" {
-		return nil
-	}
-	info, err := os.Stat(root)
-	if err != nil || !info.IsDir() {
-		return nil
-	}
-
-	var candidates []candidate
-	rootBase := normalizeName(filepath.Base(root))
-	_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return nil
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return nil
-		}
-		parts := strings.Split(filepath.ToSlash(rel), "/")
-		if len(parts) > 5 {
-			if entry.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if entry.IsDir() {
-			if path != root && ignoreDir(entry.Name()) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if entry.Type()&os.ModeSymlink != 0 || ignoreFile(entry.Name()) || isLibraryTool(entry.Name()) {
-			return nil
-		}
-		info, err := entry.Info()
-		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
-			return nil
-		}
-
-		executable := isELF(path) || strings.EqualFold(filepath.Ext(path), ".sh")
-		if !executable {
-			return nil
-		}
-
-		name := normalizeName(executableName(entry.Name()))
-		if name == "" {
-			return nil
-		}
-		depth := len(parts)
-		score := 20
-		if name == rootBase {
-			score = 0
-		} else if name == normalizeName(filepath.Base(filepath.Dir(path))) {
-			score = 5
-		}
-		if strings.EqualFold(filepath.Ext(path), ".sh") {
-			score += 2
-		}
-		group := "file:" + entry.Name()
-		dir := root
-		if depth > 1 {
-			group = "dir:" + parts[0]
-			dir = filepath.Join(root, parts[0])
-		}
-		candidates = append(candidates, candidate{
-			path: path, name: name, depth: depth, group: group, dir: dir, score: score,
-		})
-		return nil
-	})
-
-	if len(candidates) == 0 {
-		return nil
-	}
-
-	// A single-game folder: group everything under the folder name.
-	singleRoot := len(candidates) == 1
-	for _, item := range candidates {
-		if item.name == rootBase {
-			singleRoot = true
-			break
-		}
-	}
-
-	groups := make(map[string][]candidate)
-	for _, item := range candidates {
-		key := item.group
-		if singleRoot {
-			key = "root"
-		}
-		groups[key] = append(groups[key], item)
-	}
-
-	games := make([]*gamemodel.Game, 0, len(groups))
-	for key, items := range groups {
-		sort.Slice(items, func(i, j int) bool {
-			if items[i].score != items[j].score {
-				return items[i].score < items[j].score
-			}
-			return len(items[i].path) < len(items[j].path)
-		})
-		chosen := items[0]
-
-		name := chosen.name
-		dir := chosen.dir
-		if key == "root" || strings.HasPrefix(key, "dir:") {
-			name = normalizeName(filepath.Base(dir))
-		}
-		if name == "" {
-			name = chosen.name
-		}
-		games = append(games, &gamemodel.Game{
-			GameID:           "local:" + chosen.path,
-			PluginID:         "linux",
-			Source:           "Local",
-			Name:             name,
-			SortingName:      name,
-			Executable:       chosen.path,
-			IsInstalled:      true,
-			InstallDirectory: dir,
-			Platforms:        []string{"PC (Linux)"},
-			Tags:             []string{"DRM-free"},
-		})
-	}
-	return games
-}
-
-func executableName(name string) string {
-	base := strings.TrimSuffix(name, filepath.Ext(name))
-	if base == "" {
-		base = name
-	}
-	return base
-}
-
-func normalizeName(name string) string {
-	name = strings.TrimSpace(name)
-	name = strings.NewReplacer("_", " ", ".", " ").Replace(name)
-	return strings.Join(strings.Fields(name), " ")
-}
-
-func ignoreDir(name string) bool {
-	switch strings.ToLower(name) {
-	case "lib", "lib64", "lib32", "share", "data", "redist", "redistributable",
-		"directx", "vcredist", "dotnet", "mono", "support", "docs", "documentation",
-		"locales", "resources", "node_modules", "__pycache__", ".git",
-		"steam", ".steam", "steamapps", "steamlibrary", "steam-runtime",
-		"epic games", "gog games", "heroic", "lutris":
-		return true
-	}
-	return strings.HasPrefix(name, ".")
-}
-
-// isStoreLibraryPath prevents a store folder (Steam/Epic/GOG/Heroic/Lutris)
-// from being scanned as DRM-free. Without it, the same game entered twice:
-// once through the store and once through the local source.
+// isStoreLibraryPath recognizes legacy local entries that point inside a store
+// library, so old imported copies do not get treated as separate games.
 func isStoreLibraryPath(path string) bool {
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
 		path = resolved
@@ -606,45 +398,4 @@ func isStoreLibraryPath(path string) bool {
 		}
 	}
 	return strings.Contains(strings.ToLower(clean), "/steamapps/common/")
-}
-
-func ignoreFile(name string) bool {
-	lower := strings.ToLower(name)
-	switch lower {
-	case "unins000.exe", "uninstall", "uninstaller", "setup", "install",
-		"crashhandler", "crashpad_handler", "dxsetup", "vcredist_x64.exe":
-		return true
-	}
-	return strings.Contains(lower, "uninstall") || strings.HasPrefix(lower, ".")
-}
-
-func isELF(path string) bool {
-	file, err := os.Open(path)
-	if err != nil {
-		return false
-	}
-	defer file.Close()
-	header := make([]byte, 4)
-	if _, err := io.ReadFull(file, header); err != nil {
-		return false
-	}
-	return string(header) == "\x7fELF"
-}
-
-func cleanFolders(folders []string) []string {
-	seen := make(map[string]bool)
-	result := make([]string, 0, len(folders))
-	for _, folder := range folders {
-		folder = filepath.Clean(strings.TrimSpace(folder))
-		if folder == "" || folder == "." || seen[folder] {
-			continue
-		}
-		if info, err := os.Stat(folder); err != nil || !info.IsDir() {
-			continue
-		}
-		seen[folder] = true
-		result = append(result, folder)
-	}
-	sort.Strings(result)
-	return result
 }

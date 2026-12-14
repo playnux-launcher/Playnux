@@ -2,7 +2,6 @@
 package manualgame
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -26,38 +25,6 @@ type Input struct {
 	Command          string   `json:"command"`
 	Arguments        []string `json:"arguments"`
 	WorkingDirectory string   `json:"working_directory"`
-}
-
-// Candidate is an executable the user can choose while adding a local game.
-type Candidate struct {
-	ID         string `json:"id"`
-	Executable string `json:"executable"`
-	Name       string `json:"name"`
-	Source     string `json:"source"`
-	Icon       string `json:"icon,omitempty"`
-	Running    bool   `json:"running,omitempty"`
-}
-
-// CandidateSource supplies executable candidates without coupling this module
-// to a particular platform scanner.
-type CandidateSource interface {
-	ListCandidates(context.Context) ([]Candidate, error)
-}
-
-// ListCandidates delegates candidate discovery to the configured platform
-// source. A nil source represents a platform without candidate discovery.
-func ListCandidates(ctx context.Context, source CandidateSource) ([]Candidate, error) {
-	if source == nil {
-		return []Candidate{}, nil
-	}
-	candidates, err := source.ListCandidates(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if candidates == nil {
-		return []Candidate{}, nil
-	}
-	return candidates, nil
 }
 
 // Build validates launch settings and creates the library record. Persistence

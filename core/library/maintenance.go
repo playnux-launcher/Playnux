@@ -7,10 +7,6 @@ func (s *Service) Clear(ctx context.Context) error {
 		return err
 	}
 	if local, _ := s.localLibrary(); local != nil {
-		if err := saveFolders(ctx, s.db, localFolders, nil); err != nil {
-			return err
-		}
-		local.SetFolders(nil)
 		if err := s.saveSelection(ctx, nil); err != nil {
 			return err
 		}

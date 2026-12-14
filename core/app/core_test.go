@@ -4,23 +4,14 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/playnux/core/api/system"
 	emutypes "github.com/playnux/core/emulation/types"
 	gamemodel "github.com/playnux/core/game"
+	store "github.com/playnux/core/sources/contracts"
 )
-
-func writeLocalGame(t *testing.T, root string) {
-	t.Helper()
-	dir := filepath.Join(root, "Hades")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "Hades.sh"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-}
 
 func findGame(games []*gamemodel.Game, name, source string) *gamemodel.Game {
 	for _, game := range games {
@@ -29,46 +20,6 @@ func findGame(games []*gamemodel.Game, name, source string) *gamemodel.Game {
 		}
 	}
 	return nil
-}
-
-func TestLocalFolderAddsAndRemovesGames(t *testing.T) {
-	root := t.TempDir()
-	writeLocalGame(t, root)
-
-	core, err := NewWithProviders(":memory:", nil, nil, &fakeLocalProvider{}, &fakeEmulationProvider{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer core.Close()
-
-	ctx := context.Background()
-	if _, err := core.AddLocalFolder(ctx, root); err != nil {
-		t.Fatal(err)
-	}
-	folders := core.LocalFolders()
-	if len(folders) != 1 || folders[0] != root {
-		t.Fatalf("folders = %v", folders)
-	}
-
-	games, err := core.ListGames(ctx, "all")
-	if err != nil {
-		t.Fatal(err)
-	}
-	hades := findGame(games, "Hades", "Local")
-	if hades == nil {
-		t.Fatalf("local game not imported: %+v", games)
-	}
-
-	if _, err := core.RemoveLocalFolder(ctx, root); err != nil {
-		t.Fatal(err)
-	}
-	games, err = core.ListGames(ctx, "all")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if findGame(games, "Hades", "Local") != nil {
-		t.Fatalf("local game should have been removed: %+v", games)
-	}
 }
 
 func TestRomFolderAddsGames(t *testing.T) {
@@ -151,9 +102,6 @@ func TestManualGameWorksWithoutProviders(t *testing.T) {
 	if game.PluginID != manualPluginID {
 		t.Fatalf("manual game plugin = %q", game.PluginID)
 	}
-	if _, err := core.LaunchOptions(ctx, game); err != nil {
-		t.Fatalf("manual game options: %v", err)
-	}
 	if err := core.LaunchGame(ctx, game); err != nil {
 		t.Fatalf("the Core without plugins should launch the manual game: %v", err)
 	}
@@ -216,31 +164,113 @@ func TestLibraryHidesPreviouslyImportedTools(t *testing.T) {
 	}
 }
 
-func TestLaunchOptionsPersistPerLocalGame(t *testing.T) {
+func TestLaunchCommandOverrideAndRestoreDefault(t *testing.T) {
 	ctx := context.Background()
-	core, err := NewWithProviders(":memory:", nil, nil, &fakeLocalProvider{}, &fakeStoreProvider{})
+	core, err := NewWithProviders(":memory:", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer core.Close()
-	local := &gamemodel.Game{GameID: "local", Source: "Manual", PluginID: "linux", Name: "Local Game"}
-	remote := &gamemodel.Game{GameID: "42", Source: "Steam", PluginID: "steam", Name: "Steam Game"}
-	if err := core.db.UpsertGames(ctx, []*gamemodel.Game{local, remote}); err != nil {
+	executable := filepath.Join(t.TempDir(), "Code Vein.exe")
+	game := &gamemodel.Game{GameID: "local-code-vein", PluginID: manualPluginID, Source: "Manual", Name: "Code Vein", Executable: executable}
+	if err := core.db.UpsertGames(ctx, []*gamemodel.Game{game}); err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
-	if err := core.SaveLaunchOptions(ctx, local.ID, dir, []string{"--windowed", "one argument"}, "auto", ""); err != nil {
+	if err := core.SaveLaunchCommand(ctx, game.ID, `gamescope -f -- mangohud "`+executable+`" -windowed`); err != nil {
 		t.Fatal(err)
 	}
-	options, err := core.LaunchOptions(ctx, local)
-	if err != nil || options.Directory != dir || len(options.Arguments) != 2 || options.Arguments[1] != "one argument" {
-		t.Fatalf("options = %+v, error = %v", options, err)
+	command, err := core.GetLaunchCommand(ctx, game.ID)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := core.SaveLaunchOptions(ctx, remote.ID, dir, nil, "auto", ""); err != nil {
-		t.Fatalf("PC store games also accept their own options: %v", err)
+	want := []string{"-f", "--", "mangohud", executable, "-windowed"}
+	if command.Command != "gamescope" || !reflect.DeepEqual(command.Arguments, want) {
+		t.Fatalf("override = %q %q", command.Command, command.Arguments)
 	}
-	remoteOptions, err := core.LaunchOptions(ctx, remote)
-	if err != nil || remoteOptions.Directory != dir {
-		t.Fatalf("Steam options = %+v, error = %v", remoteOptions, err)
+	reimported := *game
+	reimported.ID = "new-library-row-id"
+	saved, err := core.savedLaunchCommand(ctx, &reimported)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved != `gamescope -f -- mangohud "`+executable+`" -windowed` {
+		t.Fatalf("reimported command override = %q", saved)
+	}
+	if err := core.SaveLaunchCommand(ctx, game.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	command, err = core.GetLaunchCommand(ctx, game.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if command.Command != executable {
+		t.Fatalf("restored command = %q, want %q", command.Command, executable)
+	}
+}
+
+type changingLaunchProvider struct{ command string }
+
+func (*changingLaunchProvider) ID() string   { return "steam" }
+func (*changingLaunchProvider) Name() string { return "Steam test" }
+func (*changingLaunchProvider) UseCredentials(context.Context, store.Credentials) error {
+	return nil
+}
+func (*changingLaunchProvider) ListOwnedGames(context.Context) ([]*gamemodel.Game, error) {
+	return nil, nil
+}
+func (p *changingLaunchProvider) LaunchCommand(*gamemodel.Game) (string, []string, error) {
+	return p.command, nil, nil
+}
+func (*changingLaunchProvider) InstallCommand(*gamemodel.Game) (string, []string, error) {
+	return "", nil, nil
+}
+func (*changingLaunchProvider) UninstallCommand(*gamemodel.Game) (string, []string, error) {
+	return "", nil, nil
+}
+
+func TestLaunchCommandResetResolvesCurrentStoreCommandEachTime(t *testing.T) {
+	provider := &changingLaunchProvider{command: "steam://rungameid/123"}
+	core, err := NewWithProviders(":memory:", nil, nil, provider)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Close()
+	ctx := context.Background()
+	game := &gamemodel.Game{GameID: "123", PluginID: "steam", Source: "Steam", Name: "Example"}
+	if err := core.db.UpsertGames(ctx, []*gamemodel.Game{game}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := core.GetLaunchCommand(ctx, game.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.SaveLaunchCommand(ctx, game.ID, "/custom/proton run game.exe"); err != nil {
+		t.Fatal(err)
+	}
+	custom, err := core.GetLaunchCommand(ctx, game.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if custom.Command != "/custom/proton" {
+		t.Fatalf("override command = %q", custom.Command)
+	}
+
+	provider.command = "steam://rungameid/456"
+	if err := core.SaveLaunchCommand(ctx, game.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	first, err := core.GetLaunchCommand(ctx, game.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Command != "steam://rungameid/456" {
+		t.Fatalf("reset did not resolve current store command: %+v", first)
+	}
+	provider.command = "steam://rungameid/789"
+	second, err := core.GetLaunchCommand(ctx, game.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Command != "steam://rungameid/789" {
+		t.Fatalf("preview reused stale default: %+v", second)
 	}
 }

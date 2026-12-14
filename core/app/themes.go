@@ -5,6 +5,7 @@ import (
 	"github.com/playnux/core/api/system"
 	"net/http"
 
+	corePluginPage "github.com/playnux/core/api/pluginpage"
 	coreThemes "github.com/playnux/core/api/theme"
 	"github.com/playnux/core/plugins/api"
 )
@@ -46,7 +47,8 @@ func ThemesDir() (string, error) { return coreThemes.NewService().ThemesDir() }
 // frontend. Theme package routing itself belongs to core/api/theme.
 func (c *App) ServeAssets(next http.Handler) http.Handler {
 	artwork := c.artwork.ServeArtwork(next)
-	return coreThemes.NewService().ServeAssets(artwork)
+	themes := coreThemes.NewService().ServeAssets(artwork)
+	return corePluginPage.NewService().ServeAssets(themes)
 }
 
 func installedTheme(id string) (pluginapi.Manifest, bool) {
