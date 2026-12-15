@@ -10,6 +10,8 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -101,6 +103,66 @@ func TestOptimizedArtworkPreservesOpaqueBordersAndFitsHeight(t *testing.T) {
 	config, _, decodeErr := image.DecodeConfig(response.Body)
 	if response.Code != http.StatusOK || decodeErr != nil || config.Width != 100 || config.Height != 50 {
 		t.Fatalf("optimized image: status=%d dimensions=%dx%d err=%v", response.Code, config.Width, config.Height, decodeErr)
+	}
+}
+
+func TestOptimizedArtworkCacheReusedAcrossManagers(t *testing.T) {
+	dir := t.TempDir()
+	name := "manual-" + strings.Repeat("a", 64) + ".png"
+	source := "/artwork/" + name
+	original := image.NewNRGBA(image.Rect(0, 0, 100, 60))
+	draw.Draw(original, original.Bounds(), image.NewUniform(color.RGBA{R: 220, A: 255}), image.Point{}, draw.Src)
+	var firstPNG bytes.Buffer
+	if err := png.Encode(&firstPNG, original); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), firstPNG.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	firstManager := &Manager{Dir: dir}
+	firstURL, err := firstManager.OptimizedArtwork(source, 50, ArtworkFitWidth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstResponse := httptest.NewRecorder()
+	firstManager.ServeArtwork(http.NotFoundHandler()).ServeHTTP(firstResponse, httptest.NewRequest(http.MethodGet, firstURL, nil))
+	if firstResponse.Code != http.StatusOK {
+		t.Fatalf("first optimized response status = %d", firstResponse.Code)
+	}
+	want := append([]byte(nil), firstResponse.Body.Bytes()...)
+
+	// A second caller with its own Manager but the same artwork store should
+	// reuse the existing optimization instead of processing the source again.
+	changed := image.NewNRGBA(image.Rect(0, 0, 100, 60))
+	draw.Draw(changed, changed.Bounds(), image.NewUniform(color.RGBA{B: 220, A: 255}), image.Point{}, draw.Src)
+	var changedPNG bytes.Buffer
+	if err := png.Encode(&changedPNG, changed); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), changedPNG.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	secondManager := &Manager{Dir: dir}
+	secondURL, err := secondManager.OptimizedArtwork(source, 50, ArtworkFitWidth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if secondURL != firstURL {
+		t.Fatalf("same source, fit, and size produced different URLs: %q != %q", secondURL, firstURL)
+	}
+	secondResponse := httptest.NewRecorder()
+	secondManager.ServeArtwork(http.NotFoundHandler()).ServeHTTP(secondResponse, httptest.NewRequest(http.MethodGet, secondURL, nil))
+	if secondResponse.Code != http.StatusOK || !bytes.Equal(secondResponse.Body.Bytes(), want) {
+		t.Fatalf("second caller did not reuse disk cache: status=%d", secondResponse.Code)
+	}
+	entries, err := os.ReadDir(filepath.Join(dir, "thumbnails"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("expected one shared optimized file, found %d", len(entries))
 	}
 }
 

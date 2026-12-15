@@ -21,14 +21,22 @@ type DB struct {
 	settings   *settings.Repo
 	emulators  *emulators.Repo
 	pluginData *plugindata.Repo
+	keyStatus  sqlite.KeyStatus
 }
 
 // Open initializes persistence through the sqlite package and keeps the Core's
 // historical API. Migrations and the local key are handled by sqlite.Open.
 func Open(path string) (*DB, error) {
-	conn, key, err := sqlite.Open(path)
+	db, _, err := OpenWithKeyStore(path, sqlite.SystemKeyStore())
+	return db, err
+}
+
+// OpenWithKeyStore is Open with an injectable OS keyring store. The returned
+// status reports whether the key is in the keyring or in the legacy file.
+func OpenWithKeyStore(path string, store sqlite.KeyStore) (*DB, sqlite.KeyStatus, error) {
+	conn, key, status, err := sqlite.OpenWithKeyStore(path, store)
 	if err != nil {
-		return nil, err
+		return nil, status, err
 	}
 	return &DB{
 		conn:       conn,
@@ -38,8 +46,13 @@ func Open(path string) (*DB, error) {
 		settings:   settings.New(conn),
 		emulators:  emulators.New(conn),
 		pluginData: plugindata.New(conn),
-	}, nil
+		keyStatus:  status,
+	}, status, nil
 }
+
+// KeyStatus reports whether session encryption uses the OS keyring or a
+// restricted file fallback, including the keyring error when applicable.
+func (db *DB) KeyStatus() sqlite.KeyStatus { return db.keyStatus }
 
 func (db *DB) Close() error {
 	return db.conn.Close()

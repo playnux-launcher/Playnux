@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 
 	authsession "github.com/playnux/core/auth/session"
 	"github.com/playnux/core/database"
@@ -16,28 +17,24 @@ import (
 )
 
 type fakeProvider struct {
-	id          string
-	name        string
-	spec        store.WebLoginSpec
-	games       []*gamemodel.Game
-	auth        store.StoreAuth
-	cookieAuth  store.StoreAuth
-	seenCookies map[string]string
+	id        string
+	name      string
+	auth      store.Credentials
+	used      bool
+	games     []*gamemodel.Game
+	loginFunc func(context.Context, store.LoginUI) (store.Credentials, error)
 }
 
 func (f *fakeProvider) ID() string   { return f.id }
 func (f *fakeProvider) Name() string { return f.name }
 
-func (f *fakeProvider) Authenticate(_ context.Context, auth store.StoreAuth) error {
-	f.auth = auth
+func (f *fakeProvider) UseCredentials(_ context.Context, credentials store.Credentials) error {
+	f.used = true
+	f.auth = credentials
 	return nil
 }
 
-func (f *fakeProvider) IsAuthenticated() bool {
-	return f.auth.AccessToken != "" || f.auth.AccountID != ""
-}
-
-func (f *fakeProvider) FetchLibrary(context.Context) ([]*gamemodel.Game, error) {
+func (f *fakeProvider) ListOwnedGames(context.Context) ([]*gamemodel.Game, error) {
 	return f.games, nil
 }
 
@@ -53,21 +50,9 @@ func (f *fakeProvider) UninstallCommand(*gamemodel.Game) (string, []string, erro
 	return "", nil, nil
 }
 
-func (f *fakeProvider) WebLogin() store.WebLoginSpec { return f.spec }
-
-type cookieProvider struct{ *fakeProvider }
-
-func (p *cookieProvider) AuthFromCookies(cookies map[string]string) (store.StoreAuth, error) {
-	p.seenCookies = cookies
-	return p.cookieAuth, nil
+func (p *fakeProvider) Login(ctx context.Context, ui store.LoginUI) (store.Credentials, error) {
+	return p.loginFunc(ctx, ui)
 }
-
-type codeProvider struct {
-	*fakeProvider
-	spec store.CodeExchangeSpec
-}
-
-func (p *codeProvider) CodeExchangeSpec() store.CodeExchangeSpec { return p.spec }
 
 type accountIDProvider struct{ *fakeProvider }
 
@@ -82,9 +67,11 @@ type fakeView struct {
 	req    LoginRequest
 	result LoginResult
 	err    error
+	calls  int
 }
 
 func (v *fakeView) OpenLogin(_ context.Context, req LoginRequest) (LoginResult, error) {
+	v.calls++
 	v.req = req
 	return v.result, v.err
 }
@@ -99,66 +86,128 @@ func newTestDB(t *testing.T) *database.DB {
 	return db
 }
 
-func TestLoginWithCookieSessionPersistsWithoutImportingLibrary(t *testing.T) {
+func TestLoginPluginConductsFlowAndCoreStoresCredentials(t *testing.T) {
 	db := newTestDB(t)
 	ctx := context.Background()
 
-	provider := &cookieProvider{&fakeProvider{
-		id:   "steam",
-		name: "Steam",
-		spec: store.WebLoginSpec{
-			URL:               "https://steamcommunity.com/login/home/?goto=",
-			CookieNames:       []string{"steamLoginSecure"},
-			RedirectURLPrefix: "https://steamcommunity.com/",
-		},
-		cookieAuth: store.StoreAuth{
-			AccountID: "76561198000000000",
-			Cookies:   "steamLoginSecure=76561198000000000%7C%7Ctoken",
-		},
+	extension := json.RawMessage(`{"version":1,"profile":"work"}`)
+	provider := &fakeProvider{
+		id:   "provider-a",
+		name: "Provider A",
 		games: []*gamemodel.Game{{
-			GameID:    "1091500",
-			PluginID:  "steam",
-			Source:    "Steam",
-			Name:      "Cyberpunk 2077",
-			Platforms: []string{"PC (Linux)"},
+			GameID: "1091500", PluginID: "provider-a", Source: "Provider A",
+			Name: "Cyberpunk 2077", Platforms: []string{"PC (Linux)"},
 		}},
-	}}
-	view := &fakeView{result: LoginResult{Cookies: map[string]string{
-		"steamLoginSecure": "76561198000000000%7C%7Ctoken",
-	}}}
-
+		loginFunc: func(ctx context.Context, ui store.LoginUI) (store.Credentials, error) {
+			result, err := ui.OpenWebLogin(ctx, store.WebLoginSpec{
+				URL:               "https://login.example/start",
+				CookieNames:       []string{"session"},
+				RedirectURLPrefix: "https://login.example/done",
+			})
+			if err != nil {
+				return store.Credentials{}, err
+			}
+			if result.Cookies["session"] == "" {
+				return store.Credentials{}, errors.New("missing session cookie")
+			}
+			return store.Credentials{
+				AccountID:    "acc-1",
+				AccessToken:  "access-1",
+				RefreshToken: "refresh-secret",
+				ExpiresAt:    time.Now().Add(time.Hour),
+				Cookies:      "session=" + result.Cookies["session"],
+				APIKey:       "api-key-1",
+				Extension:    extension,
+			}, nil
+		},
+	}
+	view := &fakeView{result: LoginResult{Cookies: map[string]string{"session": "cookie-value"}}}
 	manager := NewManager(db, view, provider)
-	session, err := manager.Login(ctx, "steam")
+
+	session, err := manager.Login(ctx, "provider-a")
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	if view.req.PluginID != "steam" || view.req.URL != provider.spec.URL {
+	if view.req.PluginID != "provider-a" || view.req.URL != "https://login.example/start" {
 		t.Fatalf("wrong request sent to the WebView: %+v", view.req)
 	}
-	if provider.seenCookies["steamLoginSecure"] == "" {
-		t.Fatal("cookies did not reach the provider")
+	if !provider.used {
+		t.Fatal("UseCredentials was not called")
 	}
-	if session.AccountID != "76561198000000000" {
-		t.Fatalf("account id = %q", session.AccountID)
+	if provider.auth.RefreshToken != "" {
+		t.Fatalf("refresh token was handed to the plugin: %q", provider.auth.RefreshToken)
 	}
-	if provider.auth.AccountID != session.AccountID {
-		t.Fatalf("Authenticate did not receive the session: %+v", provider.auth)
+	if provider.auth.Cookies != "session=cookie-value" || provider.auth.APIKey != "api-key-1" || string(provider.auth.Extension) != string(extension) {
+		t.Fatalf("plugin did not receive its standard credentials: %+v", provider.auth)
 	}
-	loaded, err := db.LoadSession(ctx, "steam")
+	if session.PluginID != "provider-a" || session.AccountID != "acc-1" || session.RefreshToken != "refresh-secret" {
+		t.Fatalf("wrong session: %+v", session)
+	}
+	if string(session.Extension) != string(extension) {
+		t.Fatalf("extension not persisted: %s", session.Extension)
+	}
+	loaded, err := db.LoadSession(ctx, "provider-a")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.Cookies != session.Cookies || loaded.UpdatedAt.IsZero() {
+	if loaded.RefreshToken != "refresh-secret" || loaded.APIKey != "api-key-1" || loaded.Cookies != "session=cookie-value" {
 		t.Fatalf("wrong persisted session: %+v", loaded)
 	}
-
 	found, err := db.SearchGames(ctx, "cyberpunk", 10)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(found) != 0 {
 		t.Fatalf("auth manager should not import library games: %+v", found)
+	}
+
+	// Disconnect: after removing the saved session, sync preparation stops.
+	if err := db.DeleteSession(ctx, "provider-a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.Authenticate(ctx, "provider-a"); err == nil {
+		t.Fatal("authenticate succeeded after disconnect")
+	}
+}
+
+func TestLoginPropagatesPluginAndViewErrorsWithoutSaving(t *testing.T) {
+	db := newTestDB(t)
+	ctx := context.Background()
+	provider := &fakeProvider{
+		id: "provider-a", name: "Provider A",
+		loginFunc: func(ctx context.Context, ui store.LoginUI) (store.Credentials, error) {
+			_, err := ui.OpenWebLogin(ctx, store.WebLoginSpec{URL: "https://login.example/start"})
+			return store.Credentials{}, err
+		},
+	}
+	view := &fakeView{err: errors.New("window closed"), calls: 1}
+	manager := NewManager(db, view, provider)
+	if _, err := manager.Login(ctx, "provider-a"); err == nil || !stringsContains(err.Error(), "window closed") {
+		t.Fatalf("unexpected login error: %v", err)
+	}
+	if _, err := db.LoadSession(ctx, "provider-a"); !errors.Is(err, database.ErrSessionNotFound) {
+		t.Fatalf("failed login saved a session: %v", err)
+	}
+}
+
+func TestLoginUsesRegisteredProviderID(t *testing.T) {
+	db := newTestDB(t)
+	ctx := context.Background()
+	provider := &fakeProvider{
+		id: "registered-id", name: "Registered",
+		loginFunc: func(ctx context.Context, ui store.LoginUI) (store.Credentials, error) {
+			_, err := ui.OpenWebLogin(ctx, store.WebLoginSpec{URL: "https://login.example/start"})
+			return store.Credentials{AccountID: "own-account"}, err
+		},
+	}
+	view := &fakeView{result: LoginResult{}}
+	manager := NewManager(db, view, provider)
+	session, err := manager.Login(ctx, "registered-id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.req.PluginID != "registered-id" || session.PluginID != "registered-id" {
+		t.Fatalf("session identity leaked: view=%+v session=%+v", view.req, session)
 	}
 }
 
@@ -195,129 +244,68 @@ func TestConfigureAccountValidatesAndPreservesOrClearsSecret(t *testing.T) {
 	}
 }
 
-func TestLoginWithCodeExchange(t *testing.T) {
+func TestConnectAccountUsesProviderSnapshot(t *testing.T) {
 	db := newTestDB(t)
 	ctx := context.Background()
-
-	var seenCode string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := r.ParseForm(); err != nil {
-			t.Errorf("form: %v", err)
-		}
-		seenCode = r.Form.Get("code")
-		if r.Form.Get("grant_type") != "authorization_code" {
-			t.Errorf("grant_type = %q", r.Form.Get("grant_type"))
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"access_token":  "epic-token",
-			"refresh_token": "epic-refresh",
-			"expires_in":    3600,
-		})
-	}))
-	defer server.Close()
-
-	provider := &codeProvider{
-		fakeProvider: &fakeProvider{
-			id:   "epic",
-			name: "Epic Games Store",
-			spec: store.WebLoginSpec{
-				URL:               "https://www.epicgames.com/id/login",
-				CookieNames:       []string{"EPIC_BEARER_TOKEN"},
-				RedirectURLPrefix: "https://www.epicgames.com/id/api/redirect",
-			},
-			games: []*gamemodel.Game{{
-				GameID:    "Sugar",
-				PluginID:  "epic",
-				Source:    "Epic",
-				Name:      "Sugar",
-				Platforms: []string{"PC (Windows)"},
-			}},
-		},
-		spec: store.CodeExchangeSpec{URL: server.URL, HTTPMethod: http.MethodPost},
-	}
-	view := &fakeView{result: LoginResult{
-		RedirectURL: "https://www.epicgames.com/id/api/redirect?code=epic%2Bcode",
-		Cookies:     map[string]string{"EPIC_BEARER_TOKEN": "cookie-token"},
-	}}
-
-	manager := NewManager(db, view, provider)
-	_, err := manager.Login(ctx, "epic")
+	provider := &snapshotAccountProvider{fakeProvider: &fakeProvider{id: "store", name: "Store"}}
+	manager := NewManager(db, nil, provider)
+	session, err := manager.ConnectAccount(ctx, "store", "account-42")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if seenCode != "epic+code" {
-		t.Fatalf("exchanged code = %q", seenCode)
+	if session.AccountID != "account-42" || session.APIKey != "snapshot-key" {
+		t.Fatalf("wrong connected session: %+v", session)
 	}
-	if provider.auth.AccessToken != "epic-token" {
-		t.Fatalf("access token not applied to the provider: %+v", provider.auth)
-	}
-	if provider.auth.RefreshToken != "" {
-		t.Fatalf("refresh token leaked to the plugin: %q", provider.auth.RefreshToken)
-	}
-	if provider.auth.Cookies == "" {
-		t.Fatal("WebView cookies should be preserved in the session")
-	}
-	loaded, err := db.LoadSession(ctx, "epic")
-	if err != nil {
+}
+
+type snapshotAccountProvider struct{ *fakeProvider }
+
+func (*snapshotAccountProvider) AuthenticateAccountID(context.Context, string) error { return nil }
+func (*snapshotAccountProvider) UpdatedCredentials() store.Credentials {
+	return store.Credentials{AccountID: "account-42", APIKey: "snapshot-key"}
+}
+
+func TestLocalProviderAuthenticatesWithoutSession(t *testing.T) {
+	db := newTestDB(t)
+	provider := &localFakeProvider{fakeProvider: &fakeProvider{id: "local", name: "Local"}}
+	manager := NewManager(db, nil, provider)
+	if err := manager.Authenticate(context.Background(), "local"); err != nil {
 		t.Fatal(err)
 	}
-	if loaded.AccessToken != "epic-token" || loaded.ExpiresAt.IsZero() {
-		t.Fatalf("wrong persisted Epic session: %+v", loaded)
+	if !provider.used {
+		t.Fatal("local provider did not receive empty credentials")
 	}
 }
 
-func TestExtractAuthorizationCode(t *testing.T) {
-	cases := []struct {
-		name   string
-		result LoginResult
-		want   string
-	}{
-		{
-			name:   "redirect query",
-			result: LoginResult{RedirectURL: "https://embed.gog.com/on_login_success?origin=client&code=abc"},
-			want:   "abc",
-		},
-		{
-			name:   "epic json body",
-			result: LoginResult{Body: `{"authorizationCode":"body-code","redirectUrl":"x"}`},
-			want:   "body-code",
-		},
-		{
-			name:   "cookie fallback",
-			result: LoginResult{Cookies: map[string]string{"exchange_code": "cookie-code"}},
-			want:   "cookie-code",
-		},
-		{
-			name:   "no credentials",
-			result: LoginResult{RedirectURL: "https://embed.gog.com/on_login_success"},
-			want:   "",
-		},
-	}
+type localFakeProvider struct{ *fakeProvider }
 
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := extractAuthorizationCode(tc.result); got != tc.want {
-				t.Fatalf("code = %q, expected %q", got, tc.want)
-			}
-		})
-	}
-}
+func (*localFakeProvider) IsLocal() bool { return true }
 
-func TestLoginWebViewErrorSavesNothing(t *testing.T) {
+func TestOpenWebLoginRejectsUnavailableAndMissingView(t *testing.T) {
 	db := newTestDB(t)
-	ctx := context.Background()
-
-	provider := &cookieProvider{&fakeProvider{
-		id:   "steam",
-		name: "Steam",
-		spec: store.WebLoginSpec{URL: "https://steamcommunity.com/login"},
-	}}
-	manager := NewManager(db, &fakeView{err: errors.New("window closed")}, provider)
-
-	if _, err := manager.Login(ctx, "steam"); err == nil {
-		t.Fatal("expected an error when the WebView fails")
+	provider := &fakeProvider{id: "store", name: "Store"}
+	manager := NewManager(db, nil, provider)
+	ui := pluginLoginUI{manager: manager, pluginID: "store"}
+	if _, err := ui.OpenWebLogin(context.Background(), store.WebLoginSpec{URL: "https://x", UnavailableReason: "no login"}); err == nil || !stringsContains(err.Error(), "no login") {
+		t.Fatalf("unavailable reason not returned: %v", err)
 	}
-	if _, err := db.LoadSession(ctx, "steam"); !errors.Is(err, database.ErrSessionNotFound) {
-		t.Fatalf("no session should have been saved, got %v", err)
+	if _, err := ui.OpenWebLogin(context.Background(), store.WebLoginSpec{URL: "https://x"}); err == nil {
+		t.Fatal("login succeeded without a WebView")
 	}
 }
+
+func stringsContains(value, part string) bool {
+	return len(value) >= len(part) && (value == part || len(part) == 0 || indexOf(value, part) >= 0)
+}
+
+func indexOf(value, part string) int {
+	for i := 0; i+len(part) <= len(value); i++ {
+		if value[i:i+len(part)] == part {
+			return i
+		}
+	}
+	return -1
+}
+
+var _ = httptest.NewServer
+var _ = http.MethodPost

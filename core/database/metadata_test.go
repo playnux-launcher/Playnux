@@ -190,13 +190,13 @@ func TestSettingsRoundTrip(t *testing.T) {
 	defer db.Close()
 
 	ctx := context.Background()
-	if _, err := db.GetSetting(ctx, "local.folders"); err != ErrSettingNotFound {
+	if _, err := db.GetSetting(ctx, "test.preference"); err != ErrSettingNotFound {
 		t.Fatalf("expected ErrSettingNotFound, got %v", err)
 	}
-	if err := db.SetSetting(ctx, "local.folders", `["/games"]`); err != nil {
+	if err := db.SetSetting(ctx, "test.preference", `["/games"]`); err != nil {
 		t.Fatal(err)
 	}
-	value, err := db.GetSetting(ctx, "local.folders")
+	value, err := db.GetSetting(ctx, "test.preference")
 	if err != nil || value != `["/games"]` {
 		t.Fatalf("value = %q, error = %v", value, err)
 	}

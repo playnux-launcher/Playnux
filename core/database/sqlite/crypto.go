@@ -11,8 +11,9 @@ import (
 
 const keySize = 32
 
-// loadOrCreateKey loads the database's local key (0600) or generates a new one.
-// The key sits next to the SQLite file, with permissions restricted to the user.
+// loadOrCreateKey loads the database's local key file (0600) or generates a
+// new one. It is kept for legacy migration and fallback when no OS keyring is
+// available.
 func loadOrCreateKey(path string) ([]byte, error) {
 	if data, err := os.ReadFile(path); err == nil {
 		if len(data) != keySize {
@@ -31,6 +32,16 @@ func loadOrCreateKey(path string) ([]byte, error) {
 		return nil, fmt.Errorf("error saving session key: %w", err)
 	}
 	return key, nil
+}
+
+func writeKeyFile(path string, key []byte) error {
+	if len(key) != keySize {
+		return fmt.Errorf("invalid session key length %d", len(key))
+	}
+	if err := os.WriteFile(path, key, 0o600); err != nil {
+		return fmt.Errorf("error saving session key: %w", err)
+	}
+	return nil
 }
 
 // Seal encrypts the payload with AES-256-GCM and prefixes the nonce.

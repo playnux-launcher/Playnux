@@ -103,7 +103,7 @@ CREATE TABLE IF NOT EXISTS store_sessions (
     updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- Local preferences (DRM-free game folders and ROMs, etc.)
+-- Local preferences (including ROM folders)
 CREATE TABLE IF NOT EXISTS settings (
     key         TEXT PRIMARY KEY,
     value       TEXT NOT NULL,
