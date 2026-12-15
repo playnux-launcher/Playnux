@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -52,6 +53,24 @@ func testPluginManifest(id string) pluginapi.Manifest {
 	}
 }
 
+var testCatalogSigningKey = func() ed25519.PrivateKey {
+	seed := make([]byte, ed25519.SeedSize)
+	seed[0] = 11
+	return ed25519.NewKeyFromSeed(seed)
+}()
+
+func testCatalogKeys() map[string]ed25519.PublicKey {
+	return map[string]ed25519.PublicKey{"test-key": testCatalogSigningKey.Public().(ed25519.PublicKey)}
+}
+
+func signedCatalogEntry(entry catalog.RegistryEntry) catalog.RegistryEntry {
+	signed, err := catalog.SignEntry(entry, "test-key", testCatalogSigningKey)
+	if err != nil {
+		panic(err)
+	}
+	return signed
+}
+
 func catalogServer(t *testing.T, archive []byte, manifest pluginapi.Manifest) *httptest.Server {
 	t.Helper()
 	digest := sha256.Sum256(archive)
@@ -60,14 +79,14 @@ func catalogServer(t *testing.T, archive []byte, manifest pluginapi.Manifest) *h
 	mux.HandleFunc("/registry.json", func(w http.ResponseWriter, r *http.Request) {
 		registry := catalog.Registry{
 			SchemaVersion: 1,
-			Entries: []catalog.RegistryEntry{{
+			Entries: []catalog.RegistryEntry{signedCatalogEntry(catalog.RegistryEntry{
 				ID:          manifest.ID,
 				Name:        manifest.Name,
 				Category:    catalog.CategoryStore,
 				Version:     manifest.Version,
 				DownloadURL: server.URL + "/plugin.zip",
 				SHA256:      hex.EncodeToString(digest[:]),
-			}},
+			})},
 		}
 		_ = json.NewEncoder(w).Encode(registry)
 	})
@@ -87,6 +106,7 @@ func newCatalogApp(t *testing.T, pluginDir string) *App {
 	if err != nil {
 		t.Fatalf("NewWithProviders: %v", err)
 	}
+	core.catalogSigningKeys = testCatalogKeys()
 	t.Cleanup(func() { _ = core.Close() })
 	return core
 }

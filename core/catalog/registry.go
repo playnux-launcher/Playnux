@@ -5,6 +5,8 @@
 package catalog
 
 import (
+	"crypto/ed25519"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/url"
@@ -41,9 +43,12 @@ type RegistryEntry struct {
 	Version       string   `json:"version"`
 	DownloadURL   string   `json:"downloadUrl"`
 	SHA256        string   `json:"sha256"`
+	Signature     string   `json:"signature"`
+	KeyID         string   `json:"keyId,omitempty"`
 	Repository    string   `json:"repository,omitempty"`
 	Author        string   `json:"author,omitempty"`
 	Description   string   `json:"description,omitempty"`
+	ReadmeURL     string   `json:"readmeUrl,omitempty"`
 	Homepage      string   `json:"homepage,omitempty"`
 	Icon          string   `json:"icon,omitempty"`
 	Updated       string   `json:"updated,omitempty"`
@@ -61,6 +66,7 @@ var (
 	idPattern     = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,63}$`)
 	semverPattern = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$`)
 	shaPattern    = regexp.MustCompile(`^[a-f0-9]{64}$`)
+	keyIDPattern  = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 	repoPattern   = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 )
 
@@ -103,11 +109,25 @@ func (e RegistryEntry) Validate() error {
 	if !shaPattern.MatchString(e.SHA256) {
 		return fmt.Errorf("%s: sha256 must be 64 lowercase hex characters", e.ID)
 	}
+	if !validSignature(e.Signature) {
+		return fmt.Errorf("%s: signature must be a 64-byte base64 Ed25519 signature", e.ID)
+	}
+	if e.KeyID != "" && !keyIDPattern.MatchString(e.KeyID) {
+		return fmt.Errorf("%s: invalid keyId %q", e.ID, e.KeyID)
+	}
 	if e.Repository != "" && !repoPattern.MatchString(e.Repository) {
 		return fmt.Errorf("%s: repository must be owner/repo", e.ID)
 	}
 	if e.Homepage != "" {
 		if err := validateHTTPS(e.ID, "homepage", e.Homepage); err != nil {
+			return err
+		}
+	}
+	if e.ReadmeURL != "" {
+		if len(e.ReadmeURL) > 2048 {
+			return fmt.Errorf("%s: readmeUrl exceeds 2048 characters", e.ID)
+		}
+		if err := validateHTTPS(e.ID, "readmeUrl", e.ReadmeURL); err != nil {
 			return err
 		}
 	}
@@ -144,6 +164,11 @@ func (e RegistryEntry) Validate() error {
 	return nil
 }
 
+func validSignature(value string) bool {
+	decoded, err := base64.StdEncoding.DecodeString(value)
+	return err == nil && len(decoded) == ed25519.SignatureSize
+}
+
 func validateHTTPS(id, field, value string) error {
 	parsed, err := url.Parse(value)
 	host := parsed.Hostname()
@@ -175,7 +200,7 @@ func ValidateUpdate(next, previous Registry) error {
 		if compareSemver(entry.Version, old.Version) < 0 {
 			return fmt.Errorf("%s: version %s is older than the published %s", entry.ID, entry.Version, old.Version)
 		}
-		if entry.Version == old.Version && (entry.SHA256 != old.SHA256 || entry.DownloadURL != old.DownloadURL) {
+		if entry.Version == old.Version && (entry.SHA256 != old.SHA256 || entry.DownloadURL != old.DownloadURL || entry.Signature != old.Signature || entry.KeyID != old.KeyID) {
 			return fmt.Errorf("%s: %w %s", entry.ID, ErrVersionReused, old.Version)
 		}
 	}

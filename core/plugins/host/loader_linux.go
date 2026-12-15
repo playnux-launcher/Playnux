@@ -85,6 +85,9 @@ func loadPlugin(path string, filesystem pluginapi.FileSystem) (item LoadedPlugin
 			err = fmt.Errorf("plugin %s crashed while loading: %v", path, recovered)
 		}
 	}()
+	if err := verifyInstalledSignature(path); err != nil {
+		return LoadedPlugin{}, fmt.Errorf("%s: %w", path, err)
+	}
 	if !isGoPlugin(path) {
 		return LoadedPlugin{}, fmt.Errorf("%s is not a valid Go plugin", path)
 	}

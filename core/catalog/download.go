@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -15,18 +16,29 @@ import (
 // a larger file is refused before it occupies memory.
 const MaxArtifactSize = 64 << 20
 
-// Verify checks the exact SHA-256 of the artifact approved in the catalog.
+// Verify checks the exact SHA-256 of the artifact and the release signature
+// over identity, version, and hash using the embedded official public keys.
 func Verify(entry RegistryEntry, artifact []byte) error {
+	return VerifyWithKeys(entry, artifact, OfficialPublicKeys())
+}
+
+// VerifyWithKeys is Verify with explicit trusted keys (tests/key rotation).
+func VerifyWithKeys(entry RegistryEntry, artifact []byte, keys map[string]ed25519.PublicKey) error {
 	sum := sha256.Sum256(artifact)
 	if !strings.EqualFold(hex.EncodeToString(sum[:]), entry.SHA256) {
 		return fmt.Errorf("catalog: the artifact for %s does not match the approved SHA-256", entry.ID)
 	}
-	return nil
+	return VerifySignatureWithKeys(entry, keys)
 }
 
 // Download fetches the artifact and refuses any content that differs from the
-// hash. The redirect URL must stay on HTTPS; the Core does not follow HTTP.
+// hash or signature. The URL must stay on HTTPS; the Core does not follow HTTP.
 func Download(ctx context.Context, client *http.Client, entry RegistryEntry) ([]byte, error) {
+	return DownloadWithKeys(ctx, client, entry, OfficialPublicKeys())
+}
+
+// DownloadWithKeys is Download with explicit trusted signing keys.
+func DownloadWithKeys(ctx context.Context, client *http.Client, entry RegistryEntry, keys map[string]ed25519.PublicKey) ([]byte, error) {
 	if err := entry.Validate(); err != nil {
 		return nil, err
 	}
@@ -55,7 +67,7 @@ func Download(ctx context.Context, client *http.Client, entry RegistryEntry) ([]
 	if len(data) > MaxArtifactSize {
 		return nil, fmt.Errorf("catalog: the artifact for %s exceeds %d bytes", entry.ID, MaxArtifactSize)
 	}
-	if err := Verify(entry, data); err != nil {
+	if err := VerifyWithKeys(entry, data, keys); err != nil {
 		return nil, err
 	}
 	return data, nil

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/playnux/core/catalog"
 	"github.com/playnux/core/plugins/api"
 )
 
@@ -111,4 +112,30 @@ func ScanInstalled(dir string) ([]InstalledManifest, []LoadFailure) {
 		installed = append(installed, InstalledManifest{Path: manifestPath, Manifest: manifest})
 	}
 	return installed, failures
+}
+
+// verifyInstalledSignature checks the catalog signature sidecar before the
+// .so is opened. Unsigned packages are local/development installs; a package
+// with a sidecar must match its manifest identity/version and a trusted key.
+func verifyInstalledSignature(pluginPath string) error {
+	manifestPath := manifestPathForPlugin(pluginPath)
+	dir := filepath.Dir(manifestPath)
+	sidecar, found, err := catalog.ReadInstalledSignature(dir)
+	if err != nil || !found {
+		return err
+	}
+	manifest, err := ReadManifestFile(manifestPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return fmt.Errorf("plugin.json missing in %s", dir)
+		}
+		return fmt.Errorf("invalid plugin.json: %w", err)
+	}
+	if sidecar.ID != manifest.ID || sidecar.Version != manifest.Version {
+		return fmt.Errorf("installed signature declares %s@%s, manifest declares %s@%s", sidecar.ID, sidecar.Version, manifest.ID, manifest.Version)
+	}
+	if err := catalog.VerifyInstalledSignature(dir, manifest.ID, manifest.Version); err != nil {
+		return err
+	}
+	return catalog.VerifyInstalledArtifactFile(dir, pluginPath, "plugin.so")
 }

@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +25,7 @@ import (
 const (
 	defaultCatalogURL   = "https://raw.githubusercontent.com/playnux-launcher/playnux-catalog/main/registry.json"
 	maxRegistrySize     = 4 << 20
+	maxReadmeSize       = 512 << 10
 	maxExtractedSize    = 128 << 20
 	maxPackageSize      = 128 << 20
 	catalogDirPerm      = 0o755
@@ -44,6 +46,7 @@ type CatalogItem struct {
 	Name             string `json:"name"`
 	Category         string `json:"category"`
 	Description      string `json:"description,omitempty"`
+	ReadmeURL        string `json:"readme_url,omitempty"`
 	Author           string `json:"author,omitempty"`
 	Repository       string `json:"repository,omitempty"`
 	Homepage         string `json:"homepage,omitempty"`
@@ -62,6 +65,11 @@ type PluginCatalog struct {
 	Warning string        `json:"warning,omitempty"`
 }
 
+type PluginReadme struct {
+	Markdown string `json:"markdown"`
+	BaseURL  string `json:"base_url"`
+}
+
 type PluginDataCleaner interface {
 	DeletePluginDataForPlugin(context.Context, string) error
 }
@@ -71,6 +79,8 @@ type CatalogService struct {
 	HTTP      *http.Client
 	PluginDir func() (string, error)
 	ThemeDir  func() (string, error)
+	// Keys optionally overrides the trusted release public keys (tests/rotation).
+	Keys map[string]ed25519.PublicKey
 }
 
 func (s CatalogService) pluginDir() (string, error) {
@@ -113,7 +123,8 @@ func (s CatalogService) List(ctx context.Context) (PluginCatalog, error) {
 	seen := make(map[string]bool, len(registry.Entries))
 	for _, entry := range registry.Entries {
 		item := CatalogItem{ID: entry.ID, Name: entry.Name, Category: string(entry.Category), Description: entry.Description,
-			Author: entry.Author, Repository: entry.Repository, Homepage: entry.Homepage, Icon: entry.Icon,
+			ReadmeURL: entry.ReadmeURL,
+			Author:    entry.Author, Repository: entry.Repository, Homepage: entry.Homepage, Icon: entry.Icon,
 			Updated: entry.Updated, Version: entry.Version}
 		if entry.ReviewVersion == entry.Version {
 			item.ReviewStatus, item.ReviewVersion = entry.ReviewStatus, entry.ReviewVersion
@@ -147,6 +158,53 @@ func (s CatalogService) List(ctx context.Context) (PluginCatalog, error) {
 	return result, nil
 }
 
+// Readme fetches the optional long-form package description published by the
+// catalog. It is documentation only; it is never interpreted as executable UI.
+func (s CatalogService) Readme(ctx context.Context, id string) (PluginReadme, error) {
+	if !catalogIDPattern.MatchString(id) {
+		return PluginReadme{}, fmt.Errorf("invalid plugin id: %q", id)
+	}
+	registry, err := s.fetchRegistry(ctx)
+	if err != nil {
+		return PluginReadme{}, err
+	}
+	var readmeURL string
+	for _, entry := range registry.Entries {
+		if entry.ID == id {
+			readmeURL = entry.ReadmeURL
+			break
+		}
+	}
+	if readmeURL == "" {
+		return PluginReadme{}, nil
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, catalogRequestLimit)
+	defer cancel()
+	req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, readmeURL, nil)
+	if err != nil {
+		return PluginReadme{}, fmt.Errorf("plugin %s readme: invalid URL", id)
+	}
+	resp, err := s.httpClient().Do(req)
+	if err != nil {
+		return PluginReadme{}, fmt.Errorf("plugin %s readme: %w", id, err)
+	}
+	defer resp.Body.Close()
+	if resp.Request == nil || resp.Request.URL.Scheme != "https" {
+		return PluginReadme{}, fmt.Errorf("plugin %s readme: HTTPS is required", id)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return PluginReadme{}, fmt.Errorf("plugin %s readme: HTTP %d", id, resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxReadmeSize+1))
+	if err != nil {
+		return PluginReadme{}, fmt.Errorf("plugin %s readme: read response: %w", id, err)
+	}
+	if len(data) > maxReadmeSize {
+		return PluginReadme{}, fmt.Errorf("plugin %s readme exceeds %d bytes", id, maxReadmeSize)
+	}
+	return PluginReadme{Markdown: string(data), BaseURL: readmeURL}, nil
+}
+
 func (s CatalogService) Install(ctx context.Context, id string) error {
 	if !catalogIDPattern.MatchString(id) {
 		return fmt.Errorf("invalid plugin id: %q", id)
@@ -173,11 +231,16 @@ func (s CatalogService) Install(ctx context.Context, id string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create plugins folder: %w", err)
 	}
-	artifact, err := catalog.Download(ctx, s.httpClient(), entry)
+	var artifact []byte
+	if len(s.Keys) > 0 {
+		artifact, err = catalog.DownloadWithKeys(ctx, s.httpClient(), entry, s.Keys)
+	} else {
+		artifact, err = catalog.Download(ctx, s.httpClient(), entry)
+	}
 	if err != nil {
 		return err
 	}
-	return installPackage(dir, artifact, entry.ID, entry.Version, s.themeDir)
+	return installPackage(dir, artifact, entry.ID, entry.Version, &entry, s.themeDir)
 }
 
 func (s CatalogService) InstallPackage(source string) error {
@@ -210,7 +273,7 @@ func (s CatalogService) InstallPackage(source string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create plugins folder: %w", err)
 	}
-	return installPackage(dir, artifact, "", "", s.themeDir)
+	return installPackage(dir, artifact, "", "", nil, s.themeDir)
 }
 
 func (s CatalogService) Remove(ctx context.Context, id string) error {
@@ -295,7 +358,7 @@ func (s CatalogService) fetchRegistry(ctx context.Context) (catalog.Registry, er
 	return registry, nil
 }
 
-func installPackage(pluginsDir string, artifact []byte, expectedID, expectedVersion string, resolveThemes func() (string, error)) error {
+func installPackage(pluginsDir string, artifact []byte, expectedID, expectedVersion string, entry *catalog.RegistryEntry, resolveThemes func() (string, error)) error {
 	stage, err := os.MkdirTemp(filepath.Dir(pluginsDir), ".install-package-")
 	if err != nil {
 		return fmt.Errorf("create install staging folder: %w", err)
@@ -313,6 +376,14 @@ func installPackage(pluginsDir string, artifact []byte, expectedID, expectedVers
 	}
 	if expectedVersion != "" && manifest.Version != expectedVersion {
 		return fmt.Errorf("package for %s declares version %s, catalog approved %s", expectedID, manifest.Version, expectedVersion)
+	}
+	if entry != nil {
+		if err := catalog.WriteInstalledArtifact(stage, artifact); err != nil {
+			return fmt.Errorf("retain signed package: %w", err)
+		}
+		if err := catalog.WriteInstalledSignature(stage, *entry, manifest.ID, manifest.Version); err != nil {
+			return fmt.Errorf("write package signature: %w", err)
+		}
 	}
 	targetDir := pluginsDir
 	if manifest.Kind == pluginapi.KindTheme {
@@ -333,6 +404,9 @@ func installPackage(pluginsDir string, artifact []byte, expectedID, expectedVers
 		info, err := os.Stat(filepath.Join(stage, "plugin.so"))
 		if err != nil || info.IsDir() {
 			return fmt.Errorf("package for %s has no plugin.so", manifest.ID)
+		}
+		if err := validatePluginPages(stage, manifest); err != nil {
+			return err
 		}
 	}
 	target := filepath.Join(targetDir, manifest.ID)
@@ -357,6 +431,34 @@ func installPackage(pluginsDir string, artifact []byte, expectedID, expectedVers
 	}
 	if replaced {
 		_ = os.RemoveAll(backup)
+	}
+	return nil
+}
+
+// validatePluginPages checks that every page declared in the manifest exists in
+// the package and stays inside its folder.
+func validatePluginPages(stage string, manifest pluginapi.Manifest) error {
+	names := make([]string, 0, len(manifest.Screens)+len(manifest.PropertyTabs))
+	for _, screen := range manifest.Screens {
+		if screen.Page != "" {
+			names = append(names, screen.Page)
+		}
+	}
+	for _, tab := range manifest.PropertyTabs {
+		if tab.Page != "" {
+			names = append(names, tab.Page)
+		}
+	}
+	for _, name := range names {
+		filename := filepath.Join(stage, filepath.FromSlash(name))
+		relative, err := filepath.Rel(stage, filename)
+		if err != nil || !filepath.IsLocal(relative) {
+			return fmt.Errorf("package for %s has an unsafe page path %q", manifest.ID, name)
+		}
+		info, err := os.Stat(filename)
+		if err != nil || !info.Mode().IsRegular() {
+			return fmt.Errorf("package for %s has no page %s", manifest.ID, name)
+		}
 	}
 	return nil
 }
