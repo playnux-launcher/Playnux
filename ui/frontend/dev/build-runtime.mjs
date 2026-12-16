@@ -72,3 +72,25 @@ await bundle.close();
 await copyFile(join(source, "base.css"), join(output, "playnux-theme.css"));
 
 console.log(`theme runtime → public/theme-runtime/v${bridgeVersion} (${production ? "production" : "development"})`);
+
+// Plugin page runtime: injected into every served plugin HTML page. It exposes
+// window.Playnux (context, tokens, translations, plugin actions, game data and
+// launch bridge) inside the sandboxed page iframe.
+const pluginSource = join(root, "src/plugins/runtime");
+const pluginOutput = join(root, "public/plugin-runtime/v1");
+await mkdir(pluginOutput, { recursive: true });
+const pluginBundle = await rolldown({
+  input: join(pluginSource, "index.ts"),
+  platform: "browser",
+  logLevel: "warn",
+});
+await pluginBundle.write({
+  file: join(pluginOutput, "playnux-plugin.js"),
+  format: "iife",
+  name: "PlaynuxPluginBundle",
+  minify: production,
+  sourcemap: false,
+});
+await pluginBundle.close();
+await copyFile(join(pluginSource, "base.css"), join(pluginOutput, "playnux-plugin.css"));
+console.log(`plugin runtime → public/plugin-runtime/v1 (${production ? "production" : "development"})`);

@@ -14,6 +14,8 @@ import {
   type ThemeInfo,
 } from "./theme/appearance";
 import { createThemeFrontend } from "./theme/frontend";
+import { toGameDataUpdate, toThemeGameData } from "./theme/game-data";
+import { toGameLaunchUpdate, toThemeGameLaunch } from "./theme/game-launch";
 import { createBigPicture } from "./library/big-picture";
 import { playQuasar, type QuasarTransition } from "./library/quasar-transition";
 import { setupSettings } from "./system/settings";
@@ -26,6 +28,8 @@ import { createManualAdd } from "./library/manual-add";
 import { setupLibraryEvents } from "./library/library-events";
 import { setupSystemMenu } from "./library/system-menu";
 import { setupPluginFailures } from "./system/plugin-failures";
+import { openPluginPage } from "./plugins/plugin-page";
+import { actionMessage } from "./plugins/action-result";
 import { setupDebugHUD } from "./system/debug-hud";
 import { messageOf, showToast } from "./shared/feedback";
 import { language, translateStatic, t } from "./i18n";
@@ -57,6 +61,8 @@ import {
   updateSectionTitle,
 } from "./library/screen";
 import { installGame, launchGame, uninstallGame } from "./library/lifecycle";
+
+let pluginManifests: Manifest[] = [];
 
 document.documentElement.lang = language;
 translateStatic(document.body);
@@ -183,7 +189,13 @@ const themeFrontend = createThemeFrontend(byId("theme-frontend"), {
     if (updated) applyUpdatedGame(updated);
   },
   properties: (game) => properties.open(game, "general"),
-  gameData: (gameID) => HostService.GetGameData(gameID),
+  gameData: async (gameID) => toThemeGameData(await HostService.GetGameData(gameID)),
+  addGameData: async (gameID, update) =>
+    toThemeGameData(await HostService.AddGameData(gameID, toGameDataUpdate(update))),
+  gameLaunch: async (gameID) => toThemeGameLaunch(await HostService.GetGameLaunch(gameID)),
+  addGameLaunch: async (gameID, update) =>
+    toThemeGameLaunch(await HostService.AddGameLaunch(gameID, toGameLaunchUpdate(update))),
+  runPluginAction: (actionID, args) => HostService.RunPluginAction(actionID, args),
   addGame: manualAdd.open,
   settings: () => settingsDialog.open("appearance"),
   store: () => settingsDialog.open("catalog"),
@@ -438,10 +450,26 @@ Events.On("library:game-menu", (event) => {
   }
 });
 
+Events.On("library:plugin-menu", (event) => {
+  const data = event.data as { id?: string; plugin_id?: string; action_id?: string; screen_id?: string } | undefined;
+  if (!data) return;
+  const game = state.visibleGames.find((item) => item.id === data?.id);
+  const manifest = pluginManifests.find((item) => item.id === data?.plugin_id);
+  if (!game || !manifest) return;
+  if (data.screen_id) {
+    void openPluginPage(manifest, data.screen_id, game).catch((error) => showToast(messageOf(error), true));
+  } else if (data.action_id) {
+    void HostService.RunPluginAction(data.action_id, { game_id: game.id, game_name: game.name })
+      .then((result) => { const message = actionMessage(result, ""); if (message) showToast(message); })
+      .catch((error) => showToast(messageOf(error), true));
+  }
+});
+
 async function start(): Promise<void> {
   // Capabilities of loaded plugins decide whether Install/Uninstall appears.
   try {
     const manifests: Manifest[] = (await HostService.GetPlugins()) ?? [];
+    pluginManifests = manifests;
     pluginCapabilities.clear();
     for (const manifest of manifests) {
       pluginCapabilities.set(manifest.id, new Set(manifest.capabilities ?? []));

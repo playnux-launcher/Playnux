@@ -1,8 +1,7 @@
 import type { Game } from "../../bindings/github.com/playnux/core/game/models";
 import { canLaunch, formatPlaytime, launchBlockReason, lastPlayedLabel } from "../shared/format";
 import { setArtworkImage } from "../shared/artwork-images";
-import { fetchGameData } from "./compatibility";
-import type { ProtonIntelligence } from "../plugins/protondb";
+import { fetchGameData, formatPluginValue } from "./compatibility";
 import { t } from "../i18n";
 
 interface TrailerView {
@@ -52,13 +51,26 @@ export function createBigPictureDetails(options: BigPictureDetailsOptions): BigP
     compatibilityTimer = window.setTimeout(() => {
       void fetchGameData(game).then((payload) => {
         if (!isActive() || compatibilityGame !== id) return;
-        const proton = payload?.plugins?.protondb?.fields?.protondb as ProtonIntelligence | undefined;
-        const tier = proton?.tier;
-        if (!tier || !proton.available) return;
-        const expiresAt = payload.plugins?.protondb?.expiresAt;
-        const saved = Boolean(expiresAt && Date.parse(expiresAt) <= Date.now());
-        compatibility.textContent = saved ? t("ProtonDB · {0} (saved)", tier) : `ProtonDB · ${tier}`;
-        compatibility.hidden = false;
+        const entries = Object.entries(payload.plugins ?? {}).flatMap(([pluginID, data]) => {
+          if (!data?.fields) return [];
+          return (data.definition ?? [])
+            .filter((field) => !field.entity || field.entity === "game")
+            .filter((field) => field.slot === "compatibility" || !field.slot)
+            .filter((field) => Object.hasOwn(data.fields!, field.key))
+            .map((field) => ({
+              pluginName: data.name || pluginID,
+              priority: field.priority ?? 0,
+              field,
+              value: data.fields?.[field.key],
+            }));
+        }).sort((left, right) => left.priority - right.priority);
+        for (const entry of entries) {
+          const formatted = formatPluginValue(entry.value, entry.field.type);
+          if (!formatted) continue;
+          compatibility.textContent = `${entry.pluginName} · ${formatted}`;
+          compatibility.hidden = false;
+          return;
+        }
       }).catch(() => undefined);
     }, 350);
   }
@@ -110,14 +122,25 @@ export function createBigPictureDetails(options: BigPictureDetailsOptions): BigP
       // Show the new game's title while its logo decodes; hiding both leaves a
       // blank flash during rapid navigation.
       title.hidden = false;
-      setArtworkImage(logo, game.logo_image, "logo-hd");
-      void logo.decode().then(() => {
-        if (isActive() && isCurrentGame(game.id)) {
+      const showLogo = () => {
+        if (isActive() && isCurrentGame(game.id) && logo.naturalWidth > 0) {
           logo.hidden = false;
           title.hidden = true;
         }
-      }).catch(() => {
+      };
+      const showTitle = () => {
         if (isActive() && isCurrentGame(game.id)) title.hidden = false;
+      };
+      // `setArtworkImage` waits for layout before requesting an optimized
+      // image. `decode()` alone can reject while the element has no `src`; keep
+      // load/error handlers so a deferred request can still reveal the logo.
+      logo.onload = showLogo;
+      logo.onerror = showTitle;
+      setArtworkImage(logo, game.logo_image, "logo-hd");
+      void logo.decode().then(() => {
+        showLogo();
+      }).catch(() => {
+        showTitle();
       });
     } else {
       logo.removeAttribute("src");

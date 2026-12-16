@@ -60,7 +60,7 @@
   min-height: calc(var(--hero-height) - 2.25rem);
   padding-top: 2rem;
 }
-.hero-art { display: flex; align-items: flex-end; min-height: 112px; }
+.hero-art { display: flex; align-items: flex-end; width: min(540px, 100%); min-height: 112px; }
 .hero-art img {
   width: min(420px, 78%);
   height: clamp(76px, 14.3vh, 130px);
@@ -147,7 +147,7 @@
 .hero-icon-button svg { width: 1.1rem; height: 1.1rem; fill: currentColor; }
 .hero-icon-button:hover,
 .hero-icon-button:focus-visible { border-color: var(--control-border-hover); background: var(--control-bg-hover); color: var(--bright); }
-.hero-icon-button[aria-pressed="true"] { border-color: var(--bright); color: var(--bright); }
+.hero-icon-button[aria-pressed="true"] { border-color: #fff; background: #fff; color: #111820; }
 .hero-icon-button:disabled { opacity: .5; cursor: not-allowed; }
 .details-stats > div {
   padding: 0 clamp(.7rem, 1.8vw, 1.3rem);

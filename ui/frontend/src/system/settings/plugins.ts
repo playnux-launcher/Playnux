@@ -1,8 +1,9 @@
 import { Browser } from "@wailsio/runtime";
-import type { CatalogItem, StoreInfo } from "../../../bindings/github.com/playnux/core/app/models.js";
+import type { CatalogItem, StoreInfo } from "../../../bindings/github.com/playnux/core/api/system/models.js";
 import type { Manifest } from "../../../bindings/github.com/playnux/core/plugins/api/models.js";
 import { language, t } from "../../i18n";
 import { el, emptyState, mount } from "../../components/ui";
+import { externalReadmeLink, renderPluginReadme } from "./plugin-readme";
 
 export interface PluginCatalogState {
   stores: StoreInfo[];
@@ -29,6 +30,7 @@ export interface InstalledPlugin {
   item?: CatalogItem;
   failure?: string;
   queueState?: CatalogInstallState;
+  menuActions?: Manifest["menuActions"];
 }
 
 export interface PluginActions {
@@ -44,6 +46,7 @@ export interface PluginActions {
   /** Opens a prefilled report for an installed plugin or theme. */
   report: (plugin: InstalledPlugin) => void;
   enable: (plugin: InstalledPlugin) => void;
+  runMenuAction?: (plugin: InstalledPlugin, action: NonNullable<Manifest["menuActions"]>[number]) => void;
 }
 
 export interface CatalogInstallState {
@@ -51,6 +54,12 @@ export interface CatalogInstallState {
   status: "ready" | "pending" | "failed" | "working";
   phase?: "waiting" | "installing" | "updating" | "failed";
   error?: string;
+}
+
+export interface PluginReadmeState {
+  status: "loading" | "ready" | "failed" | "missing";
+  markdown?: string;
+  baseURL?: string;
 }
 
 function storeCategory(item: Pick<CatalogItem, "id" | "category">): string {
@@ -109,6 +118,9 @@ export function installedPlugins(state: PluginCatalogState): InstalledPlugin[] {
       category: item.category,
       updateAvailable: item.update_available,
       item,
+      menuActions: state.manifests.find((manifest) => manifest.id === item.id)?.menuActions
+        ?.filter((action) => action.location === "installed_plugin")
+        .map((action) => ({ ...action, label: state.manifests.find((manifest) => manifest.id === item.id)?.translations?.[language]?.[action.label] ?? action.label })),
       ...configFor(state, item.id, item.category),
     });
   }
@@ -116,7 +128,9 @@ export function installedPlugins(state: PluginCatalogState): InstalledPlugin[] {
   // stand in for it. Otherwise a plugin removed from disk but still loaded in
   // memory would come back as installed until the next launch.
   for (const manifest of state.manifests) {
-    if (state.catalog.length > 0 || rows.has(manifest.id)) continue;
+    // Linux is a built-in source, not a catalog package. Keep it visible in
+    // Installed while still honoring catalog removal for external plugins.
+    if (rows.has(manifest.id) || (state.catalog.length > 0 && manifest.id !== "linux")) continue;
     rows.set(manifest.id, {
       id: manifest.id,
       name: manifest.name,
@@ -124,7 +138,23 @@ export function installedPlugins(state: PluginCatalogState): InstalledPlugin[] {
       description: manifest.description || "",
       category: manifest.kind,
       updateAvailable: false,
+      menuActions: manifest.menuActions?.filter((action) => action.location === "installed_plugin")
+        .map((action) => ({ ...action, label: manifest.translations?.[language]?.[action.label] ?? action.label })),
       ...configFor(state, manifest.id, manifest.kind),
+    });
+  }
+  // The Linux source is registered by the desktop host as a built-in source,
+  // so it has no catalog entry or native plugin manifest in this list.
+  const linux = state.stores.find((store) => store.id === "linux");
+  if (linux && !rows.has("linux")) {
+    rows.set("linux", {
+      id: linux.id,
+      name: linux.name || t("Local games"),
+      version: t("Built-in"),
+      description: t("System .desktop shortcuts and Flatpak games."),
+      category: "store",
+      updateAvailable: false,
+      ...configFor(state, linux.id, "store"),
     });
   }
   return [...rows.values()].sort((left, right) => left.name.localeCompare(right.name));
@@ -253,7 +283,7 @@ function actionButtons(item: CatalogItem, actions: PluginActions, state?: Catalo
 }
 
 function pluginCard(
-  item: Pick<CatalogItem, "id" | "name" | "category" | "version" | "description" | "review_status">,
+  item: Pick<CatalogItem, "id" | "name" | "category" | "version" | "description">,
   catalog: CatalogItem | undefined,
   controls: HTMLElement[],
   state?: CatalogInstallState,
@@ -466,7 +496,7 @@ function renderPluginBrowser<T extends Pick<CatalogItem, "id" | "category" | "na
 }
 
 /** One plugin with everything the catalog published about it. */
-export function renderPluginInfo(root: HTMLElement, item: CatalogItem, actions: PluginActions, installState?: CatalogInstallState): void {
+export function renderPluginInfo(root: HTMLElement, item: CatalogItem, actions: PluginActions, installState?: CatalogInstallState, readme?: PluginReadmeState): void {
   const back = el("button", {
     type: "button",
     class: "ghost-button plugin-details-back",
@@ -511,6 +541,15 @@ export function renderPluginInfo(root: HTMLElement, item: CatalogItem, actions: 
     item.description ? el("p", { class: "plugin-details-description", text: item.description }) : null,
     rows.length ? el("dl", { class: "desktop-properties plugin-details-properties" }, ...rows) : null,
     el("div", { class: "desktop-actions" }, ...actionButtons(item, actions, installState)),
+    el("section", { class: "plugin-readme", "aria-label": t("About this plugin") },
+      el("h5", { text: t("About this plugin") }),
+      readme?.status === "loading" ? el("p", { class: "plugin-readme-status", role: "status", text: t("Loading description…") }) : null,
+      readme?.status === "failed" ? el("p", { class: "plugin-readme-status", role: "status", text: t("The long description could not be loaded.") }) : null,
+      readme?.status === "missing" || (!item.readme_url && !readme)
+        ? el("p", { class: "plugin-readme-status", text: t("No long description is available yet.") }) : null,
+      readme?.status === "ready" && readme.markdown && readme.baseURL
+        ? renderPluginReadme(readme.markdown, readme.baseURL, externalReadmeLink) : null,
+    ),
   );
 }
 
@@ -555,6 +594,18 @@ function installedCardControls(plugin: InstalledPlugin, actions: PluginActions):
     }) as HTMLButtonElement;
     configure.addEventListener("click", () => actions.configure(plugin));
     controls.push(configure);
+  }
+  for (const action of plugin.menuActions ?? []) {
+    const button = el("button", {
+      type: "button",
+      class: "ghost-button",
+      text: action.label,
+    }) as HTMLButtonElement;
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      actions.runMenuAction?.(plugin, action);
+    });
+    controls.push(button);
   }
   if (plugin.updateAvailable && plugin.item) {
     const update = el("button", {

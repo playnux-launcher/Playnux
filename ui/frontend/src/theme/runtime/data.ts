@@ -36,7 +36,7 @@ export interface GameLike {
   operation?: string;
 }
 
-export type FilterName = "all" | "favorites" | "recent" | "installed" | "other" | string;
+export type FilterName = "all" | "favorites" | "recent" | "installed" | string;
 export type SortMode = "playtime" | "name" | "last" | string;
 
 export function matchesFilter(game: GameLike, filter: FilterName): boolean {
@@ -44,7 +44,6 @@ export function matchesFilter(game: GameLike, filter: FilterName): boolean {
     case "favorites": return Boolean(game.favorite);
     case "recent": return Boolean(game.lastActivity) || (Number(game.playCount) || 0) > 0;
     case "installed": return Boolean(game.installed);
-    case "other": return !/steam/i.test(game.source || "");
     default: return true;
   }
 }

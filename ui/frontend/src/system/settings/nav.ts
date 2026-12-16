@@ -6,8 +6,6 @@ import { installedPlugins, type PluginCatalogState } from "./plugins";
 export interface NavigationState extends PluginCatalogState {
   panel: string;
   store: string;
-  /** Plugin IDs whose store view comes from the frontend (Steam, Linux, …). */
-  localSources: Set<string>;
 }
 
 export interface NavigationActions {

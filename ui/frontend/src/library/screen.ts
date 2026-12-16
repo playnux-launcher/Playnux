@@ -8,6 +8,7 @@
 
 import * as HostService from "../../bindings/github.com/playnux/ui/host/host.js";
 import type { Game } from "../../bindings/github.com/playnux/core/game/models.js";
+import type { Manifest } from "../../bindings/github.com/playnux/core/plugins/api/models.js";
 import type { PlaynuxGameCardElement } from "../components/game-card";
 import { byId } from "../components/ui";
 import { t, language } from "../i18n";
@@ -22,6 +23,8 @@ import {
 } from "../shared/format";
 import { remoteImage, sampleBackdrop, setArtworkImage } from "../shared/artwork-images";
 import { messageOf, showToast } from "../shared/feedback";
+import { openPluginPage } from "../plugins/plugin-page";
+import { actionMessage } from "../plugins/action-result";
 import { pluginSupports, state, type ViewMode } from "../app/state";
 import { runtime } from "../app/runtime";
 import { renderCompatibility } from "./compatibility";
@@ -38,7 +41,6 @@ import {
   detailsLogo,
   detailsPlaceholder,
   detailsPlay,
-  detailsUninstall,
   detailsTitle,
   detailsTrailer,
   detailsView,
@@ -54,7 +56,6 @@ import {
   drawerSource,
   drawerTitle,
   drawerTrailer,
-  drawerUninstall,
   empty,
   emptyAction,
   emptyText,
@@ -68,7 +69,7 @@ import {
   sourceFilter,
   viewModeButtons,
 } from "../app/elements";
-import { installGame, launchGame, setUninstallButton, uninstallGame } from "./lifecycle";
+import { installGame, launchGame } from "./lifecycle";
 
 const FILTER_TITLES: Record<string, string> = {
   all: t("All games"),
@@ -79,6 +80,7 @@ const FILTER_TITLES: Record<string, string> = {
 const detailsRows = new Map<string, HTMLDivElement>();
 let detailsIconObserver: IntersectionObserver | null = null;
 let detailsSelectionTimer = 0;
+let gameMenuManifests: Manifest[] | null = null;
 
 // ── Header and empty state ──────────────────────────────────────────────────
 
@@ -244,7 +246,7 @@ function selectGridCard(id: string): void {
   gridCards.get(state.selectedGridId)?.classList.add("is-selected");
 }
 
-function openLibraryRowMenu(trigger: HTMLButtonElement, game: Game): void {
+async function openLibraryRowMenu(trigger: HTMLButtonElement, game: Game): Promise<void> {
   const menu = byId("library-row-menu");
   function item(label: string, action: () => void): HTMLButtonElement {
     const button = document.createElement("button");
@@ -256,13 +258,33 @@ function openLibraryRowMenu(trigger: HTMLButtonElement, game: Game): void {
     });
     return button;
   }
-  menu.replaceChildren(
+  const items: HTMLButtonElement[] = [
     ...(canLaunch(game) ? [item(t("Play"), () => void launchGame(game))] : []),
     ...(!game.is_installed && pluginSupports(game, "install") ? [item(t("Install"), () => void installGame(game))] : []),
     item(t("Properties"), () => runtime.openProperties(game, "general")),
     item(t("Hide from library"), () => void hideGame(game)),
-    ...(game.is_installed && pluginSupports(game, "uninstall") ? [item(t("Uninstall"), () => void uninstallGame(game))] : []),
-  );
+  ];
+  try {
+    if (!gameMenuManifests) gameMenuManifests = ((await HostService.GetPlugins()) as Manifest[] | undefined) ?? [];
+    for (const manifest of gameMenuManifests) {
+      for (const action of manifest.menuActions ?? []) {
+        if (action.location !== "game_dropdown") continue;
+        const label = manifest.translations?.[language]?.[action.label] ?? action.label;
+        items.push(item(`${manifest.name} · ${label}`, () => {
+          if (action.screenId) {
+            void openPluginPage(manifest, action.screenId, game).catch((error) => showToast(messageOf(error), true));
+          } else if (action.actionId) {
+            void HostService.RunPluginAction(action.actionId, { game_id: game.id, game_name: game.name })
+              .then((result) => { const message = actionMessage(result, ""); if (message) showToast(message); })
+              .catch((error) => showToast(messageOf(error), true));
+          }
+        }));
+      }
+    }
+  } catch (error) {
+    showToast(messageOf(error), true);
+  }
+  menu.replaceChildren(...items);
   const anchor = trigger.getBoundingClientRect();
   menu.showPopover();
   menu.style.left = `${Math.max(8, anchor.right - menu.offsetWidth)}px`;
@@ -343,7 +365,12 @@ function createDetailsListRow(gameID: string): HTMLDivElement {
   copy.append(document.createElement("strong"), document.createElement("span"));
   const favorite = document.createElement("span");
   favorite.className = "details-row-favorite";
-  favorite.textContent = "★";
+  const heart = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  heart.setAttribute("viewBox", "0 0 24 24");
+  heart.setAttribute("aria-hidden", "true");
+  const heartUse = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  heartUse.setAttribute("href", "#toolbar-icon-favorite");
+  heart.append(heartUse);
   favorite.title = t("Favorite");
   favorite.setAttribute("role", "img");
   favorite.setAttribute("aria-label", t("Favorite"));
@@ -352,7 +379,7 @@ function createDetailsListRow(gameID: string): HTMLDivElement {
   const pip = document.createElement("span");
   pip.className = "details-row-pip";
   pip.title = t("Installed");
-  button.append(thumb, copy, favorite, pip);
+  button.append(thumb, copy, pip, favorite);
   row.append(button);
 
   const more = document.createElement("button");
@@ -660,7 +687,9 @@ export function renderDetails(): void {
   };
   const hasLogo = Boolean(game.logo_image);
   detailsLogo.classList.toggle("is-loading", hasLogo);
-  detailsLogo.hidden = !hasLogo;
+  // Keep a declared logo in layout while the shared image loader measures its
+  // display size. The loading class hides pixels without collapsing the box.
+  detailsLogo.hidden = false;
   detailsTitle.hidden = hasLogo;
   setArtworkImage(detailsLogo, game.logo_image, "logo");
   detailsLogo.alt = game.name;
@@ -702,7 +731,6 @@ export function renderDetails(): void {
     stat.append(key, text);
     return stat;
   }));
-  setUninstallButton(detailsUninstall, game);
 
   // The heart in the play row is the game's favorite toggle, like the Steam
   // library keeps beside Play.
@@ -730,7 +758,6 @@ export function renderDetails(): void {
 export function setDrawerPlayButton(game: Game): void {
   const launchable = canLaunch(game);
   drawerPlay.disabled = state.launching || state.installing;
-  setUninstallButton(drawerUninstall, game);
   if (!game.is_installed) {
     drawerPlay.textContent = state.installing ? t("Installing…") : t("Install");
     drawerPlay.title = pluginSupports(game, "install")
@@ -755,7 +782,9 @@ export function renderDrawer(game: Game): void {
   drawerInitial.textContent = initials(game.name);
 
   drawerCover.alt = "";
-  drawerCover.hidden = true;
+  // Hidden images have a zero layout size, so the size-aware loader would wait
+  // forever for a ResizeObserver event. Keep the slot measurable while it loads.
+  drawerCover.hidden = false;
   drawerCover.onload = () => {
     drawerCover.hidden = false;
     sampleBackdrop(drawerCover, drawerCompatibility);

@@ -44,10 +44,6 @@ export function setupSystemMenu(options: SystemMenuOptions): void {
     toggle(false);
     options.manualAdd.open();
   });
-  byId("menu-scan-local").addEventListener("click", () => {
-    toggle(false);
-    options.settings().open("stores", "linux");
-  });
   byId("menu-scan-roms").addEventListener("click", () => {
     toggle(false);
     options.settings().open("stores", "emulation");
@@ -55,6 +51,10 @@ export function setupSystemMenu(options: SystemMenuOptions): void {
   byId("menu-metadata").addEventListener("click", () => {
     toggle(false);
     options.settings().openMetadata();
+  });
+  byId("menu-sync-libraries").addEventListener("click", () => {
+    toggle(false);
+    options.settings().syncAll();
   });
   byId("menu-plugins").addEventListener("click", () => {
     toggle(false);

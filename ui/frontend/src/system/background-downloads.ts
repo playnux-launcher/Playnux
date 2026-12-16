@@ -11,6 +11,7 @@ export function createBackgroundDownloads(errorMessage: (error: unknown) => stri
   let failures = 0;
   let latestError = "";
   let active = "";
+  let activeItem = "";
 
   function render(): void {
     const running = batches > 0;
@@ -18,7 +19,8 @@ export function createBackgroundDownloads(errorMessage: (error: unknown) => stri
     bar.value = finished;
     bar.hidden = total === 0;
     dismiss.hidden = running;
-    const text = running ? t("{0} · {1} of {2}", active || "Downloads", finished, total)
+    const progressText = t("{0} · {1} of {2}", active || "Downloads", Math.min(finished + (activeItem ? 1 : 0), total), total);
+    const text = running ? activeItem ? `${progressText} · ${activeItem}` : progressText
       : failures ? t("Downloads finished · {0} of {1} · {2} failed", finished, total, failures)
         : t("Downloads finished · {0} of {1}", finished, total);
     status.textContent = text;
@@ -36,6 +38,7 @@ export function createBackgroundDownloads(errorMessage: (error: unknown) => stri
       items: T[],
       download: (item: T) => Promise<Result>,
       apply: (results: Result[]) => void | Promise<void>,
+      itemName: (item: T) => string = () => "",
     ): void {
       if (!items.length) return;
       if (batches === 0) {
@@ -48,8 +51,9 @@ export function createBackgroundDownloads(errorMessage: (error: unknown) => stri
       queue = queue.then(async () => {
         const results: Result[] = [];
         active = label;
-        render();
         for (const item of items) {
+          activeItem = itemName(item);
+          render();
           try {
             results.push(await download(item));
           } catch (error) {
@@ -57,6 +61,7 @@ export function createBackgroundDownloads(errorMessage: (error: unknown) => stri
             latestError = errorMessage(error);
           }
           finished++;
+          activeItem = "";
           if (finished < total) render();
         }
         try {
@@ -67,6 +72,7 @@ export function createBackgroundDownloads(errorMessage: (error: unknown) => stri
         }
         batches--;
         active = "";
+        activeItem = "";
         render();
       });
     },

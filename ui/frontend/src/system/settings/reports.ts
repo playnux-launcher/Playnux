@@ -22,6 +22,8 @@ const catalogIssueTracker = "https://github.com/playnux-launcher/playnux-catalog
 const bugTemplate = "bug_report.md";
 const suggestionTemplate = "feature_request.md";
 const pluginTemplate = "plugin_report.md";
+const maximumIssueURLLength = 7000;
+const shortenedDetailsNote = "[Some details were shortened to fit browser URL limits. Add the remaining logs in GitHub.]";
 
 export function createSettingsReports(options: Options) {
   const reportProblem = byId<HTMLTextAreaElement>("report-problem");
@@ -55,9 +57,42 @@ export function createSettingsReports(options: Options) {
     }).join("\n\n");
   }
 
-  function issueURL(base: string, template: string, title: string, body: string): string {
-    const params = new URLSearchParams({ template, title, body });
-    return `${base}?${params.toString()}`;
+  function issueURL(base: string, template: string, title: string, body: string): { url: string; shortened: boolean } {
+    const build = (value: string) => {
+      const params = new URLSearchParams({ title, body: value });
+      if (template) params.set("template", template);
+      return `${base}?${params.toString()}`;
+    };
+    let url = build(body);
+    if (url.length <= maximumIssueURLLength) return { url, shortened: false };
+
+    // Keep the opening description/system facts and the tail where the latest
+    // errors are appended. A very long external-open URL can make browsers
+    // such as Brave open an empty tab instead of loading GitHub.
+    const characters = Array.from(body);
+    let low = 0;
+    let high = characters.length;
+    for (let attempt = 0; attempt < 32 && low < high; attempt++) {
+      const keep = Math.ceil((low + high) / 2);
+      const prefixLength = Math.floor(keep * 0.7);
+      const suffixLength = keep - prefixLength;
+      const candidate = [
+        characters.slice(0, prefixLength).join("").trimEnd(),
+        shortenedDetailsNote,
+        characters.slice(characters.length - suffixLength).join("").trimStart(),
+      ].filter(Boolean).join("\n\n");
+      if (build(candidate).length <= maximumIssueURLLength) low = keep;
+      else high = keep - 1;
+    }
+    const prefixLength = Math.floor(low * 0.7);
+    const suffixLength = low - prefixLength;
+    const shortenedBody = [
+      characters.slice(0, prefixLength).join("").trimEnd(),
+      shortenedDetailsNote,
+      characters.slice(characters.length - suffixLength).join("").trimStart(),
+    ].filter(Boolean).join("\n\n");
+    url = build(shortenedBody);
+    return { url, shortened: true };
   }
 
   function graphicsAdapter(): string {
@@ -127,10 +162,12 @@ export function createSettingsReports(options: Options) {
       return;
     }
     const title = `[Bug] ${reportProblem.value.trim().split("\n")[0].slice(0, 80) || t("Problem report")}`;
-    const url = issueURL(issueTracker, bugTemplate, title, reportBody());
-    reportStatus.textContent = t("Opening GitHub…");
-    void Browser.OpenURL(url).then(() => {
-      reportStatus.textContent = t("GitHub opened in your browser.");
+    const issue = issueURL(issueTracker, bugTemplate, title, reportBody());
+    reportStatus.textContent = t(issue.shortened ? "Opening GitHub with shortened details…" : "Opening GitHub…");
+    void Browser.OpenURL(issue.url).then(() => {
+      reportStatus.textContent = issue.shortened
+        ? t("GitHub opened in your browser. Some details were shortened to fit the link.")
+        : t("GitHub opened in your browser.");
     }).catch((error) => {
       reportStatus.textContent = options.error(error);
     });
@@ -145,10 +182,12 @@ export function createSettingsReports(options: Options) {
     }
     suggestionStatus.textContent = t("Opening GitHub…");
     const body = `### Suggestion\n${text}\n\n### Why this would help\n`;
-    const url = issueURL(issueTracker, suggestionTemplate, `[Suggestion] ${text.split("\n")[0].slice(0, 80)}`, body);
+    const issue = issueURL(issueTracker, suggestionTemplate, `[Suggestion] ${text.split("\n")[0].slice(0, 80)}`, body);
     try {
-      await Browser.OpenURL(url);
-      suggestionStatus.textContent = t("GitHub opened in your browser.");
+      await Browser.OpenURL(issue.url);
+      suggestionStatus.textContent = issue.shortened
+        ? t("GitHub opened in your browser. Some details were shortened to fit the link.")
+        : t("GitHub opened in your browser.");
     } catch (error) {
       suggestionStatus.textContent = options.error(error);
     }
@@ -196,13 +235,14 @@ export function createSettingsReports(options: Options) {
     ].join("\n");
     const title = `[Plugin report] ${plugin.name} ${plugin.version}`;
     const body = `### Package and system\n${details}\n\n### What should be reviewed?\nDescribe the behavior, concern, or error you encountered.\n\n### Plugin error\n${pluginFailure}\n\n### Recent Playnux errors\n${errorReportSection()}\n`;
-    let url = issueURL(catalogIssueTracker, pluginTemplate, title, body);
+    let issue = issueURL(catalogIssueTracker, pluginTemplate, title, body);
     const repository = githubRepoURL(item?.repository || "") || githubRepoURL(item?.homepage || "");
     if (repository) {
-      url = `${repository}/issues/new?${new URLSearchParams({ title, body })}`;
+      issue = issueURL(`${repository}/issues/new`, "", title, body);
     }
     try {
-      await Browser.OpenURL(url);
+      await Browser.OpenURL(issue.url);
+      if (issue.shortened) options.report(t("Some plugin report details were shortened to fit the link; add the remaining logs in GitHub."));
     } catch (error) {
       options.report(options.error(error), true);
     }

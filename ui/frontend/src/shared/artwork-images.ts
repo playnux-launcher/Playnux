@@ -41,7 +41,10 @@ const artworkRoleFit: Record<ArtworkRole, ArtworkFit> = {
   "cover-hd": "height",
   banner: "width",
   "banner-hd": "width",
-  "big-banner": "width",
+  // A full-screen backdrop uses object-fit: cover. Fit its height so wide
+  // hero art is not downscaled to the viewport width and then enlarged again
+  // to fill the viewport height.
+  "big-banner": "height",
   logo: "width",
   "logo-hd": "width",
   carousel: "height",

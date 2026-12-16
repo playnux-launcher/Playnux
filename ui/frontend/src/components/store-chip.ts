@@ -1,5 +1,5 @@
 import { t } from "../i18n";
-import type { StoreInfo } from "../../bindings/github.com/playnux/core/app/models";
+import type { StoreInfo } from "../../bindings/github.com/playnux/core/api/system/models.js";
 
 // Sidebar store chip. The click does not know the Core: it only announces the
 // selected store so main.ts decides between login and sync.

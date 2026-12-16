@@ -74,7 +74,14 @@ export interface ThemeTrailerSources {
 export interface ThemePluginGameData {
   name?: string;
   fields?: Record<string, unknown>;
-  definition?: Array<Record<string, unknown>>;
+  definition?: Array<{
+    key: string;
+    label: string;
+    type: string;
+    entity?: string;
+    slot?: string;
+    priority?: number;
+  }>;
   checkedAt?: string;
   expiresAt?: string;
 }
@@ -82,6 +89,28 @@ export interface ThemePluginGameData {
 export interface ThemeGameData {
   game: Record<string, unknown>;
   plugins: Record<string, ThemePluginGameData>;
+}
+
+export interface ThemePluginGameDataUpdate {
+  fields?: Record<string, unknown>;
+  expiresAt?: string | null;
+}
+
+export interface ThemeGameDataUpdate {
+  fields?: Record<string, unknown>;
+  expiresAt?: string | null;
+  game?: Record<string, unknown>;
+  plugins?: Record<string, ThemePluginGameDataUpdate>;
+}
+
+export interface ThemeGameLaunch {
+  command: string;
+  game: Record<string, unknown>;
+}
+
+export interface ThemeGameLaunchUpdate {
+  command?: string;
+  game?: Record<string, unknown>;
 }
 
 export interface ActionResult {
@@ -108,6 +137,11 @@ export interface Connection {
   /** action sends a host action; gameId is optional for shell actions. */
   action(name: string, gameId?: string, extra?: Record<string, unknown>): void;
   getGameData(gameId: string): Promise<ThemeGameData>;
+  addGameData(gameId: string, update: ThemeGameDataUpdate): Promise<ThemeGameData>;
+  getGameLaunch(gameId: string): Promise<ThemeGameLaunch>;
+  addGameLaunch(gameId: string, update: ThemeGameLaunchUpdate): Promise<ThemeGameLaunch>;
+  /** run calls a manifest-declared plugin action using "<pluginID>.<action>". */
+  run(actionID: string, args?: unknown): Promise<unknown>;
   getTrailerSources(gameId: string, highQuality?: boolean): Promise<ThemeTrailerSources>;
   state(): ThemeState | null;
   language(): Language;
@@ -134,6 +168,20 @@ export function connect(options: ConnectOptions = {}): Connection {
     reject: (error: Error) => void;
     timer: number;
   }>();
+  let gameDataWriteSequence = 0;
+  const pendingGameLaunchRequests = new Map<string, {
+    gameId: string;
+    resolve: (data: ThemeGameLaunch) => void;
+    reject: (error: Error) => void;
+    timer: number;
+  }>();
+  let gameLaunchRequestSequence = 0;
+  const pendingRunRequests = new Map<string, {
+    resolve: (value: unknown) => void;
+    reject: (error: Error) => void;
+    timer: number;
+  }>();
+  let runRequestSequence = 0;
   const pendingTrailerRequests = new Map<string, {
     gameId: string;
     resolve: (result: ThemeTrailerSources) => void;
@@ -195,6 +243,38 @@ export function connect(options: ConnectOptions = {}): Connection {
       return;
     }
 
+    if (data.type === "runResult") {
+      const requestId = String(data.requestId ?? "");
+      const pending = pendingRunRequests.get(requestId);
+      if (!pending) return;
+      window.clearTimeout(pending.timer);
+      pendingRunRequests.delete(requestId);
+      if (typeof data.error === "string" && data.error) {
+        pending.reject(new Error(data.error));
+      } else {
+        pending.resolve(data.result);
+      }
+      return;
+    }
+
+    if (data.type === "gameLaunchResult") {
+      const requestId = String(data.requestId ?? "");
+      const pending = pendingGameLaunchRequests.get(requestId);
+      if (!pending || pending.gameId !== String(data.gameId ?? "")) return;
+      window.clearTimeout(pending.timer);
+      pendingGameLaunchRequests.delete(requestId);
+      if (typeof data.error === "string" && data.error) {
+        pending.reject(new Error(data.error));
+      } else {
+        const payload = data.data && typeof data.data === "object" ? data.data : {};
+        pending.resolve({
+          command: typeof payload.command === "string" ? payload.command : "",
+          game: payload.game && typeof payload.game === "object" ? payload.game : {},
+        });
+      }
+      return;
+    }
+
     if (data.type === "trailerSources") {
       const requestId = String(data.requestId ?? "");
       const pending = pendingTrailerRequests.get(requestId);
@@ -249,6 +329,62 @@ export function connect(options: ConnectOptions = {}): Connection {
         }, 12_000);
         pendingGameDataRequests.set(requestId, { gameId, resolve, reject, timer });
         post({ type: "request", request: "gameData", gameId, requestId });
+      });
+    },
+    addGameData(gameId, update) {
+      if (!gameId || !state?.games.some((game) => game.id === gameId)) {
+        return Promise.reject(new Error("Game is not available in the current library."));
+      }
+      const requestId = `game-data-write-${++gameDataWriteSequence}`;
+      return new Promise((resolve, reject) => {
+        const timer = window.setTimeout(() => {
+          pendingGameDataRequests.delete(requestId);
+          reject(new Error("Timed out while saving game data."));
+        }, 12_000);
+        pendingGameDataRequests.set(requestId, { gameId, resolve, reject, timer });
+        post({ type: "request", request: "addGameData", gameId, requestId, update });
+      });
+    },
+    getGameLaunch(gameId) {
+      if (!gameId || !state?.games.some((game) => game.id === gameId)) {
+        return Promise.reject(new Error("Game is not available in the current library."));
+      }
+      const requestId = `game-launch-${++gameLaunchRequestSequence}`;
+      return new Promise((resolve, reject) => {
+        const timer = window.setTimeout(() => {
+          pendingGameLaunchRequests.delete(requestId);
+          reject(new Error("Timed out while loading launch configuration."));
+        }, 12_000);
+        pendingGameLaunchRequests.set(requestId, { gameId, resolve, reject, timer });
+        post({ type: "request", request: "gameLaunch", gameId, requestId });
+      });
+    },
+    addGameLaunch(gameId, update) {
+      if (!gameId || !state?.games.some((game) => game.id === gameId)) {
+        return Promise.reject(new Error("Game is not available in the current library."));
+      }
+      const requestId = `game-launch-write-${++gameLaunchRequestSequence}`;
+      return new Promise((resolve, reject) => {
+        const timer = window.setTimeout(() => {
+          pendingGameLaunchRequests.delete(requestId);
+          reject(new Error("Timed out while saving launch configuration."));
+        }, 12_000);
+        pendingGameLaunchRequests.set(requestId, { gameId, resolve, reject, timer });
+        post({ type: "request", request: "addGameLaunch", gameId, requestId, update });
+      });
+    },
+    run(actionID, args = {}) {
+      if (!actionID || !actionID.includes(".")) {
+        return Promise.reject(new Error("Action ID must use <pluginID>.<action>."));
+      }
+      const requestId = `run-${++runRequestSequence}`;
+      return new Promise((resolve, reject) => {
+        const timer = window.setTimeout(() => {
+          pendingRunRequests.delete(requestId);
+          reject(new Error("Timed out while running the plugin action."));
+        }, 30_000);
+        pendingRunRequests.set(requestId, { resolve, reject, timer });
+        post({ type: "run", actionID, args, requestId });
       });
     },
     getTrailerSources(gameId, highQuality = false) {

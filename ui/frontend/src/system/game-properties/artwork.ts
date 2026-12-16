@@ -196,13 +196,14 @@ export function createArtworkController(options: ArtworkControllerOptions): Artw
     }
     const generation = sessionGeneration;
     const field = artworkField;
+    const coreField = field === "cover" ? "cover_image" : field === "background" ? "background_image" : field === "logo" ? "logo_image" : "icon";
     options.setBusy(true);
     status.textContent = t("Applying image…");
     try {
       if (remote) {
-        await Host.ImportGameArtwork(target.id, field, remote.image.url);
+        await Host.ImportGameArtwork(target.id, coreField, remote.image.url);
       } else if (url) {
-        await Host.ImportGameArtwork(target.id, field, url);
+        await Host.ImportGameArtwork(target.id, coreField, url);
       } else if (file) {
         const encoded = await new Promise<string>((resolve, reject) => {
           const reader = new FileReader();
@@ -211,7 +212,7 @@ export function createArtworkController(options: ArtworkControllerOptions): Artw
           reader.readAsDataURL(file);
         });
         if (generation !== sessionGeneration || !options.isCurrent(target)) return;
-        await Host.SaveGameArtwork(target.id, field, encoded);
+        await Host.SaveGameArtwork(target.id, coreField, encoded);
       }
       const updated = await Host.GetGame(target.id);
       if (!updated || !isCurrentSession(target, generation)) return;

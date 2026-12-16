@@ -15,7 +15,7 @@
     <symbol id="toolbar-icon-notices" viewBox="0 0 24 24"><path d="M6 16h12l-2-3V9a4 4 0 0 0-8 0v4Zm4 3h4"/></symbol>
     <symbol id="toolbar-icon-fullscreen" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></symbol>
     <symbol id="toolbar-icon-sort" viewBox="0 0 24 24"><path d="M4 7h10M4 12h7M4 17h4m9-9v10m0 0 3-3m-3 3-3-3"/></symbol>
-    <symbol id="toolbar-icon-favorite" viewBox="0 0 24 24"><path d="m12 4 2.4 5 5.6.7-4 3.9 1 5.6-5-2.7-5 2.7 1-5.6-4-3.9 5.6-.7Z"/></symbol>
+    <symbol id="toolbar-icon-favorite" viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78Z"/></symbol>
     <symbol id="toolbar-icon-check" viewBox="0 0 24 24"><path d="m5 13 4.5 4.5L19 7"/></symbol>
   </svg>
   <div class="shell">
@@ -28,9 +28,9 @@
         </button>
         <div id="system-menu-popover" class="system-menu-popover" hidden>
           <button id="menu-add-game" class="menu-item" type="button" data-tour="add-game">Add game…</button>
-          <button id="menu-scan-local" class="menu-item" type="button">Scan local folder…</button>
           <button id="menu-scan-roms" class="menu-item" type="button">Scan ROM folder…</button>
           <div class="menu-separator"></div>
+          <button id="menu-sync-libraries" class="menu-item" type="button">Sync all libraries</button>
           <button id="menu-metadata" class="menu-item" type="button">Download metadata…</button>
           <button id="menu-plugins" class="menu-item" type="button" data-tour="plugins">Plugins and stores…</button>
           <button id="menu-settings" class="menu-item" type="button" data-tour="settings">Settings…</button>
@@ -111,7 +111,6 @@
             <div class="hero-playbar">
               <div class="hero-primary-actions">
                 <button id="details-play" class="play-button" type="button">▶ PLAY</button>
-                <button id="details-uninstall" class="ghost-button compact danger-button" type="button" hidden>Uninstall</button>
                 <button id="details-trailer-sound" class="ghost-button compact" type="button" hidden>Trailer sound</button>
               </div>
               <dl id="details-action-facts" class="details-stats"></dl>
@@ -209,7 +208,6 @@
         <h2 id="drawer-title">—</h2>
         <div class="drawer-actions">
           <button id="drawer-play" class="play-button" type="button"><span aria-hidden="true">▶</span> Play</button>
-          <button id="drawer-uninstall" class="ghost-button compact danger-button" type="button" hidden>Uninstall</button>
           <button id="drawer-hide" class="ghost-button compact" type="button">Hide</button>
           <button id="drawer-launch-options" class="ghost-button compact" type="button">Properties…</button>
           <button id="drawer-trailer-sound" class="ghost-button compact" type="button" hidden>Trailer sound</button>
@@ -547,7 +545,7 @@
           <label><input type="radio" name="metadata-mode" value="replace"> Replace all</label>
           <p>Fields without a value in the selected sources keep their current values.</p>
         </fieldset>
-        <label class="metadata-auto"><input id="metadata-auto" type="checkbox"> Fetch metadata automatically when importing new games</label>
+        <label class="settings-toggle metadata-auto"><span>Fetch metadata automatically when importing new games</span><input id="metadata-auto" type="checkbox" role="switch"></label>
       </div>
       <footer class="desktop-footer">
         <p id="metadata-status" role="status"></p>
@@ -571,6 +569,7 @@
           <p id="properties-game-meta"></p>
           <span id="properties-runtime-badge" class="runtime-badge" hidden></span>
         </div>
+        <button id="launch-uninstall" type="button" class="ghost-button danger-button properties-uninstall" hidden>Uninstall</button>
       </div>
       <nav class="properties-tabs" role="tablist" aria-label="Property sections">
         <button type="button" role="tab" data-properties-tab="general" aria-current="page">General</button>
@@ -730,39 +729,19 @@
         </section>
 
         <section class="properties-panel" data-properties-panel="launch" role="tabpanel" hidden>
-          <form id="launch-form" class="properties-form">
+          <div class="properties-form">
             <p id="launch-provider" class="dialog-hint"></p>
-            <dl id="launch-runtime" class="desktop-properties" hidden></dl>
-            <fieldset id="launch-local-settings" class="desktop-group">
-              <legend>Compatibility and arguments</legend>
-              <label class="field" for="launch-runner">Compatibility runner
-                <select id="launch-runner"></select>
-              </label>
-              <div class="properties-actions">
-                <button id="launch-proton-download" type="button" class="ghost-button" hidden></button>
-                <button id="launch-runner-refresh" type="button" class="ghost-button" hidden>Check installed runners</button>
-              </div>
-              <p id="launch-recommendation" class="properties-note" hidden></p>
-              <label class="field" for="launch-directory">Working directory
-                <input id="launch-directory" type="text" autocomplete="off">
-              </label>
-              <label class="field" for="launch-arguments">Additional arguments, one per line
-                <textarea id="launch-arguments" rows="3" spellcheck="false"></textarea>
-              </label>
-              <div class="command-preview">
-                <span>Command to run</span>
-                <code id="launch-command">—</code>
-              </div>
-              <p id="launch-runner-hint" class="properties-note"></p>
-            </fieldset>
-            <p id="launch-status" class="properties-status" role="status"></p>
+            <label class="field">Command to run
+              <textarea id="launch-command" rows="3" spellcheck="false" placeholder="gamescope -f -- steam steam://rungameid/678960"></textarea>
+            </label>
+            <small class="launch-command-hint">Runs without a shell. Quotes group arguments; variables, pipes, and Steam's %command% placeholder are not expanded.</small>
             <div class="properties-actions">
-              <button id="launch-steam-properties" type="button" class="ghost-button" hidden>Steam compatibility…</button>
-              <button id="launch-protondb" type="button" class="ghost-button">ProtonDB reports…</button>
-              <button id="launch-save" type="submit" class="primary-button">Save launch options</button>
+              <button type="button" id="launch-reset" class="ghost-button">Restore default</button>
+              <button type="button" id="launch-save" class="primary-button">Save command</button>
             </div>
+            <p id="launch-status" class="properties-status" role="status"></p>
             <div id="plugin-properties-launch" class="plugin-extra-fields" hidden></div>
-          </form>
+          </div>
         </section>
       </div>
     </div>
@@ -834,7 +813,6 @@
         </div>
       </div>
       <p id="manual-error" class="form-error" hidden></p>
-      <button id="manual-scan-folder" class="link-button" type="button">Or scan a folder for games</button>
     </form>
   </dialog>
 

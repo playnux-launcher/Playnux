@@ -29,17 +29,16 @@ function directVideo(raw: string): string {
   }
 }
 
-const steamTrailers = new Map<string, { expires: number; sources: Promise<string[]> }>();
+const trailerSourcesCache = new Map<string, { expires: number; sources: Promise<string[]> }>();
 let preferSound = localStorage.getItem("playnux:trailer-sound") !== "off";
 
-function steamTrailerSources(game: Game, highQuality: boolean): Promise<string[]> {
-  if (game.plugin_id !== "steam") return Promise.resolve([]);
-  const key = `${game.game_id}:${highQuality}`;
-  const cached = steamTrailers.get(key);
+function trailerSources(game: Game, highQuality: boolean): Promise<string[]> {
+  const key = `${game.id}:${highQuality}`;
+  const cached = trailerSourcesCache.get(key);
   if (cached && cached.expires > Date.now()) return cached.sources;
   const sources = Host.GetTrailerSources(game.id, highQuality).then((urls) => (urls ?? []).filter(Boolean))
-    .catch(() => { steamTrailers.delete(key); return []; });
-  steamTrailers.set(key, { expires: Date.now() + 10 * 60_000, sources });
+    .catch(() => { trailerSourcesCache.delete(key); return []; });
+  trailerSourcesCache.set(key, { expires: Date.now() + 10 * 60_000, sources });
   return sources;
 }
 
@@ -86,7 +85,7 @@ export function backgroundTrailer(container: HTMLElement, soundButton: HTMLButto
     const raw = game.trailer_url || "";
     const direct = directVideo(raw);
     const youtube = youtubeID(raw);
-    if (!direct && !youtube && game.plugin_id !== "steam") {
+    if (!direct && !youtube && !game.trailer_url && !game.plugin_id) {
       stop();
       return;
     }
@@ -192,7 +191,7 @@ export function backgroundTrailer(container: HTMLElement, soundButton: HTMLButto
       if (direct) {
         playSources([direct]);
       } else {
-        void steamTrailerSources(game, highQuality).then((urls) => playSources([...new Set(urls)]));
+        void trailerSources(game, highQuality).then((urls) => playSources([...new Set(urls)]));
       }
     }, 650);
     cleanup = () => window.clearTimeout(timer);

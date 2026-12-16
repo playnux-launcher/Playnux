@@ -1,9 +1,10 @@
 import * as Host from "../../../bindings/github.com/playnux/ui/host/host.js";
 import type { Game } from "../../../bindings/github.com/playnux/core/game/models.js";
-import { t } from "../../i18n";
+import { language, t } from "../../i18n";
 import { byId } from "../../components/ui";
 import { pickOne } from "../../components/pick-one";
 import { loadArtworkImage } from "../../shared/artwork-images";
+import { actionOptions } from "../../plugins/action-result";
 import type { PropertiesTab } from "./dirty-state";
 
 export interface GeneralPropertiesOptions {
@@ -85,75 +86,182 @@ export function createGeneralPropertiesController(options: GeneralPropertiesOpti
   async function renderPluginFields(target: Game): Promise<void> {
     const generation = ++fieldsGeneration;
     pluginStatus.textContent = "";
-    Object.values(pluginContainers).forEach((container) => container.replaceChildren());
+    const destinations = new Set([
+      ...Object.values(pluginContainers),
+      ...Array.from(document.querySelectorAll<HTMLElement>("[data-plugin-property-tab]")),
+    ]);
+    destinations.forEach((container) => container.replaceChildren());
     try {
-      const fields = await Host.GetGamePluginProperties(target.id);
+      const [manifests, gameData, failures] = await Promise.all([
+        Host.GetPlugins(),
+        Host.GetGameData(target.id),
+        Host.GetPluginFailures(),
+      ]);
       if (generation !== fieldsGeneration || !options.isCurrent(target)) return;
-      for (const field of fields ?? []) {
-        const destination = pluginContainers[field.tab || "general"] ?? pluginRoot;
+      const disabled = new Set((failures ?? []).map((failure) => failure.plugin_id));
+      const fields = (manifests ?? []).filter((manifest) => !disabled.has(manifest.id)).flatMap((manifest) =>
+        (manifest.gameProperties ?? []).map((property) => ({
+          ...property,
+          plugin_id: manifest.id,
+          plugin_name: manifest.name,
+          translations: manifest.translations,
+          value: gameData?.plugins?.[manifest.id]?.fields?.[property.key],
+        })),
+      );
+      for (const field of fields) {
+        const tab = field.tab || "general";
+        const destination = pluginContainers[tab]
+          ?? Array.from(document.querySelectorAll<HTMLElement>("[data-plugin-property-tab]"))
+            .find((container) => container.dataset.pluginPropertyTab === `${field.plugin_id}:${tab}`)
+          ?? pluginRoot;
         const wrapper = document.createElement("div");
         wrapper.className = "field plugin-property";
         const label = document.createElement("label");
-        label.textContent = `${field.label} · ${field.plugin_name}`;
+        label.textContent = `${pluginText(field, field.label)} · ${field.plugin_name}`;
         wrapper.append(label);
-        if (field.type === "steam_game") {
-          const current = field.value as { app_id?: string; name?: string; image?: string } | undefined;
+        if (field.searchPlugin && field.searchAction && field.type === "select") {
+          const select = document.createElement("select");
+          select.add(new Option(t("Automatic"), ""));
+          const status = document.createElement("small");
+          status.className = "plugin-search-status";
+          status.textContent = t("Loading options…");
+          const fieldsVersion = fieldsGeneration;
+          const saved = field.value as { path?: string; value?: string } | string | undefined;
+          const selectedPath = typeof saved === "string" ? saved : saved?.path ?? saved?.value ?? "";
+          void Host.RunPluginAction(field.searchAction!, { query: "" }).then((result) => {
+            if (fieldsVersion !== fieldsGeneration || !options.isCurrent(target)) return;
+            const candidates = actionOptions(result);
+            const values = new Map<string, unknown>();
+            for (const candidate of candidates) {
+              values.set(candidate.id, candidate.value ?? candidate.id);
+              select.add(new Option(candidate.title, candidate.id));
+            }
+            select.value = selectedPath;
+            status.textContent = candidates.length ? "" : t("No options were found.");
+            select.addEventListener("change", async () => {
+              try {
+                await Host.AddGameData(target.id, {
+                  plugins: { [field.plugin_id]: { fields: { [field.key]: values.get(select.value) ?? "" } } },
+                });
+              } catch (error) {
+                if (fieldsVersion === fieldsGeneration && options.isCurrent(target)) pluginStatus.textContent = options.error(error);
+              }
+            });
+          }).catch((error) => {
+            if (fieldsVersion === fieldsGeneration && options.isCurrent(target)) status.textContent = options.error(error);
+          });
+          wrapper.append(select, status);
+        } else if (field.searchPlugin && field.searchAction) {
+          const saved = field.value as { id?: string; app_id?: string; name?: string; image?: string } | undefined;
+          const current = saved;
           const summary = document.createElement("div");
-          summary.className = "plugin-steam-current";
+          summary.className = "plugin-option-current";
           if (current?.image) {
             const image = document.createElement("img"); image.alt = ""; loadArtworkImage(image, current.image, "icon"); summary.append(image);
           }
           const currentName = document.createElement("span");
-          currentName.textContent = current?.name ? `${current.name} (${current.app_id})` : t("No Steam game linked");
+          currentName.textContent = current?.name ? `${current.name} (${current.app_id ?? current.id ?? ""})` : t("No linked game");
           summary.append(currentName);
           const search = document.createElement("input");
-          search.type = "search"; search.placeholder = t("Search Steam games"); search.value = target.name;
+          search.type = "search"; search.placeholder = t("Search matching games"); search.value = target.name;
           const searchButton = document.createElement("button");
           searchButton.type = "button"; searchButton.className = "ghost-button"; searchButton.textContent = t("Search");
+          const searchStatus = document.createElement("small");
+          searchStatus.className = "plugin-search-status";
+          searchStatus.setAttribute("role", "status");
+          const searchDetails = document.createElement("details");
+          searchDetails.className = "plugin-game-link-tools";
+          const searchSummary = document.createElement("summary");
+          searchSummary.textContent = t("Change linked game");
+          searchDetails.append(searchSummary);
           const fieldsVersion = fieldsGeneration;
           searchButton.addEventListener("click", async () => {
             const request = fieldsGeneration;
             searchButton.disabled = true;
+            searchStatus.textContent = t("Searching…");
             try {
-              const candidates = await Host.SearchSteamApps(search.value.trim());
+              const candidates = actionOptions(await Host.RunPluginAction(field.searchAction!, { query: search.value.trim() }));
               if (request !== fieldsGeneration || !options.isCurrent(target)) return;
-              if (!candidates?.length) {
-                pluginStatus.textContent = t("No Steam games found.");
+              if (!candidates.length) {
+                searchStatus.textContent = t("No matching games found.");
                 return;
               }
+              searchStatus.textContent = "";
               const selected = await pickOne("details", candidates.map((candidate) => ({
-                id: candidate.app_id,
-                title: candidate.name,
-                thumbnailUrl: candidate.image,
-                value: candidate,
+                id: candidate.id,
+                title: candidate.title,
+                thumbnailUrl: candidate.thumbnail,
+                value: candidate.value,
               })));
               if (!selected || request !== fieldsGeneration || !options.isCurrent(target)) return;
-              const candidate = selected.value as typeof candidates[number];
-              await Host.SetGamePluginProperty(target.id, field.plugin_id, field.key, candidate);
+              const candidate = selected.value;
+              await Host.AddGameData(target.id, {
+                plugins: { [field.plugin_id]: { fields: { [field.key]: candidate } } },
+              });
+              if (field.selectAction) {
+                await Host.RunPluginAction(field.selectAction, { game_id: target.id });
+              }
               if (request === fieldsGeneration && fieldsVersion === fieldsGeneration && options.isCurrent(target)) await renderPluginFields(target);
-            } catch (error) { if (request === fieldsGeneration) pluginStatus.textContent = options.error(error); }
+            } catch (error) { if (request === fieldsGeneration) searchStatus.textContent = options.error(error); }
             finally { if (request === fieldsGeneration) searchButton.disabled = false; }
           });
-          wrapper.append(summary, search, searchButton);
+          search.addEventListener("keydown", (event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              searchButton.click();
+            }
+          });
+          searchDetails.append(search, searchButton, searchStatus);
+          wrapper.append(summary, searchDetails);
         } else {
-          const input = document.createElement(field.type === "long_text" ? "textarea" : "input");
+          const input = field.type === "long_text" ? document.createElement("textarea")
+            : field.type === "select" ? document.createElement("select")
+              : document.createElement("input");
           if (input instanceof HTMLInputElement) input.type = field.type === "number" ? "number" : field.type === "date" ? "date" : field.type === "url" ? "url" : "text";
+          if (input instanceof HTMLSelectElement) {
+            for (const option of field.options ?? []) input.add(new Option(pluginText(field, option.label), option.value));
+          }
           input.value = typeof field.value === "string" || typeof field.value === "number" ? String(field.value) : "";
           const fieldsVersion = fieldsGeneration;
           input.addEventListener("change", async () => {
-            try { await Host.SetGamePluginProperty(target.id, field.plugin_id, field.key, input.value); }
+            try {
+              await Host.AddGameData(target.id, {
+                plugins: { [field.plugin_id]: { fields: { [field.key]: input.value } } },
+              });
+            }
             catch (error) {
               if (fieldsVersion === fieldsGeneration && options.isCurrent(target)) pluginStatus.textContent = options.error(error);
             }
           });
-          wrapper.append(input);
+          if (field.type === "path" && input instanceof HTMLInputElement) {
+            const pathRow = document.createElement("div");
+            pathRow.className = "plugin-path-field";
+            const browse = document.createElement("button");
+            browse.type = "button";
+            browse.className = "ghost-button";
+            browse.textContent = t("Browse…");
+            browse.addEventListener("click", async () => {
+              try {
+                const path = await Host.PickGameExecutable();
+                if (!path || fieldsVersion !== fieldsGeneration || !options.isCurrent(target)) return;
+                input.value = path;
+                input.dispatchEvent(new Event("change", { bubbles: true }));
+              } catch (error) {
+                if (fieldsVersion === fieldsGeneration && options.isCurrent(target)) pluginStatus.textContent = options.error(error);
+              }
+            });
+            pathRow.append(input, browse);
+            wrapper.append(pathRow);
+          } else {
+            wrapper.append(input);
+          }
         }
-        if (field.description) { const note = document.createElement("small"); note.textContent = field.description; wrapper.append(note); }
+        if (field.description) { const note = document.createElement("small"); note.textContent = pluginText(field, field.description); wrapper.append(note); }
         destination.append(wrapper);
       }
-      pluginRoot.closest<HTMLElement>(".plugin-game-properties")!.hidden = !(fields ?? []).some((field) => !field.tab || field.tab === "general");
+      pluginRoot.closest<HTMLElement>(".plugin-game-properties")!.hidden = !fields.some((field) => !field.tab || field.tab === "general");
       for (const [tab, container] of Object.entries(pluginContainers)) {
-        if (tab !== "general") container.hidden = !(fields ?? []).some((field) => (field.tab || "general") === tab);
+        if (tab !== "general") container.hidden = !fields.some((field) => (field.tab || "general") === tab);
       }
     } catch (error) {
       if (generation === fieldsGeneration && options.isCurrent(target)) pluginStatus.textContent = options.error(error);
@@ -246,4 +354,8 @@ export function createGeneralPropertiesController(options: GeneralPropertiesOpti
   });
 
   return { render };
+}
+
+function pluginText(field: { translations?: Record<string, Record<string, string | undefined> | null | undefined> | null }, text: string): string {
+  return field.translations?.[language]?.[text] ?? text;
 }

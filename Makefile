@@ -82,7 +82,7 @@ setup:
 build-bindings: check-ui-deps
 	@mkdir -p $(UI_DIR)/frontend/dist
 	@test -n "$$(ls -A $(UI_DIR)/frontend/dist)" || touch $(UI_DIR)/frontend/dist/.gitkeep
-	@cd $(UI_DIR) && $(WAILS) generate bindings -f '-tags gtk3' -ts -i -clean=false .
+	@cd $(UI_DIR) && $(WAILS) generate bindings -f '-tags gtk3' -ts -i -clean=true .
 
 build-frontend: build-bindings
 	@echo "▶ Building frontend assets (Vite/TypeScript)..."
@@ -152,9 +152,18 @@ dev:
 		$(MAKE) -C ../Playnux-Plugins dist; \
 	fi
 	@$(MAKE) build
-	@echo "▶ Launching Playnux in isolated environment (/tmp/playnux-dev)..."
+	@echo "▶ Preparing an isolated database and plugin directory (/tmp/playnux-dev)..."
 	@rm -rf /tmp/playnux-dev
-	@mkdir -p /tmp/playnux-dev/data /tmp/playnux-dev/config /tmp/playnux-dev/cache /tmp/playnux-dev/catalog
+	@mkdir -p /tmp/playnux-dev/plugins /tmp/playnux-dev/catalog
+	@source_db="$${XDG_CONFIG_HOME:-$$HOME/.config}/playnux/playnux.db"; \
+	if [ -f "$$source_db" ]; then \
+		sqlite3 "$$source_db" ".backup '/tmp/playnux-dev/playnux.db'"; \
+		if [ -f "$$source_db.key" ]; then cp -- "$$source_db.key" /tmp/playnux-dev/playnux.db.key; fi; \
+		if [ -d "$${source_db%/*}/artwork" ]; then cp -a "$${source_db%/*}/artwork" /tmp/playnux-dev/artwork; fi; \
+		echo "✓ Isolated database copied from the current profile."; \
+	else \
+		echo "✓ No existing profile found; the isolated database will start empty."; \
+	fi
 	@if [ -d "../Playnux-Plugins/dist" ]; then \
 		python3 "$(UI_DIR)/build/dev-catalog.py" ../Playnux-Plugins/dist /tmp/playnux-dev/catalog; \
 	fi
@@ -162,10 +171,8 @@ dev:
 		SERVER_PID=$$!; \
 		trap "kill $$SERVER_PID 2>/dev/null || true" EXIT; \
 		sleep 0.5; \
-		XDG_DATA_HOME=/tmp/playnux-dev/data \
-		XDG_CONFIG_HOME=/tmp/playnux-dev/config \
-		XDG_CACHE_HOME=/tmp/playnux-dev/cache \
-		PLAYNUX_PLUGIN_DIR=/tmp/playnux-dev/data/playnux/plugins \
+		PLAYNUX_DB_PATH=/tmp/playnux-dev/playnux.db \
+		PLAYNUX_PLUGIN_DIR=/tmp/playnux-dev/plugins \
 		PLAYNUX_CATALOG_URL=http://127.0.0.1:18923/registry.json \
 		sh "$(UI_DIR)/build/linux/run-local.sh" "$(abspath $(BUILD_DIR)/$(APP_NAME))" "$(abspath $(UI_DIR)/build/appicon.png)"
 

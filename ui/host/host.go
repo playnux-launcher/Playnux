@@ -7,6 +7,7 @@ package host
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
@@ -22,8 +23,6 @@ import (
 	emutypes "github.com/playnux/core/emulation/types"
 	gamemodel "github.com/playnux/core/game"
 	"github.com/playnux/core/plugins/api"
-	"github.com/playnux/core/runner/launcher"
-	"github.com/playnux/core/runner/wine"
 	"github.com/playnux/ui/internal/loginbridge"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -288,6 +287,20 @@ func (h *Host) GetGameData(gameID string) (pluginapi.GameData, error) {
 	return h.core.GetGameDataForDisplay(h.appContext(), gameID)
 }
 
+func (h *Host) AddGameData(gameID string, update pluginapi.GameDataUpdate) (pluginapi.GameData, error) {
+	return h.core.AddGameData(h.appContext(), gameID, update)
+}
+
+// GetGameLaunch returns the saved launch configuration without starting the game.
+func (h *Host) GetGameLaunch(gameID string) (pluginapi.GameLaunch, error) {
+	return h.core.GetGameLaunch(h.appContext(), gameID)
+}
+
+// AddGameLaunch updates saved launch configuration without starting the game.
+func (h *Host) AddGameLaunch(gameID string, update pluginapi.GameLaunchUpdate) (pluginapi.GameLaunch, error) {
+	return h.core.AddGameLaunch(h.appContext(), gameID, update)
+}
+
 func (h *Host) GetStores() []system.StoreInfo {
 	return h.core.Stores(h.appContext())
 }
@@ -312,13 +325,16 @@ func (h *Host) ImportInstalledGames(storeID string) ([]*gamemodel.Game, error) {
 	return h.core.ImportInstalled(h.appContext(), storeID)
 }
 
-// ConnectSteamID connects Steam by SteamID64 and imports the local games.
-func (h *Host) ConnectSteamID(steamID string) ([]*gamemodel.Game, error) {
-	return h.core.ConnectAccount(h.appContext(), "steam", steamID)
+// DetectStoreAccountID asks a provider to detect the account already signed in
+// to its local client, when that provider supports account discovery.
+func (h *Host) DetectStoreAccountID(storeID string) (string, error) {
+	return h.core.DetectAccountID(h.appContext(), storeID)
 }
 
-func (h *Host) DetectSteamID() (string, error) {
-	return h.core.DetectAccountID(h.appContext(), "steam")
+// ConnectAccount authenticates a store with a public account ID and imports
+// the library returned by that provider.
+func (h *Host) ConnectAccount(storeID, accountID string) ([]*gamemodel.Game, error) {
+	return h.core.ConnectAccount(h.appContext(), storeID, accountID)
 }
 
 // ListGameCandidates returns local applications that can be added to the library.
@@ -426,22 +442,8 @@ func (h *Host) PickDirectory() (string, error) {
 	return dialog.PromptForSingleSelection()
 }
 
-// ── Local folders ───────────────────────────────────────────────────────────
-
-func (h *Host) GetLocalFolders() []string {
-	return h.core.LocalFolders()
-}
-
 func (h *Host) GetRomFolders() []string {
 	return h.core.RomFolders()
-}
-
-func (h *Host) AddLocalFolder(path string) ([]*gamemodel.Game, error) {
-	return h.core.AddLocalFolder(h.appContext(), path)
-}
-
-func (h *Host) RemoveLocalFolder(path string) ([]*gamemodel.Game, error) {
-	return h.core.RemoveLocalFolder(h.appContext(), path)
 }
 
 func (h *Host) AddRomFolder(path string) ([]*gamemodel.Game, error) {
@@ -513,17 +515,11 @@ func (h *Host) OpenLogin(ctx context.Context, req auth.LoginRequest) (auth.Login
 		return auth.LoginResult{}, fmt.Errorf("empty login URL")
 	}
 	h.mu.RLock()
-	app, parent := h.app, h.window
+	app := h.app
 	h.mu.RUnlock()
 	if app == nil {
 		return auth.LoginResult{}, fmt.Errorf("Wails window is not ready")
 	}
-	if (req.PluginID == "epic" || req.PluginID == "gog" || req.PluginID == "xbox") && parent != nil {
-		if result, err, supported := embeddedStoreLogin(ctx, parent, req); supported {
-			return result, err
-		}
-	}
-
 	reportServer, err := startLoginReportServer()
 	if err != nil {
 		return auth.LoginResult{}, err
@@ -667,6 +663,11 @@ func (h *Host) GetPluginCatalog() (system.PluginCatalog, error) {
 	return h.core.PluginCatalog(h.appContext())
 }
 
+// GetPluginReadme returns the catalog-published Markdown description for one package.
+func (h *Host) GetPluginReadme(id string) (system.PluginReadme, error) {
+	return h.core.PluginReadme(h.appContext(), id)
+}
+
 // InstallPlugin downloads, verifies the SHA-256, and installs a catalog plugin.
 // The plugin starts loading on the next Playnux launch.
 func (h *Host) InstallPlugin(id string) error {
@@ -711,6 +712,12 @@ func (h *Host) SavePluginSettings(id string, values map[string]string) error {
 	return h.core.SavePluginSettings(h.appContext(), id, values)
 }
 
+// RunPluginAction dispatches one namespaced plugin action with structured JSON
+// arguments and returns its structured JSON result.
+func (h *Host) RunPluginAction(actionID string, args json.RawMessage) (json.RawMessage, error) {
+	return h.core.RunPluginAction(h.appContext(), actionID, args)
+}
+
 func (h *Host) ClearPluginSettings(id string) error {
 	return h.core.ClearPluginSettings(h.appContext(), id)
 }
@@ -731,8 +738,8 @@ func (h *Host) SaveGameArtwork(gameID, field, encoded string) error {
 	return h.core.SaveGameArtwork(h.appContext(), gameID, field, encoded)
 }
 
-func (h *Host) ConfigureSteam(accountID, key string, clearKey bool) error {
-	return h.core.ConfigureAccount(h.appContext(), "steam", accountID, key, clearKey)
+func (h *Host) ConfigureAccount(storeID, accountID, key string, clearKey bool) error {
+	return h.core.ConfigureAccount(h.appContext(), storeID, accountID, key, clearKey)
 }
 
 func (h *Host) SearchGoogleImages(query string, transparent bool) ([]artwork.WebImage, error) {
@@ -743,27 +750,12 @@ func (h *Host) ImportGameArtwork(gameID, field, sourceURL string) error {
 	return h.core.ImportGameArtwork(h.appContext(), gameID, field, sourceURL)
 }
 
-func (h *Host) GetLaunchOptions(gameID string) (launcher.Options, error) {
-	ctx := h.appContext()
-	game, err := h.core.GetGame(ctx, gameID)
-	if err != nil {
-		return launcher.Options{}, err
-	}
-	return h.core.LaunchOptions(ctx, game)
+func (h *Host) GetLaunchCommand(gameID string) (pluginapi.LaunchCommand, error) {
+	return h.core.GetLaunchCommand(h.appContext(), gameID)
 }
 
-func (h *Host) SaveLaunchOptions(gameID, directory string, arguments []string, runner, protonPath string) error {
-	return h.core.SaveLaunchOptions(h.appContext(), gameID, directory, arguments, runner, protonPath)
-}
-
-func (h *Host) GetCompatibilityRunners() []wine.Runner {
-	return h.core.CompatibilityRunners(h.appContext())
-}
-
-// GetWindowsExecutable reports the .exe resolved for a game so the properties
-// window can enable the isolated Proton selector only when it is usable.
-func (h *Host) GetWindowsExecutable(gameID string) (string, error) {
-	return h.core.WindowsExecutable(h.appContext(), gameID)
+func (h *Host) SaveLaunchCommand(gameID, command string) error {
+	return h.core.SaveLaunchCommand(h.appContext(), gameID, command)
 }
 
 func (h *Host) SaveGameDetails(gameID string, edit system.GameEdit) (*gamemodel.Game, error) {
@@ -796,28 +788,10 @@ func (h *Host) GetTrailerSources(gameID string, highQuality bool) ([]string, err
 	return h.core.TrailerSources(h.appContext(), gameID, highQuality)
 }
 
-func (h *Host) GetGameRuntime(gameID string) (system.GameRuntime, error) {
-	return h.core.GameRuntime(h.appContext(), gameID)
-}
-
-func (h *Host) SearchSteamApps(query string) ([]system.SteamAppCandidate, error) {
-	ctx, cancel := context.WithTimeout(h.appContext(), 8*time.Second)
-	defer cancel()
-	return h.core.SearchSteamApps(ctx, query)
-}
-
-func (h *Host) GetGamePluginProperties(gameID string) ([]system.GamePluginProperty, error) {
-	return h.core.GamePluginProperties(h.appContext(), gameID)
-}
-
 func (h *Host) GetPluginFailures() []system.PluginFailure {
 	return h.core.PluginFailures()
 }
 
 func (h *Host) EnablePlugin(pluginID string) error {
 	return h.core.EnablePlugin(h.appContext(), pluginID)
-}
-
-func (h *Host) SetGamePluginProperty(gameID, pluginID, key string, value any) error {
-	return h.core.SetGamePluginProperty(h.appContext(), gameID, pluginID, key, value)
 }

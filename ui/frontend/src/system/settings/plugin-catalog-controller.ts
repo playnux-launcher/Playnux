@@ -1,7 +1,9 @@
 import * as Host from "../../../bindings/github.com/playnux/ui/host/host.js";
-import type { CatalogItem } from "../../../bindings/github.com/playnux/core/app/models.js";
+import type { CatalogItem } from "../../../bindings/github.com/playnux/core/api/system/models.js";
+import { openPluginPage } from "../../plugins/plugin-page";
+import { actionMessage } from "../../plugins/action-result";
 import { t } from "../../i18n";
-import { renderEmptyPluginStore, renderInstalledPlugins, renderPluginInfo, renderPluginStore, updateInstalledPluginItem, updatePluginStoreItem, installedPlugins, type CatalogInstallState, type InstalledPlugin, type PluginActions } from "./plugins";
+import { renderEmptyPluginStore, renderInstalledPlugins, renderPluginInfo, renderPluginStore, updateInstalledPluginItem, updatePluginStoreItem, installedPlugins, type CatalogInstallState, type InstalledPlugin, type PluginActions, type PluginReadmeState } from "./plugins";
 import type { NavigationState } from "./nav";
 
 export interface PluginCatalogControllerOptions {
@@ -41,6 +43,7 @@ export function createPluginCatalogController(options: PluginCatalogControllerOp
   let catalogLoaded = false;
   let pluginFailures = new Map<string, string>();
   let detailsPlugin: CatalogItem | null = null;
+  const readmeStates = new Map<string, PluginReadmeState>();
   const installQueue: CatalogItem[] = [];
   const installingIDs = new Set<string>();
   const installStates = new Map<string, { name: string; phase: "waiting" | "installing" | "updating" | "installed" | "failed"; error?: string }>();
@@ -108,6 +111,7 @@ export function createPluginCatalogController(options: PluginCatalogControllerOp
     configure: (plugin) => options.showPanel(plugin.panel, plugin.store),
     open: (item) => {
       detailsPlugin = item;
+      loadReadme(item);
       renderCatalog();
       renderInstalled();
     },
@@ -124,11 +128,47 @@ export function createPluginCatalogController(options: PluginCatalogControllerOp
         await refreshPluginStatus();
       }, installedStatus);
     },
+    runMenuAction: (plugin, action) => {
+      const manifest = options.navigationState().manifests.find((item) => item.id === plugin.id);
+      if (!manifest) return;
+      if (action.screenId) {
+        void openPluginPage(manifest, action.screenId).catch((error) => { installedStatus.textContent = options.error(error); });
+      } else if (action.actionId) {
+        void options.runOperation(async () => {
+          const result = await Host.RunPluginAction(action.actionId!, {});
+          installedStatus.textContent = actionMessage(result, t("Done."));
+        }, installedStatus);
+      }
+    },
   };
+
+  function loadReadme(item: CatalogItem): void {
+    if (!item.readme_url || readmeStates.has(item.id)) {
+      if (!item.readme_url) readmeStates.set(item.id, { status: "missing" });
+      return;
+    }
+    readmeStates.set(item.id, { status: "loading" });
+    void Host.GetPluginReadme(item.id).then((result) => {
+      readmeStates.set(item.id, result.markdown
+        ? { status: "ready", markdown: result.markdown, baseURL: result.base_url }
+        : { status: "missing" });
+      if (detailsPlugin?.id === item.id) {
+        renderCatalog();
+        renderInstalled();
+      }
+    }).catch(() => {
+      readmeStates.set(item.id, { status: "failed" });
+      if (detailsPlugin?.id === item.id) {
+        renderCatalog();
+        renderInstalled();
+      }
+    });
+  }
 
   function renderCatalog(): void {
     if (detailsPlugin) {
-      renderPluginInfo(catalogList, detailsPlugin, actions, installState(detailsPlugin));
+      loadReadme(detailsPlugin);
+      renderPluginInfo(catalogList, detailsPlugin, actions, installState(detailsPlugin), readmeStates.get(detailsPlugin.id));
       catalogStatus.textContent = "";
       return;
     }
@@ -146,7 +186,8 @@ export function createPluginCatalogController(options: PluginCatalogControllerOp
     const state = installState(item);
     if (detailsPlugin?.id === item.id) {
       detailsPlugin = item;
-      renderPluginInfo(catalogList, item, actions, state);
+      loadReadme(item);
+      renderPluginInfo(catalogList, item, actions, state, readmeStates.get(item.id));
       return;
     }
     updatePluginStoreItem(catalogList, item, actions, state);
@@ -164,7 +205,7 @@ export function createPluginCatalogController(options: PluginCatalogControllerOp
       failure: pluginFailures.get(plugin.id),
       queueState: plugin.item ? installState(plugin.item) : undefined,
     }));
-    if (detailsPlugin) renderPluginInfo(installedList, detailsPlugin, actions);
+    if (detailsPlugin) renderPluginInfo(installedList, detailsPlugin, actions, undefined, readmeStates.get(detailsPlugin.id));
     else renderInstalledPlugins(installedList, plugins, actions);
     installedStatus.textContent = plugins.some((plugin) => !plugin.loaded)
       ? t("Plugins marked “Restart to load” are installed; their code starts with the next Playnux launch.")

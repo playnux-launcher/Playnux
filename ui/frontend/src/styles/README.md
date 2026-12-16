@@ -41,7 +41,6 @@ The screen decides the context; a theme name is not a screen.
 | `sidebar.css` | Game list: rows, thumbnails, selected state, resize handle. |
 | `details.css` | Hero: artwork, trailer, logo, title, actions, placeholder. |
 | `game-info.css` | Game information block: synopsis, facts, tags. |
-| `compatibility.css` | ProtonDB and anti-cheat chips and tooltips. |
 | `grid.css` | Grid container, library header and tools, empty state, skeletons. |
 | `cards.css` | One card: cover, play overlay, title block. |
 | `drawer.css` | The game drawer. |

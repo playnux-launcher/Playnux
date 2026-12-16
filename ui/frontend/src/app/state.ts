@@ -9,7 +9,7 @@
  */
 
 import type { Game } from "../../bindings/github.com/playnux/core/game/models.js";
-import type { StoreInfo } from "../../bindings/github.com/playnux/core/app/models.js";
+import type { StoreInfo } from "../../bindings/github.com/playnux/core/api/system/models.js";
 import { DEFAULT_UI_SETTINGS, type UISettingsLike } from "../theme/appearance";
 import { canLaunch, launchBlockReason } from "../shared/format";
 

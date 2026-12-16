@@ -334,8 +334,6 @@ export async function call(method: string, ...args: unknown[]): Promise<unknown>
       if (index === 2) throw new Error("The game-data request failed in the preview.");
       return gameDataPayload(index);
     }
-    case "GetGameRuntime":
-    case "GetLaunchOptions": return {};
     case "LaunchGame": {
       const game = (await library).find((entry) => entry.id === args[0]);
       if (!game) throw new Error("Game not found in the preview library.");
@@ -365,9 +363,7 @@ export async function call(method: string, ...args: unknown[]): Promise<unknown>
       return;
     case "DownloadGameMetadata": return (await library).find((game) => game.id === args[0]) ?? null;
     case "GetTrailerSources":
-    case "GetCompatibilityRunners":
     case "LocalApps":
-    case "GetLocalFolders":
     case "GetRomFolders":
     case "GetEmulators":
     case "GetEmulationFolderProfiles": return [];

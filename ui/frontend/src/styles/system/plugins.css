@@ -104,6 +104,7 @@
 .plugin-catalog-origin, .plugin-catalog-description { display: block; color: var(--system-muted); font-size: .78rem; }
 .plugin-catalog-info p { margin: .25rem 0 0; color: var(--system-muted); font-size: .85rem; }
 .plugin-catalog-actions { flex: 0 0 auto; margin: 0; }
+.plugin-action-buttons { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
 .plugin-card-open {
   display: grid;
   align-content: start;
@@ -142,6 +143,20 @@ button.plugin-card-open:hover strong { text-decoration: underline; }
 .plugin-details-description { margin: .6rem 0 0; color: var(--system-text); line-height: 1.55; }
 .plugin-details-properties { margin-top: .8rem; }
 .plugin-details-properties a { color: inherit; }
+.plugin-readme { margin-top: 1.1rem; padding-top: 1rem; border-top: 1px solid var(--system-border); color: var(--system-text); }
+.plugin-readme h5 { margin: 0 0 .75rem; color: var(--system-text-strong); font-size: 1rem; }
+.plugin-readme-status { color: var(--system-muted); }
+.plugin-readme-content { max-width: 72ch; line-height: 1.65; overflow-wrap: anywhere; }
+.plugin-readme-content h2, .plugin-readme-content h3, .plugin-readme-content h4, .plugin-readme-content h5 { margin: 1.2rem 0 .45rem; color: var(--system-text-strong); }
+.plugin-readme-content p, .plugin-readme-content ul, .plugin-readme-content ol, .plugin-readme-content blockquote, .plugin-readme-content pre { margin: .5rem 0 .9rem; }
+.plugin-readme-content img { display: block; max-width: 100%; max-height: 32rem; object-fit: contain; margin: .8rem auto; border-radius: var(--system-radius, .35rem); cursor: zoom-in; }
+.plugin-readme-content a { color: var(--system-accent); }
+.plugin-readme-content pre { overflow: auto; padding: .8rem; background: var(--system-surface-raised); border-radius: var(--system-radius, .35rem); }
+.plugin-readme-table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; margin: .8rem 0; }
+.plugin-readme-table th, .plugin-readme-table td { padding: .45rem .65rem; border: 1px solid var(--system-border); text-align: left; }
+.plugin-readme-table th { color: var(--system-text-strong); background: var(--system-surface-raised); }
+.plugin-readme-content code { font-family: var(--font-mono, monospace); }
+.plugin-readme-content blockquote { padding-left: .8rem; border-left: 2px solid var(--system-accent); color: var(--system-muted); }
 
 /* A plugin screen describes its fields; this builds the form. */
 .plugin-description {
@@ -152,6 +167,9 @@ button.plugin-card-open:hover strong { text-decoration: underline; }
   line-height: 1.6;
 }
 .plugin-settings-fields { display: grid; grid-template-columns: 1fr; gap: 14px; }
+.plugin-screen-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 10px; }
+.plugin-screen-tabs > button[aria-selected="true"] { color: var(--system-text-strong); background: var(--system-hover); }
+.plugin-screen-tab { margin: 0 0 12px; }
 .plugin-setting { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 6px 16px; }
 .plugin-setting > label { color: var(--system-text); font-size: .75rem; }
 .plugin-setting > .plugin-field-help { grid-column: 2; margin: 0; color: var(--system-muted); font-size: var(--font-xs); line-height: 1.45; }
@@ -259,3 +277,30 @@ button.plugin-card-open:hover strong { text-decoration: underline; }
 .plugin-failure-item button { justify-self: start; }
 .plugin-failure-item .plugin-failure-close { position: absolute; top: .35rem; right: .45rem; justify-self: auto; padding: .15rem .4rem; border: 0; background: transparent; color: var(--system-muted); font-size: 1.2rem; }
 .plugin-failure-item .plugin-failure-close:hover, .plugin-failure-item .plugin-failure-close:focus-visible { color: var(--system-text-strong); }
+.plugin-page-dialog {
+  width: min(900px, 88vw);
+  height: min(680px, 84vh);
+  padding: 0;
+  overflow: hidden;
+  color: var(--system-text, var(--text));
+  background: var(--system-surface, var(--panel-strong));
+  border: 1px solid var(--system-border, var(--border));
+  border-radius: var(--radius-lg, 8px);
+}
+.plugin-page-dialog::backdrop { background: var(--overlay); }
+.plugin-page-dialog .dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 3.5rem;
+  padding: .65rem 1rem;
+  border-bottom: 1px solid var(--system-border, var(--border));
+}
+.plugin-page-dialog .dialog-header h2 { margin: 0; font: inherit; font-weight: 700; color: var(--system-text-strong, var(--bright)); }
+.plugin-page-frame { display: block; width: 100%; height: calc(100% - 3.5rem); border: 0; background: transparent; }
+.plugin-open-screen { margin: .5rem 0; }
+.plugin-settings-page-frame { display: block; width: 100%; height: 26rem; border: 1px solid var(--system-border, var(--border)); border-radius: var(--radius, 6px); background: transparent; }
+.plugin-setting-checklist { display: grid; gap: .35rem; padding: .55rem; border: 1px solid var(--system-border, var(--border)); border-radius: var(--radius, 6px); background: var(--system-surface, var(--panel)); }
+.plugin-setting-checklist-item { display: flex; align-items: center; gap: .55rem; min-height: var(--control-height, 2.15rem); color: var(--system-text, var(--text)); }
+.manual-plugin-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin: .35rem 0 .75rem; }
