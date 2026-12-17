@@ -91,6 +91,16 @@ func (r Registry) Validate() error {
 
 // Validate checks one entry.
 func (e RegistryEntry) Validate() error {
+	return e.validate(false)
+}
+
+// ValidateUnsigned checks one entry without requiring an Ed25519 signature
+// (used only for local loopback development catalogs).
+func (e RegistryEntry) ValidateUnsigned() error {
+	return e.validate(true)
+}
+
+func (e RegistryEntry) validate(allowUnsigned bool) error {
 	if !idPattern.MatchString(e.ID) {
 		return fmt.Errorf("invalid id %q", e.ID)
 	}
@@ -109,7 +119,7 @@ func (e RegistryEntry) Validate() error {
 	if !shaPattern.MatchString(e.SHA256) {
 		return fmt.Errorf("%s: sha256 must be 64 lowercase hex characters", e.ID)
 	}
-	if !validSignature(e.Signature) {
+	if !allowUnsigned && !validSignature(e.Signature) {
 		return fmt.Errorf("%s: signature must be a 64-byte base64 Ed25519 signature", e.ID)
 	}
 	if e.KeyID != "" && !keyIDPattern.MatchString(e.KeyID) {

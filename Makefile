@@ -184,6 +184,7 @@ dev:
 		PLAYNUX_DB_PATH=/tmp/playnux-dev/playnux.db \
 		PLAYNUX_PLUGIN_DIR=/tmp/playnux-dev/plugins \
 		PLAYNUX_CATALOG_URL=http://127.0.0.1:18923/registry.json \
+		PLAYNUX_DEV_UNSIGNED_CATALOG=1 \
 		sh "$(UI_DIR)/build/linux/run-local.sh" "$(abspath $(BUILD_DIR)/$(APP_NAME))" "$(abspath $(UI_DIR)/build/appicon.png)"
 
 # ── Clean ───────────────────────────────────────────────────────────────────

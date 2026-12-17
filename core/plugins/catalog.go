@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -232,15 +233,21 @@ func (s CatalogService) Install(ctx context.Context, id string) error {
 		return fmt.Errorf("create plugins folder: %w", err)
 	}
 	var artifact []byte
-	if len(s.Keys) > 0 {
-		artifact, err = catalog.DownloadWithKeys(ctx, s.httpClient(), entry, s.Keys)
+	var installedEntry *catalog.RegistryEntry
+	if isUnsignedDevCatalog(s.catalogEndpoint()) && entry.Signature == "" {
+		artifact, err = catalog.DownloadUnsigned(ctx, s.httpClient(), entry)
 	} else {
-		artifact, err = catalog.Download(ctx, s.httpClient(), entry)
+		installedEntry = &entry
+		if len(s.Keys) > 0 {
+			artifact, err = catalog.DownloadWithKeys(ctx, s.httpClient(), entry, s.Keys)
+		} else {
+			artifact, err = catalog.Download(ctx, s.httpClient(), entry)
+		}
 	}
 	if err != nil {
 		return err
 	}
-	return installPackage(dir, artifact, entry.ID, entry.Version, &entry, s.themeDir)
+	return installPackage(dir, artifact, entry.ID, entry.Version, installedEntry, s.themeDir)
 }
 
 func (s CatalogService) InstallPackage(source string) error {
@@ -318,11 +325,28 @@ func (s CatalogService) Remove(ctx context.Context, id string) error {
 	return fmt.Errorf("plugin %q is not installed", id)
 }
 
-func (s CatalogService) fetchRegistry(ctx context.Context) (catalog.Registry, error) {
+func (s CatalogService) catalogEndpoint() string {
 	endpoint := strings.TrimSpace(os.Getenv("PLAYNUX_CATALOG_URL"))
 	if endpoint == "" {
-		endpoint = defaultCatalogURL
+		return defaultCatalogURL
 	}
+	return endpoint
+}
+
+func isUnsignedDevCatalog(endpoint string) bool {
+	if os.Getenv("PLAYNUX_DEV_UNSIGNED_CATALOG") != "1" {
+		return false
+	}
+	parsed, err := url.Parse(endpoint)
+	if err != nil || parsed.Scheme != "http" {
+		return false
+	}
+	host := parsed.Hostname()
+	return host == "127.0.0.1" || host == "localhost" || host == "::1"
+}
+
+func (s CatalogService) fetchRegistry(ctx context.Context) (catalog.Registry, error) {
+	endpoint := s.catalogEndpoint()
 	ctx, cancel := context.WithTimeout(ctx, catalogRequestLimit)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
@@ -351,6 +375,19 @@ func (s CatalogService) fetchRegistry(ctx context.Context) (catalog.Registry, er
 	var registry catalog.Registry
 	if err := json.Unmarshal(data, &registry); err != nil {
 		return catalog.Registry{}, fmt.Errorf("catalog: invalid JSON: %w", err)
+	}
+	if isUnsignedDevCatalog(endpoint) {
+		seen := make(map[string]bool, len(registry.Entries))
+		for index, entry := range registry.Entries {
+			if err := entry.ValidateUnsigned(); err != nil {
+				return catalog.Registry{}, fmt.Errorf("catalog: entries[%d]: %w", index, err)
+			}
+			if seen[entry.ID] {
+				return catalog.Registry{}, fmt.Errorf("catalog: duplicate id %q", entry.ID)
+			}
+			seen[entry.ID] = true
+		}
+		return registry, nil
 	}
 	if err := registry.Validate(); err != nil {
 		return catalog.Registry{}, err

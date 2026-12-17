@@ -42,6 +42,33 @@ func DownloadWithKeys(ctx context.Context, client *http.Client, entry RegistryEn
 	if err := entry.Validate(); err != nil {
 		return nil, err
 	}
+	data, err := downloadBytes(ctx, client, entry)
+	if err != nil {
+		return nil, err
+	}
+	if err := VerifyWithKeys(entry, data, keys); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+// DownloadUnsigned fetches and SHA-256-verifies an unsigned local dev entry.
+func DownloadUnsigned(ctx context.Context, client *http.Client, entry RegistryEntry) ([]byte, error) {
+	if err := entry.ValidateUnsigned(); err != nil {
+		return nil, err
+	}
+	data, err := downloadBytes(ctx, client, entry)
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(data)
+	if !strings.EqualFold(hex.EncodeToString(sum[:]), entry.SHA256) {
+		return nil, fmt.Errorf("catalog: the artifact for %s does not match the approved SHA-256", entry.ID)
+	}
+	return data, nil
+}
+
+func downloadBytes(ctx context.Context, client *http.Client, entry RegistryEntry) ([]byte, error) {
 	if client == nil {
 		client = &http.Client{Timeout: 2 * time.Minute}
 	}
@@ -66,9 +93,6 @@ func DownloadWithKeys(ctx context.Context, client *http.Client, entry RegistryEn
 	}
 	if len(data) > MaxArtifactSize {
 		return nil, fmt.Errorf("catalog: the artifact for %s exceeds %d bytes", entry.ID, MaxArtifactSize)
-	}
-	if err := VerifyWithKeys(entry, data, keys); err != nil {
-		return nil, err
 	}
 	return data, nil
 }
