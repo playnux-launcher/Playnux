@@ -23,7 +23,7 @@ Playnux was written from scratch. Playnite's source code was consulted as a refe
 
 ## Features
 
-- **Stores:** Steam, Epic Games, GOG, and Xbox integrations. Xbox games are imported into the library; launching them natively on Linux is not supported.
+- **Stores:** Steam, Epic Games, and GOG integrations.
 - **More sources:** Linux shortcuts, Flatpak games, and ROMs
 - **Emulators:** detects supported emulators and launches ROMs through them
 - **Compatibility:** ProtonDB reports, anti-cheat status for PC games, and the best Proton version suggested for each game
@@ -92,6 +92,8 @@ English is the default. Choose **Settings → Appearance and performance → Lan
 Playnux runs entirely on your machine. Your library and preferences are stored locally. Store logins are used only to connect to the stores from your own computer and are never shared with anyone.
 
 Playnux contacts external services only to fetch game metadata, artwork, and compatibility reports (IGDB, SteamGridDB, and ProtonDB).
+
+Store sessions are encrypted with AES-256-GCM. The local encryption key is stored in the operating system keyring (Secret Service/KWallet on Linux, Credential Manager on Windows, Keychain on macOS). If no keyring is available, Playnux falls back to the legacy `playnux.db.key` file with `0600` permissions; existing key files are migrated to the keyring when it becomes available, preserving saved sessions. If encrypted sessions exist but their key is unavailable, Playnux refuses to create a replacement key. Catalog packages are signed with Ed25519 over their id, version, and SHA-256. New catalog installs retain the signed archive and compare the installed `.so` with its signed copy before loading it. Older catalog installs without a retained archive keep working until reinstalled, but receive only the sidecar signature check.
 
 ## Build from source
 

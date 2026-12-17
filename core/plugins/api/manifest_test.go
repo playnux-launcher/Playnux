@@ -37,6 +37,65 @@ func TestManifestValidateAcceptsCompleteManifest(t *testing.T) {
 	}
 }
 
+func TestManifestValidateAcceptsPluginScreensPropertiesAndMenus(t *testing.T) {
+	manifest := validManifest()
+	manifest.Settings = nil
+	manifest.Screens = []PluginScreen{
+		{ID: "settings", Title: "Settings", Tabs: []PluginTab{{
+			ID: "general", Title: "General",
+			Fields: []SettingField{{Key: "sources", Label: "Sources", Type: SettingMultiSelect,
+				Options: []SettingOption{{Value: "one", Label: "One"}}}},
+		}}},
+		{ID: "achievements", Title: "Achievements", Page: "pages/achievements.html", GameScoped: true,
+			Actions: []UIAction{{ID: "meta-protondb.refresh-achievements", Label: "Refresh", Type: "plugin"}}},
+		{ID: "status", Title: "Status", Page: "pages/status.html"},
+	}
+	manifest.PropertyTabs = []GamePropertyTab{{ID: "protondb", Title: "ProtonDB"}}
+	manifest.GameProperties = []GamePropertyField{{Key: "steam_app", Label: "Steam game", Type: "option", Tab: "protondb"}}
+	manifest.MenuActions = []MenuAction{
+		{ID: "plugin-status", Label: "Status", Location: "installed_plugin", ScreenID: "status"},
+		{ID: "achievements-menu", Label: "Achievements", Location: "game_context", ScreenID: "achievements"},
+		{ID: "refresh-menu", Label: "Refresh achievements", Location: "game_dropdown", ActionID: "meta-protondb.refresh-achievements"},
+	}
+	if err := manifest.Validate(); err != nil {
+		t.Fatalf("valid plugin UI manifest rejected: %v", err)
+	}
+}
+
+func TestManifestValidateAcceptsAndRejectsGamePropertySourceScope(t *testing.T) {
+	manifest := validManifest()
+	manifest.PropertyTabs = []GamePropertyTab{{ID: "compatibility", Title: "Compatibility", SourceID: "steam"}}
+	if err := manifest.Validate(); err != nil {
+		t.Fatalf("valid source scope rejected: %v", err)
+	}
+	manifest.PropertyTabs[0].SourceID = "Steam games"
+	if err := manifest.Validate(); !errors.Is(err, ErrInvalidManifest) {
+		t.Fatalf("invalid source scope accepted: %v", err)
+	}
+}
+
+func TestManifestValidateRejectsUnnamespacedActions(t *testing.T) {
+	manifest := validManifest()
+	manifest.Screens = []PluginScreen{{ID: "settings", Title: "Settings", Page: "pages/settings.html",
+		Actions: []UIAction{{ID: "refresh", Label: "Refresh", Type: "plugin"}}}}
+	if err := manifest.Validate(); !errors.Is(err, ErrInvalidManifest) {
+		t.Fatalf("unnamespaced action accepted: %v", err)
+	}
+	manifest.Screens[0].Actions[0].ID = "meta-protondb.refresh"
+	if err := manifest.Validate(); err != nil {
+		t.Fatalf("namespaced action rejected: %v", err)
+	}
+}
+
+func TestManifestValidateRejectsInvalidPluginMenuTargets(t *testing.T) {
+	manifest := validManifest()
+	manifest.Screens = []PluginScreen{{ID: "settings", Title: "Settings", Page: "pages/settings.html"}}
+	manifest.MenuActions = []MenuAction{{ID: "broken", Label: "Broken", Location: "game_context", ScreenID: "settings"}}
+	if err := manifest.Validate(); !errors.Is(err, ErrInvalidManifest) || !strings.Contains(err.Error(), "game-scoped") {
+		t.Fatalf("error = %v, expected game-scoped validation", err)
+	}
+}
+
 func TestManifestValidateRejectsDeclarationErrors(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -146,5 +205,46 @@ func TestManifestValidateRejectsStyleOnOtherKinds(t *testing.T) {
 		if err := manifest.Validate(); !errors.Is(err, ErrInvalidManifest) || !strings.Contains(err.Error(), "not a theme") {
 			t.Fatalf("error = %v, expected a not-a-theme error", err)
 		}
+	}
+}
+
+func TestManifestValidatePageAssetRules(t *testing.T) {
+	manifest := validManifest()
+	manifest.Screens = []PluginScreen{{ID: "status", Title: "Status", Page: "pages/status.html"}}
+	if err := manifest.Validate(); err != nil {
+		t.Fatalf("valid page screen rejected: %v", err)
+	}
+	for _, page := range []string{"../status.html", "/pages/status.html", "pages\\status.html", "pages/status.js", ".hidden.html", "pages//status.html"} {
+		manifest.Screens[0].Page = page
+		if err := manifest.Validate(); !errors.Is(err, ErrInvalidManifest) {
+			t.Errorf("page path %q accepted: %v", page, err)
+		}
+	}
+	manifest.Screens[0].Page = "pages/status.html"
+	manifest.Screens[0].Tabs = []PluginTab{{ID: "general", Title: "General"}}
+	if err := manifest.Validate(); !errors.Is(err, ErrInvalidManifest) {
+		t.Fatalf("page screen with generated tabs accepted: %v", err)
+	}
+	manifest.Screens[0].Tabs = nil
+	manifest.MenuActions = []MenuAction{{ID: "open", Label: "Open", Location: "installed_plugin", ScreenID: "status"}}
+	if err := manifest.Validate(); err != nil {
+		t.Fatalf("menu opening page screen rejected: %v", err)
+	}
+	manifest.Screens = []PluginScreen{{ID: "plain", Title: "Plain"}}
+	manifest.MenuActions = []MenuAction{{ID: "open", Label: "Open", Location: "installed_plugin", ScreenID: "plain"}}
+	if err := manifest.Validate(); !errors.Is(err, ErrInvalidManifest) {
+		t.Fatalf("menu opening screen without page accepted: %v", err)
+	}
+}
+
+func TestManifestValidateGamePropertyPageTab(t *testing.T) {
+	manifest := validManifest()
+	manifest.PropertyTabs = []GamePropertyTab{{ID: "achievements", Title: "Achievements", Page: "pages/achievements.html"}}
+	if err := manifest.Validate(); err != nil {
+		t.Fatalf("page property tab rejected: %v", err)
+	}
+	manifest.GameProperties = []GamePropertyField{{Key: "count", Label: "Count", Type: "text", Tab: "achievements"}}
+	if err := manifest.Validate(); !errors.Is(err, ErrInvalidManifest) {
+		t.Fatalf("game property targeting page tab accepted: %v", err)
 	}
 }

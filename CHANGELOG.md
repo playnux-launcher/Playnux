@@ -29,6 +29,11 @@
 - Migrate official plugins, theme consumers, SDK examples, and developer docs
   to the shared API. Image values remain URL or path references and are loaded
   separately.
+- Remove hardcoded plugin-specific branches from the Core and frontend, unifying
+  plugin actions (`RunPluginAction`) and plugin-owned HTML pages (`/plugin-page/`).
+- Move store login and session management to plugins (`Login`, `UseCredentials`,
+  `ListOwnedGames`, `UpdatedCredentials`, `OAuthRefreshSpec`) with keyring-backed
+  AES-GCM session encryption (`go-keyring`) and Ed25519 package signature checks.
 
 ## 0.2.2-alpha — Alpha
 
