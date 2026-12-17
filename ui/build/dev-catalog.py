@@ -58,27 +58,33 @@ def main():
 
     entries = []
     seen_ids = set()
-    for name in sorted(os.listdir(packages_dir)):
-        path = os.path.join(packages_dir, name)
-        if os.path.isfile(path) and name.endswith(".zip"):
-            readme_name = ""
-            with zipfile.ZipFile(path, "r") as bundle:
-                names = bundle.namelist()
-                if "plugin.json" not in names:
-                    continue
-                manifest = json.loads(bundle.read("plugin.json"))
-                if "README.md" in names:
-                    readme_name = f"{manifest['id']}.README.md"
-                    with open(os.path.join(catalog_dir, readme_name), "wb") as out:
-                        out.write(bundle.read("README.md"))
-            archive = os.path.join(catalog_dir, name)
-            shutil.copy2(path, archive)
-            seen_ids.add(manifest["id"])
-            entries.append(catalog_entry(manifest, archive, readme_name))
-            continue
+    names = sorted(os.listdir(packages_dir))
+    zip_names = [n for n in names if os.path.isfile(os.path.join(packages_dir, n)) and n.endswith(".zip")]
+    dir_names = [n for n in names if os.path.isdir(os.path.join(packages_dir, n))]
 
+    for name in zip_names:
+        path = os.path.join(packages_dir, name)
+        readme_name = ""
+        with zipfile.ZipFile(path, "r") as bundle:
+            bundle_names = bundle.namelist()
+            if "plugin.json" not in bundle_names:
+                continue
+            manifest = json.loads(bundle.read("plugin.json"))
+            if manifest["id"] in seen_ids:
+                continue
+            if "README.md" in bundle_names:
+                readme_name = f"{manifest['id']}.README.md"
+                with open(os.path.join(catalog_dir, readme_name), "wb") as out:
+                    out.write(bundle.read("README.md"))
+        archive = os.path.join(catalog_dir, name)
+        shutil.copy2(path, archive)
+        seen_ids.add(manifest["id"])
+        entries.append(catalog_entry(manifest, archive, readme_name))
+
+    for name in dir_names:
+        path = os.path.join(packages_dir, name)
         manifest_path = os.path.join(path, "plugin.json")
-        if not (os.path.isdir(path) and os.path.exists(manifest_path)):
+        if not os.path.exists(manifest_path):
             continue
         with open(manifest_path) as source:
             manifest = json.load(source)
