@@ -3,14 +3,16 @@
 
 Usage: dev-catalog.py <packages-dir> <catalog-dir>
 
-Every folder in packages-dir is a plugin or theme package: plugin.json plus
-plugin.so or the declared frontend assets. The script zips each package and writes a
-registry.json that points at the local HTTP server started by the Makefile.
+Reads either release `.zip` archives (`make release`) or unpacked `<id>/`
+package folders (`plugin.json` + `plugin.so`/assets), copies or zips each
+package into `<catalog-dir>`, and writes `registry.json` pointing at the local
+HTTP server started by the Makefile.
 """
 
 import hashlib
 import json
 import os
+import shutil
 import sys
 import zipfile
 
@@ -52,18 +54,33 @@ def main():
     os.makedirs(catalog_dir, exist_ok=True)
 
     entries = []
+    seen_ids = set()
     for name in sorted(os.listdir(packages_dir)):
-        directory = os.path.join(packages_dir, name)
-        manifest_path = os.path.join(directory, "plugin.json")
-        if not (os.path.isdir(directory) and os.path.exists(manifest_path)):
+        path = os.path.join(packages_dir, name)
+        if os.path.isfile(path) and name.endswith(".zip"):
+            with zipfile.ZipFile(path, "r") as bundle:
+                if "plugin.json" not in bundle.namelist():
+                    continue
+                manifest = json.loads(bundle.read("plugin.json"))
+            archive = os.path.join(catalog_dir, name)
+            shutil.copy2(path, archive)
+            seen_ids.add(manifest["id"])
+            entries.append(catalog_entry(packages_dir, manifest, archive))
+            continue
+
+        manifest_path = os.path.join(path, "plugin.json")
+        if not (os.path.isdir(path) and os.path.exists(manifest_path)):
             continue
         with open(manifest_path) as source:
             manifest = json.load(source)
+        if manifest["id"] in seen_ids:
+            continue
         archive = os.path.join(catalog_dir, f"{name}-{manifest['version']}.zip")
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as bundle:
-            for path, file_name in package_files(directory):
-                bundle.write(path, file_name)
-        entries.append(catalog_entry(directory, manifest, archive))
+            for item_path, file_name in package_files(path):
+                bundle.write(item_path, file_name)
+        seen_ids.add(manifest["id"])
+        entries.append(catalog_entry(path, manifest, archive))
 
     with open(os.path.join(catalog_dir, "registry.json"), "w") as output:
         json.dump({"schemaVersion": 1, "entries": entries}, output, indent=2)

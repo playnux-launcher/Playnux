@@ -45,6 +45,17 @@ if [ ! -f "$app/.managed" ] && { [ -e "$binary" ] || [ -e "$desktop" ] || [ -e "
 fi
 
 source_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+if command -v ldd >/dev/null 2>&1; then
+    missing=$(ldd "$source_dir/playnux" 2>/dev/null | awk '/not found/ { printf "%s ", $1 }')
+    if [ -n "$missing" ]; then
+        printf 'Missing required system libraries: %s\n' "$missing" >&2
+        printf '%s\n' 'Install GTK3, WebKitGTK 4.1, and libX11 for your distribution:' >&2
+        printf '%s\n' '  Debian/Ubuntu: sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0 libx11-6' >&2
+        printf '%s\n' '  Fedora/Nobara: sudo dnf install gtk3 webkit2gtk4.1 libX11' >&2
+        printf '%s\n' '  Arch Linux:    sudo pacman -S gtk3 webkit2gtk-4.1 libx11' >&2
+        exit 1
+    fi
+fi
 version=$("$source_dir/playnux" --version)
 case "$version" in
     'Playnux '*) ;;

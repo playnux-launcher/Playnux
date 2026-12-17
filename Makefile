@@ -149,13 +149,16 @@ dev-isolated: dev
 dev:
 	@if [ -d "../Playnux-Plugins" ]; then \
 		echo "▶ Building external plugins (../Playnux-Plugins)..."; \
-		$(MAKE) -C ../Playnux-Plugins dist; \
+		$(MAKE) -C ../Playnux-Plugins release CORE_DIR="$(abspath $(CORE_DIR))"; \
 	fi
 	@$(MAKE) build
 	@echo "▶ Preparing an isolated database and plugin directory (/tmp/playnux-dev)..."
 	@rm -rf /tmp/playnux-dev
 	@mkdir -p /tmp/playnux-dev/plugins /tmp/playnux-dev/catalog
-	@source_db="$${XDG_CONFIG_HOME:-$$HOME/.config}/playnux/playnux.db"; \
+	@source_db="$${XDG_DATA_HOME:-$$HOME/.local/share}/playnux/playnux.db"; \
+	if [ ! -f "$$source_db" ]; then \
+		source_db="$${XDG_CONFIG_HOME:-$$HOME/.config}/playnux/playnux.db"; \
+	fi; \
 	if [ -f "$$source_db" ]; then \
 		sqlite3 "$$source_db" ".backup '/tmp/playnux-dev/playnux.db'"; \
 		if [ -f "$$source_db.key" ]; then cp -- "$$source_db.key" /tmp/playnux-dev/playnux.db.key; fi; \
