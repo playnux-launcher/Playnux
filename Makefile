@@ -152,6 +152,7 @@ dev-isolated:
 dev:
 	@if [ -d "../Playnux-Plugins" ]; then \
 		echo "▶ Building external plugins (../Playnux-Plugins)..."; \
+		rm -rf ../Playnux-Plugins/dist; \
 		$(MAKE) -C ../Playnux-Plugins release CORE_DIR="$(abspath $(CORE_DIR))"; \
 	fi
 	@$(MAKE) build
