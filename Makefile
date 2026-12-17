@@ -144,7 +144,10 @@ dev-view:
 	@cd $(FRONTEND_DIR) && npm run dev -- --mode dev-view --open
 
 # ── Isolated Local Test (App + External Plugins) ────────────────────────────
-dev-isolated: dev
+DEV_COPY_DB ?= 1
+
+dev-isolated:
+	@$(MAKE) dev DEV_COPY_DB=0
 
 dev:
 	@if [ -d "../Playnux-Plugins" ]; then \
@@ -155,17 +158,21 @@ dev:
 	@echo "▶ Preparing an isolated database and plugin directory (/tmp/playnux-dev)..."
 	@rm -rf /tmp/playnux-dev
 	@mkdir -p /tmp/playnux-dev/plugins /tmp/playnux-dev/catalog
-	@source_db="$${XDG_DATA_HOME:-$$HOME/.local/share}/playnux/playnux.db"; \
-	if [ ! -f "$$source_db" ]; then \
-		source_db="$${XDG_CONFIG_HOME:-$$HOME/.config}/playnux/playnux.db"; \
-	fi; \
-	if [ -f "$$source_db" ]; then \
-		sqlite3 "$$source_db" ".backup '/tmp/playnux-dev/playnux.db'"; \
-		if [ -f "$$source_db.key" ]; then cp -- "$$source_db.key" /tmp/playnux-dev/playnux.db.key; fi; \
-		if [ -d "$${source_db%/*}/artwork" ]; then cp -a "$${source_db%/*}/artwork" /tmp/playnux-dev/artwork; fi; \
-		echo "✓ Isolated database copied from the current profile."; \
+	@if [ "$(DEV_COPY_DB)" = "1" ]; then \
+		source_db="$${XDG_DATA_HOME:-$$HOME/.local/share}/playnux/playnux.db"; \
+		if [ ! -f "$$source_db" ]; then \
+			source_db="$${XDG_CONFIG_HOME:-$$HOME/.config}/playnux/playnux.db"; \
+		fi; \
+		if [ -f "$$source_db" ]; then \
+			sqlite3 "$$source_db" ".backup '/tmp/playnux-dev/playnux.db'"; \
+			if [ -f "$$source_db.key" ]; then cp -- "$$source_db.key" /tmp/playnux-dev/playnux.db.key; fi; \
+			if [ -d "$${source_db%/*}/artwork" ]; then cp -a "$${source_db%/*}/artwork" /tmp/playnux-dev/artwork; fi; \
+			echo "✓ Isolated database copied from the current profile."; \
+		else \
+			echo "✓ No existing profile found; the isolated database will start empty."; \
+		fi; \
 	else \
-		echo "✓ No existing profile found; the isolated database will start empty."; \
+		echo "✓ Starting with a clean empty database (/tmp/playnux-dev)."; \
 	fi
 	@if [ -d "../Playnux-Plugins/dist" ]; then \
 		python3 "$(UI_DIR)/build/dev-catalog.py" ../Playnux-Plugins/dist /tmp/playnux-dev/catalog; \
