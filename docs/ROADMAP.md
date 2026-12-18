@@ -16,14 +16,14 @@ Today, IGDB and SteamGridDB require each user to provide their own credentials i
 
 ## Later · Plugins and themes
 
-- Define versioned contracts for independent plugins and migrate built-in integrations gradually.
-- Document how to install, update, and disable plugins, along with their permissions and error reporting.
-- Theme packages are installable and documented in the [Playnux-Plugins README](https://github.com/playnux-launcher/playnux-plugins#readme); keyboard and controller navigation for themes is still open.
+- Stabilize the existing versioned plugin contracts and improve the SDK developer workflow.
+- Improve recovery from temporary service failures and extend plugin regression coverage.
+- Refine the public theme API, shared rendering and navigation helpers, and experimental theme packages.
 
 ## After that · Community catalog
 
 - Publish a static site to browse plugins and themes, check version compatibility, and open their source repositories.
-- Document how maintainers can add, update, and remove catalog entries.
+- Improve the existing catalog validation and publication workflow.
 - Explore a store for community content.
 
 ## Funding

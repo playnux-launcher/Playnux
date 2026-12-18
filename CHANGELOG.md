@@ -51,6 +51,9 @@
   installation. Include package documentation images in release archives.
 - Keep the current plugin API at version 3, with HTML pages, shared design tokens,
   namespaced actions, and generic game data and launch APIs.
+- Keep each native plugin in its own `plugins/<id>/` directory with its manifest,
+  documentation, implementation, pages, and tests. SDK author setup uses the
+  same layout.
 - Introduce the two-mode SDK workflow, shared contract checks, package release
   tooling, and per-package changelogs generated from Git history.
 - Add a prototype JSON-RPC host for future out-of-process plugins; native
