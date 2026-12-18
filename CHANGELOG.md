@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 — In development (Alpha)
+## 0.3.0 — Alpha
 
 ### Core architecture and APIs
 
