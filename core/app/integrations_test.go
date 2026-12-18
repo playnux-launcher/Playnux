@@ -21,7 +21,7 @@ func (f *fakeMetadataPlugin) Manifest() pluginapi.Manifest {
 		Kind:         pluginapi.KindMetadata,
 		Capabilities: []pluginapi.Capability{pluginapi.CapabilityInfo},
 		Settings: []pluginapi.SettingField{
-			{Key: "api_key", Label: "API key", Type: pluginapi.SettingPassword, Required: true, Secret: true},
+			{Key: "api_key", Required: true, Secret: true},
 		},
 	}
 }

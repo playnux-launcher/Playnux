@@ -22,7 +22,8 @@ type API interface {
 	ListGames(context.Context, string) ([]*game.Game, error)
 	SearchGames(context.Context, string) ([]*game.Game, error)
 	GetGame(context.Context, string) (*game.Game, error)
-	GetGameDataForDisplay(context.Context, string) (pluginapi.GameData, error)
+	GetGameData(context.Context, string, ...string) (pluginapi.GameData, error)
+	QueueGameCompatibilityRefresh(context.Context, string)
 	AddGameData(context.Context, string, pluginapi.GameDataUpdate) (pluginapi.GameData, error)
 	GetGameLaunch(context.Context, string) (pluginapi.GameLaunch, error)
 	AddGameLaunch(context.Context, string, pluginapi.GameLaunchUpdate) (pluginapi.GameLaunch, error)
@@ -77,8 +78,6 @@ type API interface {
 	SaveGameArtwork(context.Context, string, string, string) error
 	ConfigureAccount(context.Context, string, string, string, bool) error
 	ImportGameArtwork(context.Context, string, string, string) error
-	GetLaunchCommand(context.Context, string) (pluginapi.LaunchCommand, error)
-	SaveLaunchCommand(context.Context, string, string) error
 	SaveGameDetails(context.Context, string, GameEdit) (*game.Game, error)
 	SetGameFavorite(context.Context, string, bool) (*game.Game, error)
 	SetGameHidden(context.Context, string, bool) (*game.Game, error)

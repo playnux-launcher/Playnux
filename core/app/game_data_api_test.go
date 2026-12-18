@@ -19,8 +19,8 @@ func (p *gameDataConsumerPlugin) Manifest() pluginapi.Manifest {
 		Name:       "Aggregator",
 		Version:    "1.0.0",
 		Kind:       pluginapi.KindUtility,
-		GameProperties: []pluginapi.GamePropertyField{{
-			Key: "steam_app", Label: "Steam App", Type: "text",
+		DataFields: []pluginapi.PluginDataField{{
+			Key: "steam_app", Entity: pluginapi.EntityGame, Label: "Steam App", Type: pluginapi.ValueJSON,
 		}},
 	}
 }

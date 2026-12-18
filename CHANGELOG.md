@@ -6,8 +6,6 @@
 
 - Split the Core into domain packages and separate System UI and theme API
   contracts, making the Wails host a transport adapter.
-- Add a shared game-data API with Core-managed persistence and gradual expiry
-  refresh for plugin-owned data.
 - Move Linux game discovery into the Core sources area and unify manual and
   detected game additions behind `AddGame`, including custom launch commands.
 
@@ -34,6 +32,31 @@
 - Move store login and session management to plugins (`Login`, `UseCredentials`,
   `ListOwnedGames`, `UpdatedCredentials`, `OAuthRefreshSpec`) with keyring-backed
   AES-GCM session encryption (`go-keyring`) and Ed25519 package signature checks.
+
+### Library, compatibility, and performance
+
+- Use a bounded artwork window in list, grid, and Big Picture. Release image
+  references when leaving the visible region or closing a details surface.
+- Keep optimized artwork on disk and reload it on demand.
+- Add free-form launch commands with a reset to the source default and a separate
+  Compatibility plugin for installed Proton/Wine runners.
+- Display ProtonDB recommendations by hardware and report age, with compact
+  library summaries and expandable rankings in its own properties page.
+- Match plugin page typography, controls, and translations to the System UI.
+  Load game-specific plugin pages when their tab becomes active.
+
+### Plugin development and distribution
+
+- Read the installed README locally, with catalog documentation available before
+  installation. Include package documentation images in release archives.
+- Keep the current plugin API at version 3, with HTML pages, shared design tokens,
+  namespaced actions, and generic game data and launch APIs.
+- Introduce the two-mode SDK workflow, shared contract checks, package release
+  tooling, and per-package changelogs generated from Git history.
+- Add a prototype JSON-RPC host for future out-of-process plugins; native
+  plugins remain the supported execution model.
+- Improve developer builds with isolated database profiles, local unsigned
+  development catalogs, deduplicated release ZIPs, and fresh package artifacts.
 
 ## 0.2.2-alpha — Alpha
 

@@ -300,7 +300,10 @@ button.plugin-card-open:hover strong { text-decoration: underline; }
 .plugin-page-dialog .dialog-header h2 { margin: 0; font: inherit; font-weight: 700; color: var(--system-text-strong, var(--bright)); }
 .plugin-page-frame { display: block; width: 100%; height: calc(100% - 3.5rem); border: 0; background: transparent; }
 .plugin-open-screen { margin: .5rem 0; }
-.plugin-settings-page-frame { display: block; width: 100%; height: 26rem; border: 1px solid var(--system-border, var(--border)); border-radius: var(--radius, 6px); background: transparent; }
+.plugin-settings-page { margin: 0 0 1rem; padding: 0; border: 0; background: transparent; }
+.plugin-settings-page > legend { padding: 0; margin-bottom: .15rem; color: var(--system-text-strong); font-size: .9rem; font-weight: 600; }
+.plugin-settings-page > .plugin-description { margin: 0 0 .35rem; }
+.plugin-settings-page-frame { display: block; width: 100%; height: 8rem; border: 0; background: transparent; }
 .plugin-setting-checklist { display: grid; gap: .35rem; padding: .55rem; border: 1px solid var(--system-border, var(--border)); border-radius: var(--radius, 6px); background: var(--system-surface, var(--panel)); }
 .plugin-setting-checklist-item { display: flex; align-items: center; gap: .55rem; min-height: var(--control-height, 2.15rem); color: var(--system-text, var(--text)); }
 .manual-plugin-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin: .35rem 0 .75rem; }

@@ -72,16 +72,8 @@ func (c *App) LaunchGame(ctx context.Context, game *gamemodel.Game) error {
 	})
 }
 
-// GetLaunchCommand previews the exact invocation selected for the game. An
-// empty saved override uses the current command supplied by the game's source.
-func (c *App) GetLaunchCommand(ctx context.Context, id string) (pluginapi.LaunchCommand, error) {
-	game, err := c.GetGame(ctx, id)
-	if err != nil {
-		return pluginapi.LaunchCommand{}, err
-	}
-	return c.launchCommand(ctx, game)
-}
-
+// launchCommand resolves the exact invocation selected for the game. An empty
+// saved override uses the current command supplied by the game's source.
 func (c *App) launchCommand(ctx context.Context, game *gamemodel.Game) (pluginapi.LaunchCommand, error) {
 	// An explicit override wins without asking the source. When it is cleared,
 	// resolve the source command again so a refreshed Steam/library command is

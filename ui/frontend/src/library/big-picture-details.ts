@@ -55,7 +55,7 @@ export function createBigPictureDetails(options: BigPictureDetailsOptions): BigP
           if (!data?.fields) return [];
           return (data.definition ?? [])
             .filter((field) => !field.entity || field.entity === "game")
-            .filter((field) => field.slot === "compatibility" || !field.slot)
+            .filter((field) => field.slot === "compatibility")
             .filter((field) => Object.hasOwn(data.fields!, field.key))
             .map((field) => ({
               pluginName: data.name || pluginID,
@@ -64,13 +64,22 @@ export function createBigPictureDetails(options: BigPictureDetailsOptions): BigP
               value: data.fields?.[field.key],
             }));
         }).sort((left, right) => left.priority - right.priority);
+        const badges = document.createDocumentFragment();
         for (const entry of entries) {
           const formatted = formatPluginValue(entry.value, entry.field.type);
           if (!formatted) continue;
-          compatibility.textContent = `${entry.pluginName} · ${formatted}`;
-          compatibility.hidden = false;
-          return;
+          const label = document.createElement("span");
+          label.className = "big-compatibility-label";
+          label.textContent = entry.pluginName;
+          const value = document.createElement("strong");
+          value.textContent = formatted;
+          const badge = document.createElement("span");
+          badge.className = "big-compatibility-item";
+          badge.append(label, value);
+          badges.append(badge);
         }
+        compatibility.replaceChildren(badges);
+        compatibility.hidden = !compatibility.childElementCount;
       }).catch(() => undefined);
     }, 350);
   }
@@ -103,7 +112,8 @@ export function createBigPictureDetails(options: BigPictureDetailsOptions): BigP
       title.hidden = false;
       play.disabled = true;
       element<HTMLElement>(root, "#big-position").textContent = "";
-      if (libraryIsEmpty) background.removeAttribute("src");
+      setArtworkImage(background, "", "big-banner");
+      setArtworkImage(logo, "", "logo-hd");
       logo.hidden = true;
       stats.replaceChildren();
       video.stop();
@@ -113,7 +123,7 @@ export function createBigPictureDetails(options: BigPictureDetailsOptions): BigP
     document.title = `${game.name} — Playnux Fullscreen`;
     const backdrop = game.background_image || game.cover_image || "";
     if (backdrop) setArtworkImage(background, backdrop, "big-banner");
-    else background.removeAttribute("src");
+    else setArtworkImage(background, "", "big-banner");
     background.alt = "";
 
     title.textContent = game.name;
@@ -143,7 +153,7 @@ export function createBigPictureDetails(options: BigPictureDetailsOptions): BigP
         showTitle();
       });
     } else {
-      logo.removeAttribute("src");
+      setArtworkImage(logo, "", "logo-hd");
       title.hidden = false;
     }
     play.disabled = !canLaunch(game);
@@ -156,6 +166,10 @@ export function createBigPictureDetails(options: BigPictureDetailsOptions): BigP
 
   return {
     render,
-    clear() { updateCompatibility(null); },
+    clear() {
+      updateCompatibility(null);
+      setArtworkImage(background, "", "big-banner");
+      setArtworkImage(logo, "", "logo-hd");
+    },
   };
 }

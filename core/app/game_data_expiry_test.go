@@ -48,7 +48,7 @@ func TestDisplayReadDoesNotStartMetadataLookups(t *testing.T) {
 	if len(core.gameDataJobs) != 0 {
 		t.Fatal("plugin API read should not enqueue refreshes")
 	}
-	view, err := core.GetGameDataForDisplay(ctx, game.ID)
+	view, err := core.GetGameData(ctx, game.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,6 +125,69 @@ func TestExpiredDataIsQueuedOnceAndRefreshedInWorker(t *testing.T) {
 	}
 }
 
+type compatRefreshPlugin struct {
+	api   pluginapi.GameDataAPI
+	calls int
+}
+
+func (*compatRefreshPlugin) Manifest() pluginapi.Manifest {
+	return pluginapi.Manifest{
+		APIVersion: pluginapi.SupportedAPIVersion,
+		ID:         "compat-refresh",
+		Name:       "Compatibility refresh test",
+		Version:    "1.0.0",
+		Kind:       pluginapi.KindCompatibility,
+	}
+}
+
+func (p *compatRefreshPlugin) SetGameDataAPI(api pluginapi.GameDataAPI) { p.api = api }
+func (*compatRefreshPlugin) Configured() bool                             { return true }
+func (p *compatRefreshPlugin) RefreshGameData(context.Context, string) error {
+	p.calls++
+	return nil
+}
+
+func TestNewGamesQueueCompatibilityRefreshInBackground(t *testing.T) {
+	plugin := &compatRefreshPlugin{}
+	core, err := newApp(":memory:", nil, nil, nil, []pluginapi.Plugin{plugin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Close()
+	ctx := context.Background()
+	fresh := &gamemodel.Game{ID: "fresh-compat-game", GameID: "10", PluginID: "steam", Name: "Fresh"}
+	known := &gamemodel.Game{ID: "known-compat-game", GameID: "11", PluginID: "steam", Name: "Known"}
+	if err := core.db.UpsertGames(ctx, []*gamemodel.Game{fresh, known}); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.db.SavePluginGameData(ctx, "compat-refresh", known.ID, map[string]json.RawMessage{
+		"status": json.RawMessage(`"done"`),
+	}, time.Now().UTC(), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	core.queueCompatibilityRefreshes(ctx, []*gamemodel.Game{fresh, known})
+	if plugin.calls != 0 || len(core.gameDataJobs) != 1 {
+		t.Fatalf("import hook should only queue missing snapshots: calls=%d jobs=%d", plugin.calls, len(core.gameDataJobs))
+	}
+	core.queueCompatibilityRefreshes(ctx, []*gamemodel.Game{fresh})
+	if len(core.gameDataJobs) != 1 {
+		t.Fatalf("queued refresh duplicated: %d", len(core.gameDataJobs))
+	}
+	job := <-core.gameDataJobs
+	if job.PluginID != "compat-refresh" || job.GameID != fresh.ID {
+		t.Fatalf("unexpected job: %+v", job)
+	}
+	core.processGameDataJob(ctx, job)
+	core.finishGameDataJob(job)
+	if plugin.calls != 1 {
+		t.Fatalf("worker calls = %d", plugin.calls)
+	}
+	if _, disabled := core.pluginDisabled("compat-refresh"); disabled {
+		t.Fatal("background compatibility refresh must never disable the plugin")
+	}
+}
+
 func TestFailedExpiryRefreshKeepsPreviousSnapshot(t *testing.T) {
 	core, plugin, gameID := setupExpiredGame(t, true)
 	defer core.Close()
@@ -149,5 +212,33 @@ func TestFailedExpiryRefreshKeepsPreviousSnapshot(t *testing.T) {
 	}
 	if string(view.Plugins["expiry-test"].Fields["value"]) != `"old"` {
 		t.Fatalf("failed refresh changed saved snapshot: %+v", view)
+	}
+}
+
+func TestOpeningExistingGameQueuesMissingCompatibilityRefresh(t *testing.T) {
+	plugin := &compatRefreshPlugin{}
+	core, err := newApp(":memory:", nil, nil, nil, []pluginapi.Plugin{plugin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Close()
+	ctx := context.Background()
+	game := &gamemodel.Game{ID: "existing-game", GameID: "620", PluginID: "steam", Name: "Portal 2"}
+	if err := core.db.UpsertGames(ctx, []*gamemodel.Game{game}); err != nil {
+		t.Fatal(err)
+	}
+	core.QueueGameCompatibilityRefresh(ctx, game.ID)
+	core.QueueGameCompatibilityRefresh(ctx, game.ID)
+	if len(core.gameDataJobs) != 1 {
+		t.Fatalf("existing game should queue one compatibility refresh, jobs=%d", len(core.gameDataJobs))
+	}
+	job := <-core.gameDataJobs
+	if job.PluginID != "compat-refresh" || job.GameID != game.ID {
+		t.Fatalf("unexpected job: %+v", job)
+	}
+	core.processGameDataJob(ctx, job)
+	core.finishGameDataJob(job)
+	if plugin.calls != 1 {
+		t.Fatalf("worker calls = %d", plugin.calls)
 	}
 }

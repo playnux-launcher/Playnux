@@ -18,17 +18,10 @@ func (p *actionTestPlugin) Manifest() pluginapi.Manifest {
 		Name:       "Echo",
 		Version:    "1.0.0",
 		Kind:       pluginapi.KindUtility,
-		Screens: []pluginapi.PluginScreen{{
-			ID: "main", Title: "Main",
-			Tabs: []pluginapi.PluginTab{{
-				ID: "main", Title: "Main",
-				Actions: []pluginapi.UIAction{
-					{ID: "echo.echo", Label: "Echo", Type: "plugin"},
-					{ID: "echo.find", Label: "Find", Type: "search"},
-					{ID: "echo.sign-in", Label: "Sign in", Type: "login"},
-				},
-			}},
-		}},
+		Actions: []pluginapi.UIAction{
+			{ID: "echo.echo", Type: "plugin"},
+			{ID: "echo.find", Type: "search"},
+		},
 	}
 }
 
@@ -89,7 +82,7 @@ func TestRunPluginActionDispatchesNamespacedJSONActions(t *testing.T) {
 		t.Fatal("empty args should default to an empty object")
 	}
 
-	for _, actionID := range []string{"echo", "missing.action", "other.echo", "echo.missing", "echo.sign-in"} {
+	for _, actionID := range []string{"echo", "missing.action", "other.echo", "echo.missing"} {
 		if _, err := core.RunPluginAction(ctx, actionID, json.RawMessage(`{}`)); err == nil {
 			t.Fatalf("action %q should be rejected", actionID)
 		}
@@ -108,13 +101,7 @@ func (dottedIDActionPlugin) Manifest() pluginapi.Manifest {
 		Name:       "Dotted ID",
 		Version:    "1.0.0",
 		Kind:       pluginapi.KindUtility,
-		Screens: []pluginapi.PluginScreen{{
-			ID: "main", Title: "Main",
-			Tabs: []pluginapi.PluginTab{{
-				ID: "main", Title: "Main",
-				Actions: []pluginapi.UIAction{{ID: "org.example.ping", Label: "Ping", Type: "plugin"}},
-			}},
-		}},
+		Actions:    []pluginapi.UIAction{{ID: "org.example.ping", Type: "plugin"}},
 	}
 }
 

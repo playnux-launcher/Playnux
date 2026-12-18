@@ -10,6 +10,7 @@ import (
 	"github.com/playnux/core/api/system"
 	emutypes "github.com/playnux/core/emulation/types"
 	gamemodel "github.com/playnux/core/game"
+	pluginapi "github.com/playnux/core/plugins/api"
 	store "github.com/playnux/core/sources/contracts"
 )
 
@@ -176,12 +177,17 @@ func TestLaunchCommandOverrideAndRestoreDefault(t *testing.T) {
 	if err := core.db.UpsertGames(ctx, []*gamemodel.Game{game}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.SaveLaunchCommand(ctx, game.ID, `gamescope -f -- mangohud "`+executable+`" -windowed`); err != nil {
+	override := `gamescope -f -- mangohud "` + executable + `" -windowed`
+	if _, err := core.AddGameLaunch(ctx, game.ID, pluginapi.GameLaunchUpdate{Command: &override}); err != nil {
 		t.Fatal(err)
 	}
-	command, err := core.GetLaunchCommand(ctx, game.ID)
+	launch, err := core.GetGameLaunch(ctx, game.ID)
 	if err != nil {
 		t.Fatal(err)
+	}
+	command := launch.Effective
+	if command == nil {
+		t.Fatal("GetGameLaunch returned no effective command")
 	}
 	want := []string{"-f", "--", "mangohud", executable, "-windowed"}
 	if command.Command != "gamescope" || !reflect.DeepEqual(command.Arguments, want) {
@@ -196,15 +202,16 @@ func TestLaunchCommandOverrideAndRestoreDefault(t *testing.T) {
 	if saved != `gamescope -f -- mangohud "`+executable+`" -windowed` {
 		t.Fatalf("reimported command override = %q", saved)
 	}
-	if err := core.SaveLaunchCommand(ctx, game.ID, ""); err != nil {
+	clear := ""
+	if _, err := core.AddGameLaunch(ctx, game.ID, pluginapi.GameLaunchUpdate{Command: &clear}); err != nil {
 		t.Fatal(err)
 	}
-	command, err = core.GetLaunchCommand(ctx, game.ID)
+	launch, err = core.GetGameLaunch(ctx, game.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if command.Command != executable {
-		t.Fatalf("restored command = %q, want %q", command.Command, executable)
+	if launch.Effective == nil || launch.Effective.Command != executable {
+		t.Fatalf("restored command = %+v, want %q", launch.Effective, executable)
 	}
 }
 
@@ -240,37 +247,43 @@ func TestLaunchCommandResetResolvesCurrentStoreCommandEachTime(t *testing.T) {
 	if err := core.db.UpsertGames(ctx, []*gamemodel.Game{game}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := core.GetLaunchCommand(ctx, game.ID); err != nil {
-		t.Fatal(err)
-	}
-	if err := core.SaveLaunchCommand(ctx, game.ID, "/custom/proton run game.exe"); err != nil {
-		t.Fatal(err)
-	}
-	custom, err := core.GetLaunchCommand(ctx, game.ID)
+	first, err := core.GetGameLaunch(ctx, game.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if custom.Command != "/custom/proton" {
-		t.Fatalf("override command = %q", custom.Command)
+	if first.Effective == nil || first.Effective.Command != "steam://rungameid/123" {
+		t.Fatalf("initial store command = %+v", first.Effective)
+	}
+	custom := "/custom/proton run game.exe"
+	if _, err := core.AddGameLaunch(ctx, game.ID, pluginapi.GameLaunchUpdate{Command: &custom}); err != nil {
+		t.Fatal(err)
+	}
+	launch, err := core.GetGameLaunch(ctx, game.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if launch.Effective == nil || launch.Effective.Command != "/custom/proton" {
+		t.Fatalf("override command = %+v", launch.Effective)
 	}
 
 	provider.command = "steam://rungameid/456"
-	if err := core.SaveLaunchCommand(ctx, game.ID, ""); err != nil {
+	clear := ""
+	if _, err := core.AddGameLaunch(ctx, game.ID, pluginapi.GameLaunchUpdate{Command: &clear}); err != nil {
 		t.Fatal(err)
 	}
-	first, err := core.GetLaunchCommand(ctx, game.ID)
+	first, err = core.GetGameLaunch(ctx, game.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.Command != "steam://rungameid/456" {
-		t.Fatalf("reset did not resolve current store command: %+v", first)
+	if first.Effective == nil || first.Effective.Command != "steam://rungameid/456" {
+		t.Fatalf("reset did not resolve current store command: %+v", first.Effective)
 	}
 	provider.command = "steam://rungameid/789"
-	second, err := core.GetLaunchCommand(ctx, game.ID)
+	second, err := core.GetGameLaunch(ctx, game.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if second.Command != "steam://rungameid/789" {
-		t.Fatalf("preview reused stale default: %+v", second)
+	if second.Effective == nil || second.Effective.Command != "steam://rungameid/789" {
+		t.Fatalf("preview reused stale default: %+v", second.Effective)
 	}
 }

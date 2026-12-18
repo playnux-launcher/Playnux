@@ -30,7 +30,6 @@ export interface InstalledPlugin {
   item?: CatalogItem;
   failure?: string;
   queueState?: CatalogInstallState;
-  menuActions?: Manifest["menuActions"];
 }
 
 export interface PluginActions {
@@ -46,7 +45,6 @@ export interface PluginActions {
   /** Opens a prefilled report for an installed plugin or theme. */
   report: (plugin: InstalledPlugin) => void;
   enable: (plugin: InstalledPlugin) => void;
-  runMenuAction?: (plugin: InstalledPlugin, action: NonNullable<Manifest["menuActions"]>[number]) => void;
 }
 
 export interface CatalogInstallState {
@@ -118,9 +116,6 @@ export function installedPlugins(state: PluginCatalogState): InstalledPlugin[] {
       category: item.category,
       updateAvailable: item.update_available,
       item,
-      menuActions: state.manifests.find((manifest) => manifest.id === item.id)?.menuActions
-        ?.filter((action) => action.location === "installed_plugin")
-        .map((action) => ({ ...action, label: state.manifests.find((manifest) => manifest.id === item.id)?.translations?.[language]?.[action.label] ?? action.label })),
       ...configFor(state, item.id, item.category),
     });
   }
@@ -138,8 +133,6 @@ export function installedPlugins(state: PluginCatalogState): InstalledPlugin[] {
       description: manifest.description || "",
       category: manifest.kind,
       updateAvailable: false,
-      menuActions: manifest.menuActions?.filter((action) => action.location === "installed_plugin")
-        .map((action) => ({ ...action, label: manifest.translations?.[language]?.[action.label] ?? action.label })),
       ...configFor(state, manifest.id, manifest.kind),
     });
   }
@@ -594,18 +587,6 @@ function installedCardControls(plugin: InstalledPlugin, actions: PluginActions):
     }) as HTMLButtonElement;
     configure.addEventListener("click", () => actions.configure(plugin));
     controls.push(configure);
-  }
-  for (const action of plugin.menuActions ?? []) {
-    const button = el("button", {
-      type: "button",
-      class: "ghost-button",
-      text: action.label,
-    }) as HTMLButtonElement;
-    button.addEventListener("click", (event) => {
-      event.stopPropagation();
-      actions.runMenuAction?.(plugin, action);
-    });
-    controls.push(button);
   }
   if (plugin.updateAvailable && plugin.item) {
     const update = el("button", {

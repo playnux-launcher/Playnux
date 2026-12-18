@@ -45,7 +45,7 @@ func registerGameMenu(app *application.App, language string, manifests []plugina
 	add("Edit icon…", "Editar ícone…", "icon")
 	for _, manifest := range manifests {
 		for _, item := range manifest.MenuActions {
-			if item.Location != "game_context" {
+			if item.Location != "game" {
 				continue
 			}
 			label := item.Label

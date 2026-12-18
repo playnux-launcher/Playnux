@@ -7,21 +7,37 @@ import (
 )
 
 func (c *App) SyncStore(ctx context.Context, storeID string) ([]*gamemodel.Game, error) {
-	return c.storeService.Sync(ctx, storeID)
+	games, err := c.storeService.Sync(ctx, storeID)
+	if err == nil {
+		c.queueCompatibilityRefreshes(ctx, games)
+	}
+	return games, err
 }
 
 func (c *App) Login(ctx context.Context, storeID string) ([]*gamemodel.Game, error) {
-	return c.storeService.Login(ctx, storeID)
+	games, err := c.storeService.Login(ctx, storeID)
+	if err == nil {
+		c.queueCompatibilityRefreshes(ctx, games)
+	}
+	return games, err
 }
 
 // ImportInstalled imports only the locally installed games of a store.
 func (c *App) ImportInstalled(ctx context.Context, storeID string) ([]*gamemodel.Game, error) {
-	return c.storeService.ImportInstalled(ctx, storeID)
+	games, err := c.storeService.ImportInstalled(ctx, storeID)
+	if err == nil {
+		c.queueCompatibilityRefreshes(ctx, games)
+	}
+	return games, err
 }
 
 // ConnectAccount connects a store by the account's public ID.
 func (c *App) ConnectAccount(ctx context.Context, storeID, accountID string) ([]*gamemodel.Game, error) {
-	return c.storeService.ConnectAccount(ctx, storeID, accountID)
+	games, err := c.storeService.ConnectAccount(ctx, storeID, accountID)
+	if err == nil {
+		c.queueCompatibilityRefreshes(ctx, games)
+	}
+	return games, err
 }
 
 // DetectAccountID reads the public ID of an account already signed in to the

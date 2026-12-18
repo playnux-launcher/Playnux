@@ -9,7 +9,6 @@
 
 import * as HostService from "../../bindings/github.com/playnux/ui/host/host.js";
 import type { Game } from "../../bindings/github.com/playnux/core/game/models.js";
-import type { Manifest } from "../../bindings/github.com/playnux/core/plugins/api/models.js";
 import {
   LaunchMode,
   type LocalApp,
@@ -20,7 +19,6 @@ import { t } from "../i18n";
 import { initials } from "../shared/format";
 import { remoteImage } from "../shared/artwork-images";
 import { messageOf, showToast } from "../shared/feedback";
-import { openPluginPage } from "../plugins/plugin-page";
 
 export interface ManualAddOptions {
   /** Reloads the whole library after the Core imports games. */
@@ -59,43 +57,6 @@ export function createManualAdd(options: ManualAddOptions): ManualAddController 
   const appsRefresh = byId<HTMLButtonElement>("apps-refresh");
   const appsList = byId<HTMLElement>("apps-list");
   const appsAdd = byId<HTMLButtonElement>("apps-add");
-  const pluginActions = document.createElement("div");
-  pluginActions.className = "manual-plugin-actions";
-  pluginActions.setAttribute("aria-label", t("Plugin actions"));
-  dialog.querySelector(".dialog-tabs")?.after(pluginActions);
-  let menuManifests: Manifest[] | null = null;
-
-  async function renderPluginActions(): Promise<void> {
-    if (!menuManifests) menuManifests = (await HostService.GetPlugins()) ?? [];
-    const buttons: HTMLButtonElement[] = [];
-    for (const manifest of menuManifests) {
-      for (const action of manifest.menuActions ?? []) {
-        if (action.location !== "add_game") continue;
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "ghost-button";
-        button.textContent = manifest.translations?.[document.documentElement.lang]?.[action.label] ?? action.label;
-        button.addEventListener("click", () => {
-          void (async () => {
-            try {
-              if (action.screenId) {
-                await openPluginPage(manifest, action.screenId, undefined, () => { void options.reloadLibrary(true); });
-              } else if (action.actionId) {
-                await HostService.RunPluginAction(action.actionId, {});
-                await options.reloadLibrary(true);
-              }
-            } catch (error) {
-              showToast(messageOf(error), true);
-            }
-          })();
-        });
-        buttons.push(button);
-      }
-    }
-    pluginActions.replaceChildren(...buttons);
-    pluginActions.hidden = buttons.length === 0;
-  }
-
   let busy = false;
   let appsLoading = false;
   let localApps: LocalApp[] = [];
@@ -298,7 +259,6 @@ export function createManualAdd(options: ManualAddOptions): ManualAddController 
   }
 
   function setup(): void {
-    void renderPluginActions().catch((error) => showToast(messageOf(error), true));
     cancelButton.addEventListener("click", () => dialog.close());
     pickButton.addEventListener("click", () => void pickExecutable());
     pickWorkingDirectoryButton.addEventListener("click", () => void pickWorkingDirectory());

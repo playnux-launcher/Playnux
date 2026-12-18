@@ -28,13 +28,6 @@ func launchCommandKey(game *gamemodel.Game, kind string) string {
 	return launchCommandPrefix + kind + "." + hex.EncodeToString(sum[:])
 }
 
-// SaveLaunchCommand stores an optional shell-free command override. Clearing
-// it makes the next resolution ask the game's source for its current command.
-func (c *App) SaveLaunchCommand(ctx context.Context, gameID, command string) error {
-	_, err := c.AddGameLaunch(ctx, gameID, pluginapi.GameLaunchUpdate{Command: &command})
-	return err
-}
-
 // launchGameFields are the standard game properties that belong to the saved
 // launch configuration exposed by GetGameLaunch/AddGameLaunch.
 var launchGameFields = map[string]bool{
@@ -64,6 +57,9 @@ func (c *App) GetGameLaunch(ctx context.Context, gameID string) (pluginapi.GameL
 		if value, ok := encoded[key]; ok {
 			view.Game[key] = append(json.RawMessage(nil), value...)
 		}
+	}
+	if resolved, resolveErr := c.launchCommand(ctx, game); resolveErr == nil {
+		view.Effective = &resolved
 	}
 	return view, nil
 }

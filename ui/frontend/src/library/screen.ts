@@ -171,6 +171,12 @@ function setLoading(value: boolean): void {
 
 // ── View switch ─────────────────────────────────────────────────────────────
 
+export function releaseLibraryArtwork(): void {
+  setArtworkImage(detailsBg, "", "banner");
+  setArtworkImage(detailsLogo, "", "logo");
+  setArtworkImage(drawerCover, "", "banner");
+}
+
 export function renderView(): void {
   const isDetails = state.viewMode === "details";
   sidebarToggle.setAttribute("aria-expanded", String(isDetails && !byId("details-sidebar").hidden));
@@ -182,11 +188,16 @@ export function renderView(): void {
     button.classList.toggle("is-active", active);
     button.setAttribute("aria-pressed", String(active));
   }
-  if (!isDetails) detailsTrailer.stop();
+  if (!isDetails) {
+    detailsTrailer.stop();
+    setArtworkImage(detailsBg, "", "banner");
+    setArtworkImage(detailsLogo, "", "logo");
+  }
   if (!isDetails && state.gridDirty) {
     renderGrid();
   }
   updateEmpty(state.visibleGames);
+  if (drawer.classList.contains("is-open") && state.selectedGame) renderDrawer(state.selectedGame);
   if (isDetails) {
     renderDetailsList();
     renderDetails();
@@ -268,7 +279,7 @@ async function openLibraryRowMenu(trigger: HTMLButtonElement, game: Game): Promi
     if (!gameMenuManifests) gameMenuManifests = ((await HostService.GetPlugins()) as Manifest[] | undefined) ?? [];
     for (const manifest of gameMenuManifests) {
       for (const action of manifest.menuActions ?? []) {
-        if (action.location !== "game_dropdown") continue;
+        if (action.location !== "game") continue;
         const label = manifest.translations?.[language]?.[action.label] ?? action.label;
         items.push(item(`${manifest.name} · ${label}`, () => {
           if (action.screenId) {
@@ -312,8 +323,11 @@ function renderDetailsList(): void {
   detailsCount.textContent = state.visibleGames.length === 1 ? "1" : String(state.visibleGames.length);
   if (state.visibleGames.length === 0) {
     for (const row of detailsRows.values()) {
-      const image = row.querySelector(".details-row-thumb img");
-      if (image) detailsIconObserver?.unobserve(image);
+      const image = row.querySelector<HTMLImageElement>(".details-row-thumb img");
+      if (image) {
+        detailsIconObserver?.unobserve(image);
+        setArtworkImage(image, "", "icon");
+      }
     }
     detailsRows.clear();
     const message = document.createElement("p");
@@ -334,8 +348,11 @@ function renderDetailsList(): void {
   }
   for (const [id, row] of detailsRows) {
     if (visibleIDs.has(id)) continue;
-    const image = row.querySelector(".details-row-thumb img");
-    if (image) detailsIconObserver?.unobserve(image);
+    const image = row.querySelector<HTMLImageElement>(".details-row-thumb img");
+    if (image) {
+      detailsIconObserver?.unobserve(image);
+      setArtworkImage(image, "", "icon");
+    }
     row.remove();
     detailsRows.delete(id);
   }
@@ -404,11 +421,12 @@ function observeDetailsIcon(image: HTMLImageElement): void {
   if (!detailsIconObserver) {
     detailsIconObserver = new IntersectionObserver((entries, observer) => {
       for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
         const target = entry.target as HTMLImageElement;
-        observer.unobserve(target);
-        if (target.isConnected && target.dataset.iconSource) {
-          setArtworkImage(target, target.dataset.iconSource, "icon");
+        if (!target.isConnected) { observer.unobserve(target); continue; }
+        if (entry.isIntersecting && target.dataset.iconSource) {
+          if (!target.hasAttribute("src")) setArtworkImage(target, target.dataset.iconSource, "icon");
+        } else {
+          setArtworkImage(target, "", "icon");
         }
       }
     }, { root: detailsList, rootMargin: "180px 0px" });
@@ -432,13 +450,19 @@ function updateDetailsListRow(row: HTMLDivElement, game: Game): void {
   const imageSource = remoteImage(game.icon);
   let image = thumb.querySelector<HTMLImageElement>("img");
   if (!imageSource) {
-    if (image) detailsIconObserver?.unobserve(image);
+    if (image) {
+      detailsIconObserver?.unobserve(image);
+      setArtworkImage(image, "", "icon");
+    }
     thumb.dataset.iconFailedSource = "";
     thumb.replaceChildren(document.createTextNode(initials(game.name)));
   } else if (thumb.dataset.iconFailedSource === imageSource) {
     thumb.replaceChildren(document.createTextNode(initials(game.name)));
   } else if (!image || image.dataset.iconSource !== imageSource) {
-    if (image) detailsIconObserver?.unobserve(image);
+    if (image) {
+      detailsIconObserver?.unobserve(image);
+      setArtworkImage(image, "", "icon");
+    }
     image = document.createElement("img");
     image.alt = "";
     image.loading = "lazy";
@@ -651,7 +675,8 @@ export function renderDetails(): void {
     detailsHero.classList.add("is-empty");
     detailsPlaceholder.hidden = false;
     detailsBody.hidden = true;
-    detailsBg.removeAttribute("src");
+    setArtworkImage(detailsBg, "", "banner");
+    setArtworkImage(detailsLogo, "", "logo");
     detailsTrailer.stop();
     renderCompatibility(detailsCompatibility, null, detailsDescription);
     return;
@@ -847,6 +872,7 @@ export function closeDrawer(): void {
   drawer.classList.remove("is-open");
   drawer.setAttribute("aria-hidden", "true");
   state.selectedGame = null;
+  setArtworkImage(drawerCover, "", "banner");
   refreshBackgroundTrailers();
   if (state.lastFocused && state.lastFocused.isConnected) {
     state.lastFocused.focus({ preventScroll: true });

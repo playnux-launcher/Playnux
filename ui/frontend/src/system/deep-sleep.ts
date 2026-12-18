@@ -12,6 +12,8 @@ const SELECTOR = [
   ".game-cover img",
   ".details-row-thumb img",
   ".big-item-cover img",
+  ".big-grid-cover img",
+  ".game-library-icon",
   "#drawer-cover",
   "#details-bg",
   "#details-logo",

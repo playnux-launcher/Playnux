@@ -284,7 +284,11 @@ func (h *Host) GetGame(gameID string) (*gamemodel.Game, error) {
 // GetGameData returns the complete game record and all plugin namespaces in
 // one bridge call. Images remain references; the caller loads them separately.
 func (h *Host) GetGameData(gameID string) (pluginapi.GameData, error) {
-	return h.core.GetGameDataForDisplay(h.appContext(), gameID)
+	view, err := h.core.GetGameData(h.appContext(), gameID)
+	if err == nil {
+		h.core.QueueGameCompatibilityRefresh(h.appContext(), gameID)
+	}
+	return view, err
 }
 
 func (h *Host) AddGameData(gameID string, update pluginapi.GameDataUpdate) (pluginapi.GameData, error) {
@@ -748,14 +752,6 @@ func (h *Host) SearchGoogleImages(query string, transparent bool) ([]artwork.Web
 
 func (h *Host) ImportGameArtwork(gameID, field, sourceURL string) error {
 	return h.core.ImportGameArtwork(h.appContext(), gameID, field, sourceURL)
-}
-
-func (h *Host) GetLaunchCommand(gameID string) (pluginapi.LaunchCommand, error) {
-	return h.core.GetLaunchCommand(h.appContext(), gameID)
-}
-
-func (h *Host) SaveLaunchCommand(gameID, command string) error {
-	return h.core.SaveLaunchCommand(h.appContext(), gameID, command)
 }
 
 func (h *Host) SaveGameDetails(gameID string, edit system.GameEdit) (*gamemodel.Game, error) {

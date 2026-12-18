@@ -23,15 +23,26 @@ export interface PlaynuxPluginRuntime {
   addGameData(update: GameDataUpdate, gameID?: string): Promise<GameData>;
   getGameLaunch(gameID?: string): Promise<GameLaunch>;
   addGameLaunch(update: GameLaunchUpdate, gameID?: string): Promise<GameLaunch>;
+  getPluginSettings(): Promise<PluginSettings>;
+  savePluginSettings(values: Record<string, string>): Promise<void>;
+  clearPluginSettings(): Promise<void>;
+  pickGameExecutable(): Promise<string>;
+  pickDirectory(): Promise<string>;
   /** Token-based SDK components; a plugin can ignore them and write its own DOM/CSS. */
   ui: typeof ui;
   /** Token-based option picker (alias of Playnux.ui.pickOne). */
   pickOne: typeof ui.pickOne;
 }
 
+export interface PluginSettings {
+  configured: boolean;
+  values?: Record<string, string>;
+  saved?: Record<string, boolean>;
+}
+
 type Outgoing =
   | { type: "action"; actionID: string; args: unknown }
-  | { type: "request"; method: PluginPageRequestMethod; gameID?: string; update?: GameDataUpdate | GameLaunchUpdate };
+  | { type: "request"; method: PluginPageRequestMethod; gameID?: string; update?: GameDataUpdate | GameLaunchUpdate; values?: Record<string, string> };
 
 const runtime: PlaynuxPluginRuntime = {
   context: null,
@@ -55,6 +66,21 @@ const runtime: PlaynuxPluginRuntime = {
   },
   addGameLaunch(update, gameID) {
     return send({ type: "request", method: "addGameLaunch", gameID: gameID || runtime.context?.gameID || "", update }) as Promise<GameLaunch>;
+  },
+  getPluginSettings() {
+    return send({ type: "request", method: "getPluginSettings" }) as Promise<PluginSettings>;
+  },
+  savePluginSettings(values) {
+    return send({ type: "request", method: "savePluginSettings", values }) as Promise<void>;
+  },
+  clearPluginSettings() {
+    return send({ type: "request", method: "clearPluginSettings" }) as Promise<void>;
+  },
+  pickGameExecutable() {
+    return send({ type: "request", method: "pickGameExecutable" }) as Promise<string>;
+  },
+  pickDirectory() {
+    return send({ type: "request", method: "pickDirectory" }) as Promise<string>;
   },
   ui,
   pickOne: ui.pickOne,
@@ -104,7 +130,27 @@ addEventListener("message", (event) => {
   document.documentElement.lang = runtime.language;
   dispatchEvent(new CustomEvent("playnux-ready", { detail: event.data }));
   dispatchEvent(new CustomEvent("playnux-context", { detail: runtime.context }));
+  reportSize();
 });
+
+/** Tells the host frame how tall the page content is, so it can size itself. */
+function reportSize(): void {
+  const sendSize = (): void => {
+    const height = Math.ceil(document.body?.getBoundingClientRect().height ?? 0);
+    parent.postMessage({ channel: CHANNEL, type: "resize", height }, "*");
+  };
+  requestAnimationFrame(sendSize);
+}
+
+if (typeof ResizeObserver !== "undefined") {
+  addEventListener("DOMContentLoaded", () => {
+    const observer = new ResizeObserver(() => {
+      const height = Math.ceil(document.body?.getBoundingClientRect().height ?? 0);
+      parent.postMessage({ channel: CHANNEL, type: "resize", height }, "*");
+    });
+    if (document.body) observer.observe(document.body);
+  });
+}
 
 declare global {
   interface Window {

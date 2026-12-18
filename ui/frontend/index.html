@@ -35,6 +35,7 @@
           <button id="menu-plugins" class="menu-item" type="button" data-tour="plugins">Plugins and stores…</button>
           <button id="menu-settings" class="menu-item" type="button" data-tour="settings">Settings…</button>
           <button id="menu-updates" class="menu-item" type="button">Check for updates…</button>
+          <div id="system-menu-plugin-items"></div>
           <div class="menu-separator"></div>
           <button id="menu-big-picture" class="menu-item" type="button">Big Picture mode</button>
         </div>
@@ -647,18 +648,12 @@
             </div>
             <p id="general-status" class="properties-status" role="status"></p>
           </form>
-          <section class="properties-form plugin-game-properties" aria-labelledby="plugin-game-properties-title">
-            <h3 id="plugin-game-properties-title">Plugins</h3>
-            <div id="game-plugin-properties"></div>
-            <p id="game-plugin-properties-status" class="properties-status" role="status"></p>
-          </section>
         </section>
 
         <section class="properties-panel" data-properties-panel="details" role="tabpanel" hidden>
           <div class="properties-form">
             <dl id="properties-details-facts" class="desktop-properties"></dl>
             <p class="properties-note">Play time and last played are recorded locally by Playnux and can be edited in General.</p>
-            <div id="plugin-properties-details" class="plugin-extra-fields" hidden></div>
           </div>
         </section>
 
@@ -724,7 +719,6 @@
             <div class="properties-actions">
               <button type="submit" class="primary-button">Apply image</button>
             </div>
-            <div id="plugin-properties-artwork" class="plugin-extra-fields" hidden></div>
           </form>
         </section>
 
@@ -740,7 +734,6 @@
               <button type="button" id="launch-save" class="primary-button">Save command</button>
             </div>
             <p id="launch-status" class="properties-status" role="status"></p>
-            <div id="plugin-properties-launch" class="plugin-extra-fields" hidden></div>
           </div>
         </section>
       </div>
@@ -852,7 +845,7 @@
       <div class="big-playbar">
         <div class="big-actions">
           <button id="big-play" class="big-play" type="button">▶ PLAY</button>
-          <p id="big-compatibility" class="big-compatibility" hidden></p>
+          <div id="big-compatibility" class="big-compatibility" hidden></div>
           <dl id="big-stats" class="big-stats"></dl>
         </div>
       </div>

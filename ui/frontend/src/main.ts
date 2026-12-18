@@ -53,6 +53,7 @@ import {
   renderDrawer,
   renderLibrary,
   renderView,
+  releaseLibraryArtwork,
   selectDetails,
   setViewMode,
   hideGame,
@@ -226,7 +227,14 @@ function syncThemeFrontend(): void {
   const entry = themeFrontendURL(state.ui, big);
   themeFrontend.show(entry, big ? "big-picture" : "library");
   const nativeShell = document.querySelector<HTMLElement>(".shell");
-  if (nativeShell) nativeShell.inert = Boolean(entry);
+  const wasHidden = nativeShell?.style.display === "none";
+  if (nativeShell) {
+    nativeShell.inert = Boolean(entry) || big;
+    nativeShell.style.visibility = entry || big ? "hidden" : "";
+    nativeShell.style.display = entry || big ? "none" : "";
+  }
+  if (entry || big) releaseLibraryArtwork();
+  else if (wasHidden) renderView();
   bigPictureRoot.inert = Boolean(entry);
 }
 

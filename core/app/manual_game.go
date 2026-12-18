@@ -59,6 +59,7 @@ func (c *App) AddGame(ctx context.Context, request system.AddGameRequest) ([]*ga
 		if err != nil {
 			return nil, err
 		}
+		c.queueCompatibilityRefreshes(ctx, []*game.Game{added})
 		return []*game.Game{added}, nil
 	}
 	if len(request.CandidateIDs) == 0 {

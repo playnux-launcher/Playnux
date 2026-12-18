@@ -97,59 +97,14 @@ func (c Capability) Valid() bool {
 	return false
 }
 
-// SettingType is the type of a settings field rendered by the frontend.
-type SettingType string
-
-const (
-	SettingText         SettingType = "text"
-	SettingTextarea     SettingType = "textarea"
-	SettingPassword     SettingType = "password"
-	SettingNumber       SettingType = "number"
-	SettingRange        SettingType = "range"
-	SettingBoolean      SettingType = "boolean"
-	SettingSelect       SettingType = "select"
-	SettingMultiSelect  SettingType = "multi_select"
-	SettingPath         SettingType = "path"
-	SettingPluginOption SettingType = "plugin_option"
-)
-
-// Valid reports whether the Core knows the settings type.
-func (s SettingType) Valid() bool {
-	switch s {
-	case SettingText, SettingTextarea, SettingPassword, SettingNumber,
-		SettingRange, SettingBoolean, SettingSelect, SettingMultiSelect, SettingPath, SettingPluginOption:
-		return true
-	}
-	return false
-}
-
-// SettingOption is one choice of a SettingSelect field.
-type SettingOption struct {
-	Value string `json:"value"`
-	Label string `json:"label"`
-}
-
-// SettingField describes one field of the plugin settings screen. The frontend
-// builds the form from this data without importing plugin code.
-//
-// Secret fields never return to the UI once saved: the Core stores the encrypted
-// value and reveals it only to the plugin, when the plugin really needs it.
+// SettingField declares one stored plugin setting. The Core owns the storage
+// (including secret fields); the plugin page reads and writes values through
+// the Playnux bridge instead of a generated System form.
 type SettingField struct {
-	Key          string          `json:"key"`
-	Label        string          `json:"label"`
-	Type         SettingType     `json:"type"`
-	Required     bool            `json:"required,omitempty"`
-	Secret       bool            `json:"secret,omitempty"`
-	Placeholder  string          `json:"placeholder,omitempty"`
-	Help         string          `json:"help,omitempty"`
-	HelpURL      string          `json:"help_url,omitempty"`
-	Default      string          `json:"default,omitempty"`
-	Options      []SettingOption `json:"options,omitempty"`
-	Min          int             `json:"min,omitempty"`
-	Max          int             `json:"max,omitempty"`
-	Step         int             `json:"step,omitempty"`
-	SearchPlugin string          `json:"searchPlugin,omitempty"`
-	SearchAction string          `json:"searchAction,omitempty"`
+	Key      string `json:"key"`
+	Secret   bool   `json:"secret,omitempty"`
+	Required bool   `json:"required,omitempty"`
+	Default  string `json:"default,omitempty"`
 }
 
 // Slot is a UI area where the plugin wants to render content. The theme reports
@@ -216,73 +171,37 @@ type PluginDataField struct {
 	Priority int       `json:"priority,omitempty"`
 }
 
-// GamePropertyField declares a plugin-owned editable control shown in a game's
-// Properties window. SearchPlugin/SearchAction can request choices from another
-// plugin without teaching Core about the choice's source.
-type GamePropertyField struct {
-	Key          string          `json:"key"`
-	Label        string          `json:"label"`
-	Type         string          `json:"type"`
-	Options      []SettingOption `json:"options,omitempty"`
-	Tab          string          `json:"tab,omitempty"`
-	Description  string          `json:"description,omitempty"`
-	SearchPlugin string          `json:"searchPlugin,omitempty"`
-	SearchAction string          `json:"searchAction,omitempty"`
-	SelectAction string          `json:"selectAction,omitempty"`
-}
-
-// GamePropertyTab adds a plugin-owned tab to a game's Properties dialog.
-// System-owned tabs such as General, Artwork and Launch remain reserved.
+// GamePropertyTab adds a plugin-owned tab to a game's Properties dialog. The
+// tab hosts the plugin's own HTML page in an isolated System frame. System-owned
+// tabs such as General, Artwork and Launch remain reserved.
 type GamePropertyTab struct {
-	ID          string     `json:"id"`
-	Title       string     `json:"title"`
-	SourceID    string     `json:"sourceId,omitempty"`
-	Description string     `json:"description,omitempty"`
-	Actions     []UIAction `json:"actions,omitempty"`
-	// Page is the relative path of an HTML asset in the plugin package. When
-	// set, the System hosts that page inside the Properties tab instead of
-	// rendering GameProperties fields there.
-	Page string `json:"page,omitempty"`
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	SourceID    string `json:"sourceId,omitempty"`
+	Description string `json:"description,omitempty"`
+	Page        string `json:"page"`
 }
 
-// PluginScreen declares a System UI screen. A screen is either generated from
-// safe, known controls (Tabs/Fields) or hosted from an HTML asset declared in
-// Page. Plugins never send HTML/JS strings through the Go API.
+// PluginScreen declares a System screen. Every screen is hosted from an HTML
+// asset declared in Page; plugins never send HTML/JS strings through the Go API.
 type PluginScreen struct {
-	ID          string      `json:"id"`
-	Title       string      `json:"title"`
-	Description string      `json:"description,omitempty"`
-	Tabs        []PluginTab `json:"tabs,omitempty"`
-	Actions     []UIAction  `json:"actions,omitempty"`
-	// Page is the relative path of an HTML asset in the plugin package, such
-	// as "pages/achievements.html". The System hosts it in an isolated frame.
-	Page       string `json:"page,omitempty"`
-	GameScoped bool   `json:"gameScoped,omitempty"`
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Description string `json:"description,omitempty"`
+	Page        string `json:"page"`
+	GameScoped  bool   `json:"gameScoped,omitempty"`
 }
 
-type PluginTab struct {
-	ID          string         `json:"id"`
-	Title       string         `json:"title"`
-	Description string         `json:"description,omitempty"`
-	Fields      []SettingField `json:"fields,omitempty"`
-	Actions     []UIAction     `json:"actions,omitempty"`
-}
-
-// UIAction selects a Core-owned generic operation or a plugin callback.
-// Account fields are key references into the containing tab's fields.
+// UIAction declares one namespaced action a plugin page can call through
+// Playnux.run. Type "plugin" and "search" run the plugin's ActionHandler.
+// "login" and "detect_account" run the Core-owned generic account operations.
 type UIAction struct {
-	ID            string `json:"id"`
-	Label         string `json:"label"`
-	Type          string `json:"type"`
-	SourceID      string `json:"sourceId,omitempty"`
-	AccountField  string `json:"accountField,omitempty"`
-	APIKeyField   string `json:"apiKeyField,omitempty"`
-	ClearKeyField string `json:"clearKeyField,omitempty"`
-	ClearKey      bool   `json:"clearKey,omitempty"`
+	ID   string `json:"id"`
+	Type string `json:"type"`
 }
 
-// MenuAction exposes an existing screen or plugin action in a System menu.
-// Locations are installed_plugin, game_context, or game_dropdown.
+// MenuAction exposes an existing screen or declared action in a System menu.
+// Location "app" is the app logo dropdown; "game" is the game context menu.
 type MenuAction struct {
 	ID       string `json:"id"`
 	Label    string `json:"label"`
@@ -291,27 +210,27 @@ type MenuAction struct {
 	ActionID string `json:"actionId,omitempty"`
 }
 
-// Manifest describes the plugin and everything the UI must render. It is the
+// Manifest describes the plugin and everything the UI must expose. It is the
 // only data the Core reads before deciding whether to load the plugin.
 type Manifest struct {
-	APIVersion     int                          `json:"apiVersion"`
-	ID             string                       `json:"id"`
-	Name           string                       `json:"name"`
-	Version        string                       `json:"version"`
-	Description    string                       `json:"description,omitempty"`
-	Kind           Kind                         `json:"kind"`
-	Entry          string                       `json:"entry,omitempty"`
-	Style          string                       `json:"style,omitempty"`
-	Surface        Surface                      `json:"surface,omitempty"`
-	Capabilities   []Capability                 `json:"capabilities,omitempty"`
-	Settings       []SettingField               `json:"settings,omitempty"`
-	Screens        []PluginScreen               `json:"screens,omitempty"`
-	MenuActions    []MenuAction                 `json:"menuActions,omitempty"`
-	Translations   map[string]map[string]string `json:"translations,omitempty"`
-	Slots          []Slot                       `json:"slots,omitempty"`
-	DataFields     []PluginDataField            `json:"fields,omitempty"`
-	PropertyTabs   []GamePropertyTab            `json:"propertyTabs,omitempty"`
-	GameProperties []GamePropertyField          `json:"gameProperties,omitempty"`
+	APIVersion   int                          `json:"apiVersion"`
+	ID           string                       `json:"id"`
+	Name         string                       `json:"name"`
+	Version      string                       `json:"version"`
+	Description  string                       `json:"description,omitempty"`
+	Kind         Kind                         `json:"kind"`
+	Entry        string                       `json:"entry,omitempty"`
+	Style        string                       `json:"style,omitempty"`
+	Surface      Surface                      `json:"surface,omitempty"`
+	Capabilities []Capability                 `json:"capabilities,omitempty"`
+	Settings     []SettingField               `json:"settings,omitempty"`
+	Actions      []UIAction                   `json:"actions,omitempty"`
+	Screens      []PluginScreen               `json:"screens,omitempty"`
+	PropertyTabs []GamePropertyTab            `json:"propertyTabs,omitempty"`
+	MenuActions  []MenuAction                 `json:"menuActions,omitempty"`
+	Translations map[string]map[string]string `json:"translations,omitempty"`
+	Slots        []Slot                       `json:"slots,omitempty"`
+	DataFields   []PluginDataField            `json:"fields,omitempty"`
 }
 
 // Plugin is the minimum identity the Core must know. Domain contracts (store,
@@ -386,7 +305,7 @@ func (m Manifest) Validate() error {
 	}
 
 	settings := make(map[string]bool, len(m.Settings))
-	for _, field := range m.allSettingFields() {
+	for _, field := range m.Settings {
 		if !keyPattern.MatchString(field.Key) {
 			return fmt.Errorf("%w: %s has a setting with invalid key %q", ErrInvalidManifest, m.ID, field.Key)
 		}
@@ -394,86 +313,35 @@ func (m Manifest) Validate() error {
 			return fmt.Errorf("%w: %s declared setting %q twice", ErrInvalidManifest, m.ID, field.Key)
 		}
 		settings[field.Key] = true
-		if strings.TrimSpace(field.Label) == "" {
-			return fmt.Errorf("%w: %s has setting %q without a label", ErrInvalidManifest, m.ID, field.Key)
+	}
+
+	actions := make(map[string]bool, len(m.Actions))
+	for _, action := range m.Actions {
+		if !qualifiedAction(action.ID, m.ID) {
+			return fmt.Errorf("%w: %s has an action %q (use %s.<action>)", ErrInvalidManifest, m.ID, action.ID, m.ID)
 		}
-		if !field.Type.Valid() {
-			return fmt.Errorf("%w: %s has setting %q with unknown type %q", ErrInvalidManifest, m.ID, field.Key, field.Type)
+		if actions[action.ID] {
+			return fmt.Errorf("%w: %s declared action %q twice", ErrInvalidManifest, m.ID, action.ID)
 		}
-		if (field.Type == SettingSelect || field.Type == SettingMultiSelect) && len(field.Options) == 0 {
-			return fmt.Errorf("%w: %s has choice setting %q without options", ErrInvalidManifest, m.ID, field.Key)
+		switch action.Type {
+		case "plugin", "search", "login", "detect_account":
+		default:
+			return fmt.Errorf("%w: %s has an unknown action type %q", ErrInvalidManifest, m.ID, action.Type)
 		}
-		if field.Type == SettingPluginOption {
-			if !idPattern.MatchString(field.SearchPlugin) || !qualifiedAction(field.SearchAction, field.SearchPlugin) {
-				return fmt.Errorf("%w: %s plugin option %q needs a valid searchPlugin and a namespaced searchAction", ErrInvalidManifest, m.ID, field.Key)
-			}
-		} else if field.SearchPlugin != "" || field.SearchAction != "" {
-			return fmt.Errorf("%w: %s setting %q has search fields but is not a plugin option", ErrInvalidManifest, m.ID, field.Key)
-		}
-		if field.Type == SettingRange {
-			if field.Min >= field.Max {
-				return fmt.Errorf("%w: %s has setting %q with invalid range (%d..%d)", ErrInvalidManifest, m.ID, field.Key, field.Min, field.Max)
-			}
-			if field.Step < 0 {
-				return fmt.Errorf("%w: %s has setting %q with a negative step", ErrInvalidManifest, m.ID, field.Key)
-			}
-		}
+		actions[action.ID] = true
 	}
 
 	screens := make(map[string]bool, len(m.Screens))
-	actionIDs := make(map[string]bool)
-	pluginActionIDs := make(map[string]bool)
 	for _, screen := range m.Screens {
 		if !keyPattern.MatchString(screen.ID) || strings.TrimSpace(screen.Title) == "" || screens[screen.ID] {
 			return fmt.Errorf("%w: %s has an invalid or duplicate screen %q", ErrInvalidManifest, m.ID, screen.ID)
 		}
+		if screen.Page == "" || !pagePattern.MatchString(screen.Page) {
+			return fmt.Errorf("%w: %s screen %q needs a valid HTML page path", ErrInvalidManifest, m.ID, screen.ID)
+		}
 		screens[screen.ID] = true
-		if screen.Page != "" {
-			if !pagePattern.MatchString(screen.Page) {
-				return fmt.Errorf("%w: %s screen %q has an invalid page path %q", ErrInvalidManifest, m.ID, screen.ID, screen.Page)
-			}
-			if len(screen.Tabs) > 0 {
-				return fmt.Errorf("%w: %s page screen %q cannot also declare generated tabs", ErrInvalidManifest, m.ID, screen.ID)
-			}
-		}
-		for _, action := range screen.Actions {
-			if !qualifiedAction(action.ID, m.ID) || strings.TrimSpace(action.Label) == "" || actionIDs[action.ID] || action.Type != "plugin" {
-				return fmt.Errorf("%w: %s has an invalid custom-screen action %q (use %s.<action>)", ErrInvalidManifest, m.ID, action.ID, m.ID)
-			}
-			actionIDs[action.ID] = true
-			pluginActionIDs[action.ID] = true
-		}
-		tabs := make(map[string]bool, len(screen.Tabs))
-		for _, tab := range screen.Tabs {
-			if !keyPattern.MatchString(tab.ID) || strings.TrimSpace(tab.Title) == "" || tabs[tab.ID] {
-				return fmt.Errorf("%w: %s has an invalid or duplicate tab %q in screen %q", ErrInvalidManifest, m.ID, tab.ID, screen.ID)
-			}
-			tabs[tab.ID] = true
-			fieldKeys := make(map[string]bool, len(tab.Fields))
-			for _, field := range tab.Fields {
-				fieldKeys[field.Key] = true
-			}
-			for _, action := range tab.Actions {
-				if !qualifiedAction(action.ID, m.ID) || strings.TrimSpace(action.Label) == "" || actionIDs[action.ID] {
-					return fmt.Errorf("%w: %s has an invalid action in tab %q (use %s.<action>)", ErrInvalidManifest, m.ID, tab.ID, m.ID)
-				}
-				actionIDs[action.ID] = true
-				if action.Type == "plugin" || action.Type == "search" {
-					pluginActionIDs[action.ID] = true
-				}
-				switch action.Type {
-				case "plugin", "search", "login", "detect_account", "configure_account":
-				default:
-					return fmt.Errorf("%w: %s has an unknown UI action type %q", ErrInvalidManifest, m.ID, action.Type)
-				}
-				for _, key := range []string{action.AccountField, action.APIKeyField, action.ClearKeyField} {
-					if key != "" && !fieldKeys[key] {
-						return fmt.Errorf("%w: %s action %q references missing field %q", ErrInvalidManifest, m.ID, action.ID, key)
-					}
-				}
-			}
-		}
 	}
+
 	menuIDs := make(map[string]bool)
 	for _, item := range m.MenuActions {
 		if !keyPattern.MatchString(item.ID) || strings.TrimSpace(item.Label) == "" || menuIDs[item.ID] {
@@ -481,40 +349,30 @@ func (m Manifest) Validate() error {
 		}
 		menuIDs[item.ID] = true
 		switch item.Location {
-		case "installed_plugin", "game_context", "game_dropdown", "add_game":
+		case "app", "game":
 		default:
 			return fmt.Errorf("%w: %s menu action %q has unknown location %q", ErrInvalidManifest, m.ID, item.ID, item.Location)
 		}
 		if (item.ScreenID == "") == (item.ActionID == "") {
 			return fmt.Errorf("%w: %s menu action %q must reference exactly one screen or action", ErrInvalidManifest, m.ID, item.ID)
 		}
-		if item.ScreenID != "" && !screens[item.ScreenID] {
-			return fmt.Errorf("%w: %s menu action %q references missing screen %q", ErrInvalidManifest, m.ID, item.ID, item.ScreenID)
-		}
 		if item.ScreenID != "" {
+			if !screens[item.ScreenID] {
+				return fmt.Errorf("%w: %s menu action %q references missing screen %q", ErrInvalidManifest, m.ID, item.ID, item.ScreenID)
+			}
 			for _, screen := range m.Screens {
-				if screen.ID == item.ScreenID && screen.Page == "" {
-					return fmt.Errorf("%w: %s menu action %q must open a screen with a page", ErrInvalidManifest, m.ID, item.ID)
+				if screen.ID != item.ScreenID {
+					continue
+				}
+				if item.Location == "game" && !screen.GameScoped {
+					return fmt.Errorf("%w: %s game menu action %q points to a screen that is not game-scoped", ErrInvalidManifest, m.ID, item.ID)
+				}
+				if item.Location == "app" && screen.GameScoped {
+					return fmt.Errorf("%w: %s app menu action %q points to a game-scoped screen", ErrInvalidManifest, m.ID, item.ID)
 				}
 			}
 		}
-		if item.Location == "game_context" || item.Location == "game_dropdown" {
-			if item.ScreenID != "" {
-				for _, screen := range m.Screens {
-					if screen.ID == item.ScreenID && !screen.GameScoped {
-						return fmt.Errorf("%w: %s game menu action %q points to a screen that is not game-scoped", ErrInvalidManifest, m.ID, item.ID)
-					}
-				}
-			}
-		}
-		if (item.Location == "installed_plugin" || item.Location == "add_game") && item.ScreenID != "" {
-			for _, screen := range m.Screens {
-				if screen.ID == item.ScreenID && screen.GameScoped {
-					return fmt.Errorf("%w: %s menu action %q points to a game-scoped screen outside a game context", ErrInvalidManifest, m.ID, item.ID)
-				}
-			}
-		}
-		if item.ActionID != "" && !pluginActionIDs[item.ActionID] {
+		if item.ActionID != "" && !actions[item.ActionID] {
 			return fmt.Errorf("%w: %s menu action %q references missing action %q", ErrInvalidManifest, m.ID, item.ID, item.ActionID)
 		}
 	}
@@ -524,47 +382,10 @@ func (m Manifest) Validate() error {
 		if !keyPattern.MatchString(tab.ID) || (tab.SourceID != "" && !keyPattern.MatchString(tab.SourceID)) || strings.TrimSpace(tab.Title) == "" || propertyTabs[tab.ID] {
 			return fmt.Errorf("%w: %s has an invalid or duplicate game Properties tab %q", ErrInvalidManifest, m.ID, tab.ID)
 		}
-		if tab.Page != "" && !pagePattern.MatchString(tab.Page) {
-			return fmt.Errorf("%w: %s game Properties tab %q has an invalid page path %q", ErrInvalidManifest, m.ID, tab.ID, tab.Page)
+		if tab.Page == "" || !pagePattern.MatchString(tab.Page) {
+			return fmt.Errorf("%w: %s game Properties tab %q needs a valid HTML page path", ErrInvalidManifest, m.ID, tab.ID)
 		}
 		propertyTabs[tab.ID] = true
-		for _, action := range tab.Actions {
-			if !qualifiedAction(action.ID, m.ID) || strings.TrimSpace(action.Label) == "" || (action.SourceID != "" && !keyPattern.MatchString(action.SourceID)) || (action.Type != "plugin" && action.Type != "search") || actionIDs[action.ID] {
-				return fmt.Errorf("%w: %s has an invalid action in game Properties tab %q (use %s.<action>)", ErrInvalidManifest, m.ID, tab.ID, m.ID)
-			}
-			actionIDs[action.ID] = true
-			pluginActionIDs[action.ID] = true
-		}
-	}
-
-	gameProperties := make(map[string]bool)
-	for _, field := range m.GameProperties {
-		if !keyPattern.MatchString(field.Key) || strings.TrimSpace(field.Label) == "" || strings.TrimSpace(field.Type) == "" || gameProperties[field.Key] {
-			return fmt.Errorf("%w: %s has an invalid or duplicate game property %q", ErrInvalidManifest, m.ID, field.Key)
-		}
-		gameProperties[field.Key] = true
-		if field.Tab != "" && !propertyTabs[field.Tab] {
-			return fmt.Errorf("%w: %s game property %q references undeclared Properties tab %q", ErrInvalidManifest, m.ID, field.Key, field.Tab)
-		}
-		if field.Tab != "" {
-			for _, tab := range m.PropertyTabs {
-				if tab.ID == field.Tab && tab.Page != "" {
-					return fmt.Errorf("%w: %s game property %q targets page tab %q", ErrInvalidManifest, m.ID, field.Key, field.Tab)
-				}
-			}
-		}
-		if field.Type == "select" && len(field.Options) == 0 && field.SearchPlugin == "" {
-			return fmt.Errorf("%w: %s game property %q has a select type without options", ErrInvalidManifest, m.ID, field.Key)
-		}
-		if (field.SearchPlugin == "") != (field.SearchAction == "") {
-			return fmt.Errorf("%w: %s game property %q must declare both searchPlugin and searchAction", ErrInvalidManifest, m.ID, field.Key)
-		}
-		if field.SearchPlugin != "" && (!idPattern.MatchString(field.SearchPlugin) || !qualifiedAction(field.SearchAction, field.SearchPlugin)) {
-			return fmt.Errorf("%w: %s game property %q has an invalid search target (use <plugin>.<action>)", ErrInvalidManifest, m.ID, field.Key)
-		}
-		if field.SelectAction != "" && (!qualifiedAction(field.SelectAction, m.ID) || !pluginActionIDs[field.SelectAction]) {
-			return fmt.Errorf("%w: %s game property %q references missing selection action %q", ErrInvalidManifest, m.ID, field.Key, field.SelectAction)
-		}
 	}
 
 	slots := make(map[string]bool, len(m.Slots))
@@ -609,20 +430,9 @@ func (m Manifest) Validate() error {
 	return nil
 }
 
-// SettingFields returns fields declared at the root and inside screens. The
-// root form remains supported so existing plugin manifests keep working.
+// SettingFields returns the declared plugin settings storage schema.
 func (m Manifest) SettingFields() []SettingField {
-	return m.allSettingFields()
-}
-
-func (m Manifest) allSettingFields() []SettingField {
-	fields := append([]SettingField(nil), m.Settings...)
-	for _, screen := range m.Screens {
-		for _, tab := range screen.Tabs {
-			fields = append(fields, tab.Fields...)
-		}
-	}
-	return fields
+	return append([]SettingField(nil), m.Settings...)
 }
 
 // validateTheme validates the frontend entry and optional palette. A
@@ -643,11 +453,13 @@ func (m Manifest) validateTheme() error {
 		return fmt.Errorf("%w: %s is a theme and cannot request capabilities", ErrInvalidManifest, m.ID)
 	case len(m.Settings) > 0:
 		return fmt.Errorf("%w: %s is a theme and cannot declare settings", ErrInvalidManifest, m.ID)
+	case len(m.Actions) > 0:
+		return fmt.Errorf("%w: %s is a theme and cannot declare System UI actions", ErrInvalidManifest, m.ID)
 	case len(m.Screens) > 0:
 		return fmt.Errorf("%w: %s is a theme and cannot declare System UI screens", ErrInvalidManifest, m.ID)
 	case len(m.MenuActions) > 0:
 		return fmt.Errorf("%w: %s is a theme and cannot declare System menu actions", ErrInvalidManifest, m.ID)
-	case len(m.PropertyTabs) > 0 || len(m.GameProperties) > 0:
+	case len(m.PropertyTabs) > 0:
 		return fmt.Errorf("%w: %s is a theme and cannot declare game Properties", ErrInvalidManifest, m.ID)
 	case len(m.Slots) > 0:
 		return fmt.Errorf("%w: %s is a theme and cannot declare slots", ErrInvalidManifest, m.ID)

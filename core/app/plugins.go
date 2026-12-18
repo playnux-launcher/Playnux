@@ -63,8 +63,10 @@ func (c *App) ClearPluginSettings(ctx context.Context, id string) error {
 }
 
 // RunPluginAction is the single namespaced dispatcher for plugin actions. The
-// action ID must be "<pluginID>.<action>", declared in that plugin's manifest
-// as a plugin or search action. args and the result are structured JSON.
+// action ID must be "<pluginID>.<action>", declared in that plugin's manifest.
+// Plugin/search actions call the plugin ActionHandler; login and detect_account
+// call the Core-owned generic account operations. args and the result are
+// structured JSON.
 func (c *App) RunPluginAction(ctx context.Context, actionID string, args json.RawMessage) (json.RawMessage, error) {
 	actionID = strings.TrimSpace(actionID)
 	pluginID := ""
@@ -83,18 +85,35 @@ func (c *App) RunPluginAction(ctx context.Context, actionID string, args json.Ra
 	}
 	manifest := registered.Manifest()
 	actionType, declared := manifestAction(manifest, actionID)
-	if !declared || actionType != "plugin" && actionType != "search" {
+	if !declared {
 		return nil, fmt.Errorf("unknown plugin action %q for plugin %q", actionID, pluginID)
-	}
-	provider, ok := registered.(pluginapi.ActionHandler)
-	if !ok {
-		return nil, fmt.Errorf("plugin %q does not implement actions", pluginID)
 	}
 	if len(args) == 0 {
 		args = json.RawMessage(`{}`)
 	}
 	if !json.Valid(args) {
 		return nil, fmt.Errorf("plugin action %q received invalid JSON arguments", actionID)
+	}
+	switch actionType {
+	case "login":
+		games, err := c.Login(ctx, pluginID)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]any{"connected": true, "games": len(games)})
+	case "detect_account":
+		accountID, err := c.DetectAccountID(ctx, pluginID)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]string{"account_id": accountID})
+	case "plugin", "search":
+	default:
+		return nil, fmt.Errorf("unknown plugin action %q for plugin %q", actionID, pluginID)
+	}
+	provider, ok := registered.(pluginapi.ActionHandler)
+	if !ok {
+		return nil, fmt.Errorf("plugin %q does not implement actions", pluginID)
 	}
 	result, err := pluginCall(c, pluginID, manifest.Name, func() (json.RawMessage, error) {
 		return provider.RunAction(ctx, actionID, args)
@@ -113,25 +132,9 @@ func (c *App) RunPluginAction(ctx context.Context, actionID string, args json.Ra
 
 // manifestAction finds a declared action ID and returns its declared type.
 func manifestAction(manifest pluginapi.Manifest, actionID string) (string, bool) {
-	for _, screen := range manifest.Screens {
-		for _, action := range screen.Actions {
-			if action.ID == actionID {
-				return action.Type, true
-			}
-		}
-		for _, tab := range screen.Tabs {
-			for _, action := range tab.Actions {
-				if action.ID == actionID {
-					return action.Type, true
-				}
-			}
-		}
-	}
-	for _, tab := range manifest.PropertyTabs {
-		for _, action := range tab.Actions {
-			if action.ID == actionID {
-				return action.Type, true
-			}
+	for _, action := range manifest.Actions {
+		if action.ID == actionID {
+			return action.Type, true
 		}
 	}
 	return "", false
@@ -268,11 +271,6 @@ func (c *App) GetGameData(ctx context.Context, gameID string, namespace ...strin
 // maintaining a separate game-property writer. JSON null resets a field.
 func (c *App) AddGameData(ctx context.Context, gameID string, update pluginapi.GameDataUpdate) (pluginapi.GameData, error) {
 	return c.pluginDataService().Add(ctx, "", gameID, update, c.updatePluginGameFields)
-}
-
-// GetGameDataForDisplay returns persisted data without starting a refresh.
-func (c *App) GetGameDataForDisplay(ctx context.Context, gameID string) (pluginapi.GameData, error) {
-	return c.GetGameData(ctx, gameID)
 }
 
 func (c *App) addGameData(ctx context.Context, callerID, gameID string, update pluginapi.GameDataUpdate) (pluginapi.GameData, error) {

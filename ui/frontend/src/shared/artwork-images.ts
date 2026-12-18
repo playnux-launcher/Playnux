@@ -87,6 +87,8 @@ export function loadArtworkImage(
     }, true);
   }
   if (!source) {
+    delete image.dataset.pnArtworkRequest;
+    delete image.dataset.coverSrc;
     artworkRequests.delete(image);
     dimensionObserver?.unobserve(image);
     image.removeAttribute("src");
@@ -98,14 +100,17 @@ export function loadArtworkImage(
   const initialPixels = artworkPixels(role, image.getBoundingClientRect(), window.devicePixelRatio || 1);
   artworkRequests.set(image, { id, source, thumbnail, role, pixels: initialPixels, onFailure });
   const waitForSize = initialPixels === 0 && /^(https:\/\/|\/artwork\/)/i.test(source);
-  if (waitForSize) image.removeAttribute("src");
+  if (document.documentElement.hasAttribute("data-deep-sleep")) {
+    image.dataset.coverSrc = thumbnail;
+    image.removeAttribute("src");
+  } else if (waitForSize) image.removeAttribute("src");
   else image.src = thumbnail;
   dimensionObserver ??= new ResizeObserver((entries) => {
     for (const entry of entries) {
       if (!(entry.target instanceof HTMLImageElement)) continue;
       const target = entry.target;
       const request = artworkRequests.get(target);
-      if (!request || target.dataset.pnArtworkRequest !== request.id) continue;
+      if (!request || target.dataset.pnArtworkRequest !== request.id || document.documentElement.hasAttribute("data-deep-sleep")) continue;
       if (!target.isConnected) {
         dimensionObserver?.unobserve(target);
         continue;
@@ -147,4 +152,36 @@ export function sampleBackdrop(image: HTMLImageElement, container: HTMLElement):
   } catch {
     // Images from uncacheable external hosts still get an opaque badge.
   }
+}
+
+/** Keep artwork attached only while its card is near the visible viewport. */
+const artworkWindows = new Map<string, IntersectionObserver>();
+const artworkVisibility = new WeakMap<Element, (visible: boolean) => void>();
+const artworkWindowObserver = new WeakMap<Element, IntersectionObserver>();
+
+export function observeArtworkWindow(target: Element, margin: string, update: (visible: boolean) => void, root: Element | null = null): void {
+  artworkVisibility.set(target, update);
+  if (typeof IntersectionObserver !== "function") {
+    update(true);
+    return;
+  }
+  const key = (root?.id || "viewport") + ":" + margin;
+  let observer = artworkWindows.get(key);
+  if (!observer) {
+    observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.target.isConnected && artworkWindowObserver.get(entry.target) === observer) artworkVisibility.get(entry.target)?.(entry.isIntersecting);
+        else observer?.unobserve(entry.target);
+      }
+    }, { root, rootMargin: margin });
+    artworkWindows.set(key, observer);
+  }
+  artworkWindowObserver.set(target, observer);
+  observer.observe(target);
+}
+
+export function unobserveArtworkWindow(target: Element): void {
+  artworkWindowObserver.get(target)?.unobserve(target);
+  artworkWindowObserver.delete(target);
+  artworkVisibility.delete(target);
 }

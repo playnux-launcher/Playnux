@@ -127,8 +127,17 @@ function formatValue(value: unknown, type: string | undefined): string {
 
 function formatObject(value: unknown): string {
   if (!value || typeof value !== "object" || Array.isArray(value)) return "";
+  const object = value as Record<string, unknown>;
+  if (object.available === false || object.found === false) return "";
+  if (typeof object.summary === "string") return object.summary.trim();
+  // Structured compatibility reports from older packages have no summary.
+  if (typeof object.tier === "string") {
+    return [object.tier.charAt(0).toUpperCase() + object.tier.slice(1),
+      typeof object.recommended === "string" ? object.recommended : ""].filter(Boolean).join(" · ");
+  }
+  if (typeof object.status === "string") return object.status;
   const parts: string[] = [];
-  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+  for (const [key, entry] of Object.entries(object)) {
     if (parts.length >= 4) break;
     if (entry == null || typeof entry === "object") continue;
     if (typeof entry === "string" && (!entry.trim() || /^https?:\/\//i.test(entry))) continue;

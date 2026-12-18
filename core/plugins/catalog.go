@@ -159,11 +159,34 @@ func (s CatalogService) List(ctx context.Context) (PluginCatalog, error) {
 	return result, nil
 }
 
-// Readme fetches the optional long-form package description published by the
-// catalog. It is documentation only; it is never interpreted as executable UI.
+// Readme uses the installed package documentation when available, otherwise
+// it fetches the catalog description.
 func (s CatalogService) Readme(ctx context.Context, id string) (PluginReadme, error) {
 	if !catalogIDPattern.MatchString(id) {
 		return PluginReadme{}, fmt.Errorf("invalid plugin id: %q", id)
+	}
+	for _, location := range []struct {
+		dir    func() (string, error)
+		prefix string
+	}{{s.pluginDir, "/plugin-page/"}, {s.themeDir, "/theme-view/"}} {
+		dir, err := location.dir()
+		if err != nil {
+			continue
+		}
+		root := filepath.Join(dir, id)
+		manifest, err := pluginhost.ReadManifestFile(filepath.Join(root, "plugin.json"))
+		if err != nil || manifest.ID != id {
+			continue
+		}
+		filename := filepath.Join(root, "README.md")
+		info, err := os.Lstat(filename)
+		if err != nil || !info.Mode().IsRegular() || info.Size() > maxReadmeSize {
+			continue
+		}
+		data, err := os.ReadFile(filename)
+		if err == nil && len(data) <= maxReadmeSize && strings.TrimSpace(string(data)) != "" {
+			return PluginReadme{Markdown: string(data), BaseURL: location.prefix + id + "/README.md"}, nil
+		}
 	}
 	registry, err := s.fetchRegistry(ctx)
 	if err != nil {
@@ -190,7 +213,7 @@ func (s CatalogService) Readme(ctx context.Context, id string) (PluginReadme, er
 		return PluginReadme{}, fmt.Errorf("plugin %s readme: %w", id, err)
 	}
 	defer resp.Body.Close()
-	if resp.Request == nil || resp.Request.URL.Scheme != "https" {
+	if resp.Request == nil || (resp.Request.URL.Scheme != "https" && !(isUnsignedDevCatalog(s.catalogEndpoint()) && isUnsignedDevCatalog(resp.Request.URL.String()))) {
 		return PluginReadme{}, fmt.Errorf("plugin %s readme: HTTPS is required", id)
 	}
 	if resp.StatusCode != http.StatusOK {

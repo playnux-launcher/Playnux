@@ -3,10 +3,17 @@ import { el } from "../../components/ui";
 
 type LinkFactory = (url: string, label: string) => HTMLElement;
 
-function safeURL(value: string, baseURL: string): string | null {
+function safeURL(value: string, baseURL: string, image = false): string | null {
   try {
-    const url = new URL(value, baseURL);
-    return url.protocol === "https:" ? url.href : null;
+    const base = new URL(baseURL, window.location.href);
+    const url = new URL(value, base);
+    if (url.protocol === "https:") return url.href;
+    if (image && base.origin === url.origin && baseURL.startsWith("/") &&
+        url.pathname.startsWith(base.pathname.slice(0, base.pathname.lastIndexOf("/") + 1)) &&
+        /\.(png|jpe?g|webp|gif|avif|svg)$/i.test(url.pathname)) return url.href;
+    if (url.protocol === "http:" && url.origin === base.origin &&
+        ["127.0.0.1", "localhost"].includes(url.hostname)) return url.href;
+    return null;
   } catch {
     return null;
   }
@@ -20,10 +27,10 @@ function inlineMarkdown(source: string, baseURL: string, linkFactory: LinkFactor
     const index = match.index ?? 0;
     if (index > cursor) fragment.append(document.createTextNode(source.slice(cursor, index)));
     if (match[1].startsWith("![")) {
-      const src = safeURL(match[3], baseURL);
+      const src = safeURL(match[3], baseURL, true);
       if (src) {
         const image = el("img", { src, alt: match[2], loading: "lazy", referrerpolicy: "no-referrer" });
-        image.addEventListener("click", () => Browser.OpenURL(src));
+        if (!baseURL.startsWith("/") && (src.startsWith("https:") || src.startsWith("http:"))) image.addEventListener("click", () => Browser.OpenURL(src));
         fragment.append(image);
       } else fragment.append(document.createTextNode(match[2]));
     } else if (match[4] !== undefined) {

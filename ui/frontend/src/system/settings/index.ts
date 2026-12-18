@@ -444,7 +444,7 @@ export function setupSettings(options: Options) {
     facts(storeProperties, properties);
     if (selected.connected) storeActions.append(button(t("Sync library"), () => queueLibrarySync([selected])));
     if (localImport(selected)) storeActions.append(button(t("Import installed games"), () => queueLibrarySync([selected], true)));
-    const manifestDriven = Boolean(manifest && ((manifest.screens?.length ?? 0) > 0 || (manifest.settings?.length ?? 0) > 0));
+    const manifestDriven = Boolean(manifest && (manifest.screens ?? []).some((screen) => screen.page));
     if (currentPanel === "stores" && (remount || storeConfig.dataset.plugin !== selected.id || (manifestDriven && !storeConfig.querySelector("[data-plugin-panel]")))) {
       const previous = storeConfig.dataset.plugin;
       if (previous) providerStates.delete(previous);

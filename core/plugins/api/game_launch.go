@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 )
 
-// LaunchCommand is the resolved command the Core will run, returned to the
-// System UI for preview. Plugins change the saved values with GameLaunchAPI;
-// the Core resolves the current source default each time it launches.
+// LaunchCommand is the resolved command the Core will run, shown to the System
+// UI for preview. Plugins change the saved values with GameLaunchAPI; the Core
+// resolves the current source default each time it launches.
 type LaunchCommand struct {
 	Command     string            `json:"command"`
 	Arguments   []string          `json:"arguments,omitempty"`
@@ -21,10 +21,12 @@ type LaunchCommand struct {
 //
 // Command is the optional shell-free command override (empty means use the
 // source/default command). Game holds the saved standard launch fields
-// (executable, arguments, working_directory, install_directory).
+// (executable, arguments, working_directory, install_directory). Effective is
+// the resolved command the Core would run now, read-only and best-effort.
 type GameLaunch struct {
-	Command string                     `json:"command,omitempty"`
-	Game    map[string]json.RawMessage `json:"game,omitempty"`
+	Command   string                     `json:"command,omitempty"`
+	Game      map[string]json.RawMessage `json:"game,omitempty"`
+	Effective *LaunchCommand             `json:"effective,omitempty"`
 }
 
 // GameLaunchUpdate is the input to AddGameLaunch. Omitted parts stay unchanged.

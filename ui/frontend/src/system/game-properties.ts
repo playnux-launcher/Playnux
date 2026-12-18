@@ -1,9 +1,7 @@
 import { t } from "../i18n";
-import { Browser } from "@wailsio/runtime";
 import * as Host from "../../bindings/github.com/playnux/ui/host/host.js";
 import type { Game } from "../../bindings/github.com/playnux/core/game/models.js";
 import { sourceLabel } from "../shared/format";
-import { actionURL } from "../plugins/action-result";
 import { createPluginFrame, type PluginFrame } from "../plugins/plugin-frame";
 import { byId } from "../components/ui";
 import { createPropertiesDirtyState } from "./game-properties/dirty-state";
@@ -48,11 +46,11 @@ export function setupGameProperties(options: Options) {
       const source = panel.dataset.pluginSource;
       panel.hidden = panel.dataset.propertiesPanel !== target || Boolean(source && source !== game?.plugin_id);
     }
-    for (const button of dialog.querySelectorAll<HTMLButtonElement>("[data-plugin-action-source]")) {
-      const source = button.dataset.pluginActionSource;
-      button.hidden = Boolean(source && source !== game?.plugin_id);
-    }
     if (target === "artwork") artwork.show();
+    if (target === "launch" && !changes.hasChanges()) launch.render();
+    for (const page of pluginPageFrames) {
+      if (!page.element.closest<HTMLElement>("[data-properties-panel]")?.hidden) page.refresh();
+    }
   }
 
   let pluginTabsLoaded = false;
@@ -63,7 +61,7 @@ export function setupGameProperties(options: Options) {
     const disabled = new Set((failures ?? []).map((failure) => failure.plugin_id));
     const definitions = (manifests ?? []).filter((manifest) => !disabled.has(manifest.id)).flatMap((manifest) =>
       (manifest.propertyTabs ?? [])
-        .filter((tab) => tab.page || tab.actions?.length || (manifest.gameProperties ?? []).some((field) => field.tab === tab.id))
+        .filter((tab) => tab.page)
         .map((tab) => ({ ...tab, pluginID: manifest.id, translations: manifest.translations, manifest })),
     );
     for (const definition of definitions) {
@@ -90,73 +88,28 @@ export function setupGameProperties(options: Options) {
         description.textContent = definition.translations?.[document.documentElement.lang]?.[definition.description] ?? definition.description;
         panel.append(description);
       }
-      const fields = document.createElement("div");
-      fields.className = "properties-form plugin-extra-fields";
-      fields.dataset.pluginPropertyTab = key;
-      if (definition.actions?.length) {
-        const actions = document.createElement("div");
-        actions.className = "properties-actions plugin-tab-actions";
-        for (const action of definition.actions) {
-          if (action.type !== "plugin") continue;
-          const button = document.createElement("button");
-          button.type = "button";
-          button.className = "ghost-button";
-          button.dataset.pluginActionSource = action.sourceId ?? "";
-          button.textContent = definition.translations?.[document.documentElement.lang]?.[action.label] ?? action.label;
-          button.addEventListener("click", async () => {
-            if (!game || busy || (action.sourceId && action.sourceId !== game.plugin_id)) return;
-            const currentGame = game;
-            button.disabled = true;
-            button.textContent = t("Refreshing…");
-            try {
-              const result = await Host.RunPluginAction(action.id, {
-                game_id: currentGame.id,
-                source: currentGame.plugin_id,
-                source_id: currentGame.game_id,
-              });
-              const url = actionURL(result);
-              if (url) {
-                await Browser.OpenURL(url);
-              } else if (game === currentGame && dialog.open) {
-                general.render();
-              }
-            } catch (error) {
-              options.toast(options.error(error), true);
-            } finally {
-              button.disabled = false;
-              button.textContent = definition.translations?.[document.documentElement.lang]?.[action.label] ?? action.label;
-            }
-          });
-          actions.append(button);
-        }
-        if (actions.childElementCount) panel.append(actions);
-      }
-      if (definition.page) {
-        const pageHost = document.createElement("div");
-        pageHost.className = "plugin-properties-page";
-        const titleText = definition.translations?.[document.documentElement.lang]?.[definition.title] ?? definition.title;
-        const page = createPluginFrame({
-          manifest: definition.manifest,
-          screenID: definition.id,
-          page: definition.page,
-          title: titleText,
-          game: () => game,
-          className: "plugin-properties-page-frame",
-        });
-        pluginPageFrames.push(page);
-        pageHost.append(page.element);
-        panel.append(pageHost);
-      } else {
-        panel.append(fields);
-      }
+      const pageHost = document.createElement("div");
+      pageHost.className = "plugin-properties-page";
+      const titleText = definition.translations?.[document.documentElement.lang]?.[definition.title] ?? definition.title;
+      const page = createPluginFrame({
+        manifest: definition.manifest,
+        screenID: definition.id,
+        page: definition.page!,
+        title: titleText,
+        game: () => game,
+        className: "plugin-properties-page-frame",
+        autoResize: true,
+        active: () => Boolean(game && !panel.hidden),
+      });
+      pluginPageFrames.push(page);
+      pageHost.append(page.element);
+      panel.append(pageHost);
       dialog.querySelector<HTMLElement>(".properties-body")!.append(panel);
       panels.push(panel);
     }
     if (dialog.open && game) {
       const active = tabs.find((button) => button.getAttribute("aria-current") === "page")?.dataset.propertiesTab ?? "general";
       showTab(active);
-      general.render();
-      for (const page of pluginPageFrames) page.refresh();
     }
   }
 
@@ -254,7 +207,6 @@ export function setupGameProperties(options: Options) {
       launch.render();
       artwork.reset();
       artwork.renderCurrent();
-      for (const page of pluginPageFrames) page.refresh();
       showTab(initial);
       refreshHeader();
       if (!dialog.open) dialog.showModal();

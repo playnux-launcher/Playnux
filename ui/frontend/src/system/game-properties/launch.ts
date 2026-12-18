@@ -29,7 +29,7 @@ export function createLaunchController(options: LaunchOptions): LaunchController
     save.disabled = true;
     status.textContent = "";
     try {
-      await Host.SaveLaunchCommand(game.id, command.value);
+      await Host.AddGameLaunch(game.id, { command: command.value });
       options.markClean("launch");
       status.textContent = t("Launch command saved.");
       await loadPlan(game, () => true, options.error);
@@ -45,7 +45,7 @@ export function createLaunchController(options: LaunchOptions): LaunchController
     if (!game) return;
     reset.disabled = true;
     try {
-      await Host.SaveLaunchCommand(game.id, "");
+      await Host.AddGameLaunch(game.id, { command: "" });
       options.markClean("launch");
       await loadPlan(game, () => true, options.error);
       status.textContent = t("Default launch command restored.");
@@ -76,9 +76,10 @@ async function loadPlan(game: Game, isCurrent: () => boolean = () => true, forma
   const command = byId<HTMLTextAreaElement>("launch-command");
   const status = byId<HTMLElement>("launch-status");
   try {
-    const plan = await Host.GetLaunchCommand(game.id);
+    const launch = await Host.GetGameLaunch(game.id);
     if (!isCurrent()) return;
-    command.value = plan.command ? formatCommand([plan.command, ...(plan.arguments ?? [])]) : "";
+    const plan = launch.effective;
+    command.value = plan?.command ? formatCommand([plan.command, ...(plan.arguments ?? [])]) : "";
     command.placeholder = "gamescope -f -- steam steam://rungameid/678960";
   } catch (error) {
     if (isCurrent()) { command.value = ""; status.textContent = formatError(error); }

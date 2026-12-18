@@ -2,6 +2,7 @@ import { t } from "../i18n";
 import { Window } from "@wailsio/runtime";
 import type { Game } from "../../bindings/github.com/playnux/core/game/models";
 import { canLaunch } from "../shared/format";
+import { unobserveArtworkWindow, setArtworkImage } from "../shared/artwork-images";
 import { backgroundTrailer } from "./media";
 import { createBigPictureDetails } from "./big-picture-details";
 import { createBigPictureItems, filterBigPictureGames, type BigPictureFilter } from "./big-picture-list";
@@ -131,13 +132,26 @@ export function createBigPicture(options: BigPictureOptions): BigPictureControll
   document.addEventListener("visibilitychange", updateTrailer);
   document.addEventListener("playnux:media-visibility", updateTrailer);
 
+  function clearArtworkItems(container: HTMLElement): void {
+    for (const cover of container.querySelectorAll(".big-grid-cover, .big-item-cover")) {
+      unobserveArtworkWindow(cover);
+      const image = cover.querySelector("img");
+      if (image) setArtworkImage(image, "", "carousel");
+    }
+    container.replaceChildren();
+  }
+
   function renderCarousel(): void {
+    clearArtworkItems(gridCards);
+    clearArtworkItems(carousel);
     carousel.replaceChildren(...createBigPictureItems(games, "carousel"));
     highlighted = null;
   }
 
   // The Library view shows every game as a poster grid instead of the shelf.
   function renderGrid(): void {
+    clearArtworkItems(carousel);
+    clearArtworkItems(gridCards);
     gridCards.replaceChildren(...createBigPictureItems(games, "grid"));
     highlighted = null;
   }
@@ -813,8 +827,8 @@ export function createBigPicture(options: BigPictureOptions): BigPictureControll
     menuController.close(false);
     active = false;
     details.clear();
-    carousel.replaceChildren();
-    gridCards.replaceChildren();
+    clearArtworkItems(carousel);
+    clearArtworkItems(gridCards);
     highlighted = null;
     root.classList.remove("is-open");
     root.classList.remove("is-grid");

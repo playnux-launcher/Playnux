@@ -17,8 +17,8 @@ const (
 	maxPageSize = 8 << 20
 
 	pageCSP = "sandbox allow-scripts allow-forms; default-src 'none'; " +
-		"script-src 'self' 'unsafe-inline' wails:; " +
-		"style-src 'self' 'unsafe-inline' wails:; " +
+		"script-src 'self' 'unsafe-inline' wails: http://127.0.0.1:* http://localhost:*; " +
+		"style-src 'self' 'unsafe-inline' wails: http://127.0.0.1:* http://localhost:*; " +
 		"img-src 'self' data: blob: https: http://127.0.0.1:* http://localhost:*; " +
 		"media-src 'self' blob: https: http://127.0.0.1:* http://localhost:*; " +
 		"font-src 'self' data: https:; " +

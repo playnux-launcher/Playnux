@@ -1,7 +1,5 @@
 import * as Host from "../../../bindings/github.com/playnux/ui/host/host.js";
 import type { CatalogItem } from "../../../bindings/github.com/playnux/core/api/system/models.js";
-import { openPluginPage } from "../../plugins/plugin-page";
-import { actionMessage } from "../../plugins/action-result";
 import { t } from "../../i18n";
 import { renderEmptyPluginStore, renderInstalledPlugins, renderPluginInfo, renderPluginStore, updateInstalledPluginItem, updatePluginStoreItem, installedPlugins, type CatalogInstallState, type InstalledPlugin, type PluginActions, type PluginReadmeState } from "./plugins";
 import type { NavigationState } from "./nav";
@@ -111,6 +109,7 @@ export function createPluginCatalogController(options: PluginCatalogControllerOp
     configure: (plugin) => options.showPanel(plugin.panel, plugin.store),
     open: (item) => {
       detailsPlugin = item;
+      if (readmeStates.get(item.id)?.status === "failed") readmeStates.delete(item.id);
       loadReadme(item);
       renderCatalog();
       renderInstalled();
@@ -128,23 +127,11 @@ export function createPluginCatalogController(options: PluginCatalogControllerOp
         await refreshPluginStatus();
       }, installedStatus);
     },
-    runMenuAction: (plugin, action) => {
-      const manifest = options.navigationState().manifests.find((item) => item.id === plugin.id);
-      if (!manifest) return;
-      if (action.screenId) {
-        void openPluginPage(manifest, action.screenId).catch((error) => { installedStatus.textContent = options.error(error); });
-      } else if (action.actionId) {
-        void options.runOperation(async () => {
-          const result = await Host.RunPluginAction(action.actionId!, {});
-          installedStatus.textContent = actionMessage(result, t("Done."));
-        }, installedStatus);
-      }
-    },
   };
 
   function loadReadme(item: CatalogItem): void {
-    if (!item.readme_url || readmeStates.has(item.id)) {
-      if (!item.readme_url) readmeStates.set(item.id, { status: "missing" });
+    if ((!item.readme_url && !item.installed) || readmeStates.has(item.id)) {
+      if (!item.readme_url && !item.installed) readmeStates.set(item.id, { status: "missing" });
       return;
     }
     readmeStates.set(item.id, { status: "loading" });
@@ -188,6 +175,7 @@ export function createPluginCatalogController(options: PluginCatalogControllerOp
       detailsPlugin = item;
       loadReadme(item);
       renderPluginInfo(catalogList, item, actions, state, readmeStates.get(item.id));
+      renderInstalled();
       return;
     }
     updatePluginStoreItem(catalogList, item, actions, state);
@@ -298,6 +286,7 @@ export function createPluginCatalogController(options: PluginCatalogControllerOp
           await Host.InstallPlugin(item.id);
           if (state) state.phase = "installed";
           renderInstallQueue();
+          readmeStates.delete(item.id);
           item.installed = true;
           item.installed_version = item.version || item.installed_version;
           item.update_available = false;
@@ -334,6 +323,7 @@ export function createPluginCatalogController(options: PluginCatalogControllerOp
     void options.runOperation(async () => {
       feedback.textContent = t("Removing {0}…", item.name || item.id);
       await Host.RemovePlugin(item.id);
+      readmeStates.delete(item.id);
       await reloadPlugins();
       options.requireRestart(t("Removed {0}.", item.name || item.id));
     }, feedback);

@@ -212,4 +212,6 @@
 .properties-status:empty { display: none; }
 
 .plugin-properties-page { display: grid; }
-.plugin-properties-page-frame { display: block; width: 100%; height: 26rem; border: 1px solid var(--system-border, var(--border)); border-radius: var(--radius, 6px); background: transparent; }
+.plugin-properties-page-frame { display: block; width: 100%; height: 10rem; border: 0; background: transparent; }
+
+.plugin-properties-panel > .properties-note { padding: .75rem .9rem 0; }

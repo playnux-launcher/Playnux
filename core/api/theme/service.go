@@ -182,7 +182,7 @@ func (s *Service) serveFrontend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	manifest, ok := s.Installed(id)
-	if !ok || manifest.Entry == "" {
+	if !ok {
 		http.NotFound(w, r)
 		return
 	}
@@ -193,7 +193,7 @@ func (s *Service) serveFrontend(w http.ResponseWriter, r *http.Request) {
 		".svg": "image/svg+xml", ".avif": "image/avif", ".gif": "image/gif",
 		".woff": "font/woff", ".woff2": "font/woff2", ".json": "application/json",
 	}[filepath.Ext(name)]
-	if contentType == "" || (filepath.Ext(name) == ".html" && name != manifest.Entry) || name == "plugin.json" {
+	if contentType == "" || (manifest.Entry == "" && !strings.HasPrefix(contentType, "image/")) || (filepath.Ext(name) == ".html" && name != manifest.Entry) || name == "plugin.json" {
 		http.NotFound(w, r)
 		return
 	}
