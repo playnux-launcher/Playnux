@@ -3,10 +3,10 @@ package main
 import (
 	"log"
 
-	"github.com/playnux/core/pluginapi"
-	"github.com/playnux/core/pluginhost"
-	"github.com/playnux/core/store"
-	local "github.com/playnux/ui/builtin/linux"
+	"github.com/playnux/core/plugins/api"
+	pluginhost "github.com/playnux/core/plugins/host"
+	local "github.com/playnux/core/sources/builtin/linux"
+	"github.com/playnux/core/sources/contracts"
 )
 
 // defaultProviders builds the only built-in provider: the system's local games.

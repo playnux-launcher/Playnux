@@ -1,8 +1,7 @@
-import type { Game } from "../../bindings/github.com/playnux/core/models/models";
+import type { Game } from "../../bindings/github.com/playnux/core/game/models";
 import { canLaunch, formatPlaytime, launchBlockReason, lastPlayedLabel } from "../shared/format";
 import { setArtworkImage } from "../shared/artwork-images";
-import { fetchCompatibility } from "./compatibility";
-import { protonFromCompatibility } from "../plugins/protondb";
+import { fetchGameData, formatPluginValue } from "./compatibility";
 import { t } from "../i18n";
 
 interface TrailerView {
@@ -50,14 +49,37 @@ export function createBigPictureDetails(options: BigPictureDetailsOptions): BigP
     compatibility.hidden = true;
     if (!game) return;
     compatibilityTimer = window.setTimeout(() => {
-      void fetchCompatibility(game).then((payload) => {
+      void fetchGameData(game).then((payload) => {
         if (!isActive() || compatibilityGame !== id) return;
-        const proton = protonFromCompatibility(payload);
-        const tier = proton?.tier;
-        if (!tier || !proton.available) return;
-        const saved = payload.blocks?.find((block) => block.plugin_id === "protondb")?.stale;
-        compatibility.textContent = saved ? t("ProtonDB · {0} (saved)", tier) : `ProtonDB · ${tier}`;
-        compatibility.hidden = false;
+        const entries = Object.entries(payload.plugins ?? {}).flatMap(([pluginID, data]) => {
+          if (!data?.fields) return [];
+          return (data.definition ?? [])
+            .filter((field) => !field.entity || field.entity === "game")
+            .filter((field) => field.slot === "compatibility")
+            .filter((field) => Object.hasOwn(data.fields!, field.key))
+            .map((field) => ({
+              pluginName: data.name || pluginID,
+              priority: field.priority ?? 0,
+              field,
+              value: data.fields?.[field.key],
+            }));
+        }).sort((left, right) => left.priority - right.priority);
+        const badges = document.createDocumentFragment();
+        for (const entry of entries) {
+          const formatted = formatPluginValue(entry.value, entry.field.type);
+          if (!formatted) continue;
+          const label = document.createElement("span");
+          label.className = "big-compatibility-label";
+          label.textContent = entry.pluginName;
+          const value = document.createElement("strong");
+          value.textContent = formatted;
+          const badge = document.createElement("span");
+          badge.className = "big-compatibility-item";
+          badge.append(label, value);
+          badges.append(badge);
+        }
+        compatibility.replaceChildren(badges);
+        compatibility.hidden = !compatibility.childElementCount;
       }).catch(() => undefined);
     }, 350);
   }
@@ -90,7 +112,8 @@ export function createBigPictureDetails(options: BigPictureDetailsOptions): BigP
       title.hidden = false;
       play.disabled = true;
       element<HTMLElement>(root, "#big-position").textContent = "";
-      if (libraryIsEmpty) background.removeAttribute("src");
+      setArtworkImage(background, "", "big-banner");
+      setArtworkImage(logo, "", "logo-hd");
       logo.hidden = true;
       stats.replaceChildren();
       video.stop();
@@ -100,7 +123,7 @@ export function createBigPictureDetails(options: BigPictureDetailsOptions): BigP
     document.title = `${game.name} — Playnux Fullscreen`;
     const backdrop = game.background_image || game.cover_image || "";
     if (backdrop) setArtworkImage(background, backdrop, "big-banner");
-    else background.removeAttribute("src");
+    else setArtworkImage(background, "", "big-banner");
     background.alt = "";
 
     title.textContent = game.name;
@@ -109,17 +132,28 @@ export function createBigPictureDetails(options: BigPictureDetailsOptions): BigP
       // Show the new game's title while its logo decodes; hiding both leaves a
       // blank flash during rapid navigation.
       title.hidden = false;
-      setArtworkImage(logo, game.logo_image, "logo-hd");
-      void logo.decode().then(() => {
-        if (isActive() && isCurrentGame(game.id)) {
+      const showLogo = () => {
+        if (isActive() && isCurrentGame(game.id) && logo.naturalWidth > 0) {
           logo.hidden = false;
           title.hidden = true;
         }
-      }).catch(() => {
+      };
+      const showTitle = () => {
         if (isActive() && isCurrentGame(game.id)) title.hidden = false;
+      };
+      // `setArtworkImage` waits for layout before requesting an optimized
+      // image. `decode()` alone can reject while the element has no `src`; keep
+      // load/error handlers so a deferred request can still reveal the logo.
+      logo.onload = showLogo;
+      logo.onerror = showTitle;
+      setArtworkImage(logo, game.logo_image, "logo-hd");
+      void logo.decode().then(() => {
+        showLogo();
+      }).catch(() => {
+        showTitle();
       });
     } else {
-      logo.removeAttribute("src");
+      setArtworkImage(logo, "", "logo-hd");
       title.hidden = false;
     }
     play.disabled = !canLaunch(game);
@@ -132,6 +166,10 @@ export function createBigPictureDetails(options: BigPictureDetailsOptions): BigP
 
   return {
     render,
-    clear() { updateCompatibility(null); },
+    clear() {
+      updateCompatibility(null);
+      setArtworkImage(background, "", "big-banner");
+      setArtworkImage(logo, "", "logo-hd");
+    },
   };
 }

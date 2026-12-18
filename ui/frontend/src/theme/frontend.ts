@@ -1,5 +1,6 @@
-import type { Game } from "../../bindings/github.com/playnux/core/models/models";
-import type { GameCompatibility } from "../../bindings/github.com/playnux/core/app/models";
+import { CHANNEL, VERSION, THEME_FRAME_PREFIX } from "./runtime/contract";
+import type { Game } from "../../bindings/github.com/playnux/core/game/models";
+import type { ThemeGameData, ThemeGameDataUpdate, ThemeGameLaunch, ThemeGameLaunchUpdate } from "./runtime/bridge";
 import * as host from "../../bindings/github.com/playnux/ui/host/host";
 import { language as interfaceLanguage, t } from "../i18n";
 import { plainText } from "../shared/format";
@@ -27,7 +28,11 @@ interface ThemeActions {
   uninstall: (game: Game) => Promise<void>;
   favorite: (game: Game, favorite: boolean) => Promise<void>;
   properties: (game: Game) => void;
-  plugins: (gameId: string) => Promise<GameCompatibility>;
+  gameData: (gameId: string) => Promise<ThemeGameData>;
+  addGameData: (gameId: string, update: ThemeGameDataUpdate) => Promise<ThemeGameData>;
+  gameLaunch: (gameId: string) => Promise<ThemeGameLaunch>;
+  addGameLaunch: (gameId: string, update: ThemeGameLaunchUpdate) => Promise<ThemeGameLaunch>;
+  runPluginAction: (actionID: string, args: unknown) => Promise<unknown>;
   addGame: () => void;
   settings: () => void;
   store: () => void;
@@ -44,7 +49,8 @@ function publicList(value: string[] | null | undefined): string[] {
 
 /** themeIDFromEntry reads the package id out of `/theme-view/<id>/entry.html`. */
 function themeIDFromEntry(entry: string): string {
-  return /^\/theme-view\/([\w-]+)\//.exec(entry)?.[1] ?? "";
+  if (!entry.startsWith(THEME_FRAME_PREFIX)) return "";
+  return /^([\w-]+)\//.exec(entry.slice(THEME_FRAME_PREFIX.length))?.[1] ?? "";
 }
 
 function safeTrailerSources(value: unknown): string[] {
@@ -132,7 +138,6 @@ export function createThemeFrontend(root: HTMLElement, actions: ThemeActions) {
   let ready = false;
   let failedEntry = "";
   let themeOwnsBigPictureControls = false;
-  let latestPluginRequest = 0;
   // Theme preferences are one small JSON object per package. The theme owns the
   // shape; the Core only stores it, so a theme update keeps its choices.
   let themeId = "";
@@ -161,7 +166,7 @@ export function createThemeFrontend(root: HTMLElement, actions: ThemeActions) {
   }
 
   function post(data: Record<string, unknown>): void {
-    frame?.contentWindow?.postMessage({ channel: "playnux:theme", version: 1, ...data }, "*");
+    frame?.contentWindow?.postMessage({ channel: CHANNEL, version: VERSION, ...data }, "*");
   }
 
   function themeGame(game: Game) {
@@ -239,29 +244,53 @@ export function createThemeFrontend(root: HTMLElement, actions: ThemeActions) {
     });
   }
 
-  function answerPlugins(gameId: string, requestId: string, data: Record<string, unknown>): void {
-    post({ type: "plugins", gameId, requestId, ...data });
-  }
-
-  function requestPlugins(gameId: string, requestId: string): void {
+  function requestGameData(gameId: string, requestId: string): void {
     const game = actions.games().find(({ id }) => id === gameId);
     if (!game) {
-      answerPlugins(gameId, requestId, { status: "error", error: t("This game is no longer in the library.") });
+      post({ type: "gameDataResult", gameId, requestId, error: t("This game is no longer in the library.") });
       return;
     }
-    // Only the newest request is delivered. The theme also compares gameId and
-    // requestId, so a slow response cannot overwrite a newer selection.
-    const sequence = ++latestPluginRequest;
-    void actions.plugins(gameId)
-      .then((payload) => {
-        if (sequence !== latestPluginRequest) return;
-        const blocks = payload?.blocks ?? [];
-        answerPlugins(gameId, requestId, { status: blocks.length ? "ready" : "empty", blocks });
-      })
-      .catch((error) => {
-        if (sequence !== latestPluginRequest) return;
-        answerPlugins(gameId, requestId, { status: "error", error: messageOf(error, t("Could not load plugin data.")) });
-      });
+    void actions.gameData(gameId)
+      .then((data) => post({ type: "gameDataResult", gameId, requestId, data }))
+      .catch((error) => post({ type: "gameDataResult", gameId, requestId, error: messageOf(error, t("Could not load game data.")) }));
+  }
+
+  function requestAddGameData(gameId: string, requestId: string, update: unknown): void {
+    const game = actions.games().find(({ id }) => id === gameId);
+    if (!game) {
+      post({ type: "gameDataResult", gameId, requestId, error: t("This game is no longer in the library.") });
+      return;
+    }
+    if (!update || typeof update !== "object" || Array.isArray(update)) {
+      post({ type: "gameDataResult", gameId, requestId, error: t("Invalid game data update.") });
+      return;
+    }
+    void actions.addGameData(gameId, update as ThemeGameDataUpdate)
+      .then((data) => post({ type: "gameDataResult", gameId, requestId, data }))
+      .catch((error) => post({ type: "gameDataResult", gameId, requestId, error: messageOf(error, t("Could not save game data.")) }));
+  }
+
+  function requestGameLaunch(gameId: string, requestId: string, write: boolean, update: unknown): void {
+    const game = actions.games().find(({ id }) => id === gameId);
+    if (!game) {
+      post({ type: "gameLaunchResult", gameId, requestId, error: t("This game is no longer in the library.") });
+      return;
+    }
+    if (write && (!update || typeof update !== "object" || Array.isArray(update))) {
+      post({ type: "gameLaunchResult", gameId, requestId, error: t("Invalid launch configuration update.") });
+      return;
+    }
+    const task = write
+      ? actions.addGameLaunch(gameId, update as ThemeGameLaunchUpdate)
+      : actions.gameLaunch(gameId);
+    void task
+      .then((data) => post({ type: "gameLaunchResult", gameId, requestId, data }))
+      .catch((error) => post({
+        type: "gameLaunchResult",
+        gameId,
+        requestId,
+        error: messageOf(error, write ? t("Could not save launch configuration.") : t("Could not load launch configuration.")),
+      }));
   }
 
   function requestTrailerSources(gameId: string, requestId: string, highQuality: boolean): void {
@@ -289,7 +318,7 @@ export function createThemeFrontend(root: HTMLElement, actions: ThemeActions) {
   window.addEventListener("message", (event) => {
     if (!entry || event.source !== frame?.contentWindow || event.origin !== "null") return;
     const message = event.data;
-    if (message?.channel !== "playnux:theme" || message.version !== 1) return;
+    if (message?.channel !== CHANNEL || message.version !== VERSION) return;
     if (message.type === "ready") {
       ready = true;
       // A theme may provide its own accessible Big Picture menu. Keep the
@@ -302,6 +331,20 @@ export function createThemeFrontend(root: HTMLElement, actions: ThemeActions) {
     }
     if (!ready) return;
 
+    if (message.type === "run") {
+      const actionID = typeof message.actionID === "string" ? message.actionID.slice(0, 200) : "";
+      const requestId = typeof message.requestId === "string" ? message.requestId.slice(0, 100) : "";
+      const args = message.args ?? {};
+      if (!actionID.includes(".") || !requestId || !args || typeof args !== "object" || Array.isArray(args)) {
+        if (requestId) post({ type: "runResult", requestId, error: t("Invalid plugin action.") });
+        return;
+      }
+      void actions.runPluginAction(actionID, args)
+        .then((result) => post({ type: "runResult", requestId, result }))
+        .catch((error) => post({ type: "runResult", requestId, error: messageOf(error, t("Could not run plugin action.")) }));
+      return;
+    }
+
     if (message.type === "preferences") {
       if (!themeId) return;
       saveThemePreferences(themeId, message.values);
@@ -312,7 +355,10 @@ export function createThemeFrontend(root: HTMLElement, actions: ThemeActions) {
       const gameId = typeof message.gameId === "string" ? message.gameId.slice(0, 200) : "";
       const requestId = typeof message.requestId === "string" ? message.requestId.slice(0, 100) : "";
       if (!gameId || !requestId) return;
-      if (message.request === "gamePlugins") requestPlugins(gameId, requestId);
+      if (message.request === "gameData" && message.version === VERSION) requestGameData(gameId, requestId);
+      else if (message.request === "addGameData" && message.version === VERSION) requestAddGameData(gameId, requestId, message.update);
+      else if (message.request === "gameLaunch" && message.version === VERSION) requestGameLaunch(gameId, requestId, false, undefined);
+      else if (message.request === "addGameLaunch" && message.version === VERSION) requestGameLaunch(gameId, requestId, true, message.update);
       else if (message.request === "trailerSources") requestTrailerSources(gameId, requestId, message.highQuality === true);
       return;
     }
@@ -354,12 +400,11 @@ export function createThemeFrontend(root: HTMLElement, actions: ThemeActions) {
       surface = nextSurface;
       back.hidden = surface !== "big-picture";
       const preview = import.meta.env.MODE === "dev-view" && url?.startsWith("/__playnux-preview/frontend/");
-      const next = url && (url.startsWith("/theme-view/") || preview) ? url : "";
+      const next = url && (url.startsWith(THEME_FRAME_PREFIX) || preview) ? url : "";
       if (next !== entry) {
         ready = false;
         themeOwnsBigPictureControls = false;
         dock.hidden = false;
-        latestPluginRequest++;
         settleReady();
         entry = next;
         themeId = themeIDFromEntry(entry);

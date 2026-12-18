@@ -7,16 +7,14 @@
  * owns no state of its own.
  */
 
-import type { Game } from "../../bindings/github.com/playnux/core/models/models.js";
+import type { Game } from "../../bindings/github.com/playnux/core/game/models.js";
 import { byId } from "../components/ui";
 import {
   bigPictureButton,
   detailsPlay,
-  detailsUninstall,
   drawer,
   drawerPlay,
   drawerHide,
-  drawerUninstall,
   emptyAction,
   gameGrid,
   gridZoom,
@@ -27,7 +25,7 @@ import {
 import { state } from "../app/state";
 import type { setupSettings } from "../system/settings";
 import type { ManualAddController } from "./manual-add";
-import { installGame, launchGame, uninstallGame } from "./lifecycle";
+import { installGame, launchGame } from "./lifecycle";
 import {
   closeDrawer,
   loadGames,
@@ -69,17 +67,11 @@ export function setupLibraryEvents(options: LibraryEventsOptions): void {
     if (state.detailsGame.is_installed) void launchGame(state.detailsGame, "details");
     else void installGame(state.detailsGame);
   });
-  detailsUninstall.addEventListener("click", () => {
-    if (state.detailsGame) void uninstallGame(state.detailsGame);
-  });
 
   drawerPlay.addEventListener("click", () => {
     if (!state.selectedGame) return;
     if (state.selectedGame.is_installed) void launchGame(state.selectedGame, "drawer");
     else void installGame(state.selectedGame);
-  });
-  drawerUninstall.addEventListener("click", () => {
-    if (state.selectedGame) void uninstallGame(state.selectedGame);
   });
   drawerHide.addEventListener("click", () => {
     if (state.selectedGame) void hideGame(state.selectedGame);

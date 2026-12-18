@@ -2,12 +2,9 @@ package app
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"testing"
 
-	"github.com/playnux/core/models"
-	"github.com/playnux/core/runner/launcher"
+	gamemodel "github.com/playnux/core/game"
 )
 
 func TestSaveGameDetailsNormalizesAndClearsFields(t *testing.T) {
@@ -18,11 +15,11 @@ func TestSaveGameDetailsNormalizesAndClearsFields(t *testing.T) {
 	}
 	defer core.Close()
 
-	original := &models.Game{
+	original := &gamemodel.Game{
 		GameID: "local", Source: "Manual", PluginID: "linux", Name: "Old name",
 		Description: "old description", Platforms: []string{"PlayStation Vita"},
 	}
-	if err := core.db.UpsertGames(ctx, []*models.Game{original}); err != nil {
+	if err := core.db.UpsertGames(ctx, []*gamemodel.Game{original}); err != nil {
 		t.Fatal(err)
 	}
 	critic := 92
@@ -52,40 +49,5 @@ func TestSaveGameDetailsNormalizesAndClearsFields(t *testing.T) {
 
 	if _, err := core.SaveGameDetails(ctx, original.ID, GameEdit{Name: ""}); err == nil {
 		t.Fatal("expected an error for an empty name")
-	}
-}
-
-func TestApplyCompatibilityBuildsProtonCommand(t *testing.T) {
-	root := t.TempDir()
-	exe := filepath.Join(root, "Hollow Knight.exe")
-	if err := os.WriteFile(exe, []byte("MZ"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	proton := filepath.Join(root, "GE-Proton10-18", "proton")
-	if err := os.MkdirAll(filepath.Dir(proton), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(proton, []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	core, err := NewWithProviders(filepath.Join(root, "playnux.db"), nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer core.Close()
-
-	game := &models.Game{
-		GameID: "manual:" + exe, PluginID: "manual", Source: "Manual", Name: "Hollow Knight",
-		Executable: "/usr/bin/wine", Arguments: []string{exe},
-	}
-	options := launcher.Options{Runner: "proton", ProtonPath: proton}
-	if err := core.applyCompatibility(game, &options); err != nil {
-		t.Fatal(err)
-	}
-	if options.Command != proton || len(options.CommandArgs) != 2 || options.CommandArgs[0] != "run" || options.CommandArgs[1] != exe {
-		t.Fatalf("Proton command = %q %v", options.Command, options.CommandArgs)
-	}
-	if options.Environment["STEAM_COMPAT_DATA_PATH"] == "" {
-		t.Fatal("Proton prefix not configured")
 	}
 }

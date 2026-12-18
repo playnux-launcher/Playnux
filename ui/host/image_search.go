@@ -9,13 +9,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/playnux/core/metadata"
+	"github.com/playnux/core/artwork"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
-func (h *Host) searchGoogleImages(ctx context.Context, query string, transparent bool) ([]metadata.WebImage, error) {
-	searchURL, err := metadata.GoogleImageSearchURL(query, transparent)
+func (h *Host) searchGoogleImages(ctx context.Context, query string, transparent bool) ([]artwork.WebImage, error) {
+	searchURL, err := artwork.GoogleImageSearchURL(query, transparent)
 	if err != nil {
 		return nil, err
 	}
@@ -36,7 +36,7 @@ func (h *Host) searchGoogleImages(ctx context.Context, query string, transparent
 	}
 	defer listener.Close()
 
-	results := make(chan []metadata.WebImage, 1)
+	results := make(chan []artwork.WebImage, 1)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /"+token, func(w http.ResponseWriter, r *http.Request) {
 		data := r.URL.Query().Get("results")
@@ -45,7 +45,7 @@ func (h *Host) searchGoogleImages(ctx context.Context, query string, transparent
 			return
 		}
 		select {
-		case results <- metadata.ParseGoogleImages(data):
+		case results <- artwork.ParseGoogleImages(data):
 		default:
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -93,7 +93,7 @@ func (h *Host) searchGoogleImages(ctx context.Context, query string, transparent
 
 func googleResultsScript(reportURL string) string {
 	target, _ := json.Marshal(reportURL)
-	pattern, _ := json.Marshal(metadata.GoogleImagePairPattern)
+	pattern, _ := json.Marshal(artwork.GoogleImagePairPattern)
 	return fmt.Sprintf(`(() => {
   if (location.hostname !== "www.google.com" || location.pathname !== "/search" || window.playnuxImageSearch) return;
   window.playnuxImageSearch = true;

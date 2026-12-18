@@ -10,27 +10,27 @@ import (
 	"sync"
 	"time"
 
-	"github.com/playnux/core/models"
-	"github.com/playnux/core/store"
+	gamemodel "github.com/playnux/core/game"
+	"github.com/playnux/core/sources/contracts"
 )
 
 // ProcessChecker reports whether the game is running. In production it is the
 // /proc Scanner; in tests it can be a deterministic fake.
 type ProcessChecker interface {
-	Running(game *models.Game) bool
+	Running(game *gamemodel.Game) bool
 }
 
 // Sink receives the gameplay state transitions. The Wails layer implements the
 // visual freeze; the launcher knows no interface details.
 type Sink interface {
-	Sleep(game *models.Game)
-	Wake(game *models.Game)
+	Sleep(game *gamemodel.Game)
+	Wake(game *gamemodel.Game)
 }
 
 // SessionSink optionally receives the start and end of a detected game process.
 type SessionSink interface {
-	GameSessionStarted(game *models.Game)
-	GameSessionStopped(game *models.Game)
+	GameSessionStarted(game *gamemodel.Game)
+	GameSessionStopped(game *gamemodel.Game)
 }
 
 // Launcher keeps at most one monitor per game.
@@ -73,18 +73,16 @@ func New(providers map[string]store.StoreProvider, checker ProcessChecker, sink 
 type Options struct {
 	Directory   string            `json:"directory"`
 	Arguments   []string          `json:"arguments"`
-	Runner      string            `json:"runner,omitempty"`
-	ProtonPath  string            `json:"proton_path,omitempty"`
 	Command     string            `json:"-"`
 	CommandArgs []string          `json:"-"`
 	Environment map[string]string `json:"-"`
 }
 
-func (l *Launcher) Launch(game *models.Game) error {
+func (l *Launcher) Launch(game *gamemodel.Game) error {
 	return l.LaunchWithOptions(game, Options{})
 }
 
-func (l *Launcher) LaunchWithOptions(game *models.Game, options Options) error {
+func (l *Launcher) LaunchWithOptions(game *gamemodel.Game, options Options) error {
 	if game == nil {
 		return fmt.Errorf("launcher: invalid game")
 	}
@@ -96,8 +94,7 @@ func (l *Launcher) LaunchWithOptions(game *models.Game, options Options) error {
 	command := options.Command
 	args := append([]string(nil), options.CommandArgs...)
 	if command == "" {
-		// A custom Proton/Wine runner does not need the store client to be
-		// installed; only fall back to the provider when no override exists.
+		// Use the source command only when the plugin did not provide an override.
 		if provider != nil {
 			var err error
 			command, args, err = guardedLaunchCommand(provider, game)
@@ -123,8 +120,12 @@ func (l *Launcher) LaunchWithOptions(game *models.Game, options Options) error {
 		}
 	}
 	cmd := exec.Command(command, append(args, options.Arguments...)...)
-	if command == game.Executable && filepath.IsAbs(game.InstallDirectory) {
-		cmd.Dir = game.InstallDirectory
+	workingDirectory := game.WorkingDirectory
+	if workingDirectory == "" && command == game.Executable {
+		workingDirectory = game.InstallDirectory
+	}
+	if filepath.IsAbs(workingDirectory) {
+		cmd.Dir = workingDirectory
 	}
 	if options.Directory != "" {
 		cmd.Dir = options.Directory
@@ -150,7 +151,7 @@ func (l *Launcher) LaunchWithOptions(game *models.Game, options Options) error {
 			return
 		}
 		close(failed)
-		reporter, ok := l.sink.(interface{ LaunchFailed(*models.Game, string) })
+		reporter, ok := l.sink.(interface{ LaunchFailed(*gamemodel.Game, string) })
 		if !ok {
 			return
 		}
@@ -167,7 +168,7 @@ func (l *Launcher) LaunchWithOptions(game *models.Game, options Options) error {
 	return nil
 }
 
-func guardedLaunchCommand(provider store.StoreProvider, game *models.Game) (command string, args []string, err error) {
+func guardedLaunchCommand(provider store.StoreProvider, game *gamemodel.Game) (command string, args []string, err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			err = fmt.Errorf("plugin panic: %v", recovered)
@@ -199,7 +200,7 @@ func (l *Launcher) Close() {
 	l.mu.Unlock()
 }
 
-func (l *Launcher) monitor(game *models.Game, failed <-chan struct{}) {
+func (l *Launcher) monitor(game *gamemodel.Game, failed <-chan struct{}) {
 	defer l.unmarkRunning(game.ID)
 
 	deadline := time.Now().Add(l.StartTimeout)
@@ -227,8 +228,8 @@ func (l *Launcher) monitor(game *models.Game, failed <-chan struct{}) {
 }
 
 // waitUntilStopped requires a few negative reads in a row so the UI is not
-// woken up during a Proton or store launcher process handoff.
-func (l *Launcher) waitUntilStopped(game *models.Game) {
+// woken up during a launcher or wrapper process handoff.
+func (l *Launcher) waitUntilStopped(game *gamemodel.Game) {
 	missing := 0
 	for !l.isClosed() {
 		l.pause()
@@ -243,13 +244,13 @@ func (l *Launcher) waitUntilStopped(game *models.Game) {
 	}
 }
 
-func (l *Launcher) sleep(game *models.Game) {
+func (l *Launcher) sleep(game *gamemodel.Game) {
 	if l.sink != nil {
 		l.sink.Sleep(game)
 	}
 }
 
-func (l *Launcher) wake(game *models.Game) {
+func (l *Launcher) wake(game *gamemodel.Game) {
 	if l.sink != nil {
 		l.sink.Wake(game)
 	}
@@ -287,4 +288,4 @@ func (l *Launcher) unmarkRunning(id string) {
 
 type noopChecker struct{}
 
-func (noopChecker) Running(*models.Game) bool { return false }
+func (noopChecker) Running(*gamemodel.Game) bool { return false }

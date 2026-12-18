@@ -9,11 +9,11 @@ import (
 	"encoding/json"
 	"errors"
 
-	"github.com/playnux/core/models"
+	gamemodel "github.com/playnux/core/game"
 )
 
 // Fields builds the payload with only the fields the store filled in.
-func Fields(game *models.Game) map[string]any {
+func Fields(game *gamemodel.Game) map[string]any {
 	fields := make(map[string]any)
 	if game.Name != "" {
 		fields["name"] = game.Name
@@ -50,7 +50,7 @@ func Fields(game *models.Game) map[string]any {
 }
 
 // Save writes the store snapshot inside the import transaction.
-func Save(ctx context.Context, tx *sql.Tx, game *models.Game) error {
+func Save(ctx context.Context, tx *sql.Tx, game *gamemodel.Game) error {
 	if game == nil || game.PluginID == "" {
 		return nil
 	}
@@ -70,7 +70,7 @@ func Save(ctx context.Context, tx *sql.Tx, game *models.Game) error {
 }
 
 // Get returns the store's last original snapshot, or nil when there is none.
-func Get(ctx context.Context, conn *sql.DB, pluginID, gameID string) (*models.Game, error) {
+func Get(ctx context.Context, conn *sql.DB, pluginID, gameID string) (*gamemodel.Game, error) {
 	var payload string
 	err := conn.QueryRowContext(ctx, "SELECT payload FROM store_game_metadata WHERE plugin_id = ? AND game_id = ?", pluginID, gameID).Scan(&payload)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -79,7 +79,7 @@ func Get(ctx context.Context, conn *sql.DB, pluginID, gameID string) (*models.Ga
 	if err != nil {
 		return nil, err
 	}
-	var game models.Game
+	var game gamemodel.Game
 	if err := json.Unmarshal([]byte(payload), &game); err != nil {
 		return nil, err
 	}

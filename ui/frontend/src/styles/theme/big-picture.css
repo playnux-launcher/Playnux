@@ -185,7 +185,7 @@
   text-shadow: var(--text-shadow);
 }
 .big-playbar { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; }
-.big-actions { display: flex; flex: none; flex-wrap: nowrap; align-items: center; gap: .55rem; }
+.big-actions { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; gap: .55rem; }
 .big-play {
   min-width: min(13rem, 100%);
   padding: .8rem 1.75rem;
@@ -201,28 +201,19 @@
 .big-play:disabled { background: var(--panel-soft); color: var(--muted); cursor: not-allowed; box-shadow: none; }
 
 .big-compatibility {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: .35rem;
+  gap: .85rem;
   margin: 0;
-  padding: .3rem .65rem;
-  border: 1px solid var(--control-border);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--panel) 80%, transparent);
+  padding: 0 .85rem;
+  border-left: 1px solid var(--control-border);
   color: var(--text);
-  font-size: var(--font-2xs);
-  font-weight: 600;
-  letter-spacing: .02em;
-  white-space: nowrap;
+  font-size: var(--font-sm);
 }
+.big-compatibility-item { display: grid; gap: .2rem; min-width: 0; max-width: 16rem; }
 .big-compatibility[hidden] { display: none; }
-.big-compatibility::before {
-  content: "";
-  width: .45rem;
-  height: .45rem;
-  border-radius: 50%;
-  background: var(--success);
-}
+.big-compatibility-label { color: var(--muted-strong); font-size: var(--font-xs); }
+.big-compatibility strong { color: var(--bright); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The stat strip reads inline beside the play controls: label, value, then the
    next pair separated by a rule. */
 .big-stats { display: flex; flex: none; flex-wrap: nowrap; align-items: center; gap: 0; margin: 0; }

@@ -1,6 +1,6 @@
 import { t } from "../../i18n";
 
-export type PropertiesTab = "general" | "details" | "artwork" | "launch";
+export type PropertiesTab = string;
 
 export function createPropertiesDirtyState(
   dialog: HTMLDialogElement,

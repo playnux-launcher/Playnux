@@ -1,5 +1,5 @@
 import * as Host from "../../../bindings/github.com/playnux/ui/host/host.js";
-import type { Game } from "../../../bindings/github.com/playnux/core/models/models.js";
+import type { Game } from "../../../bindings/github.com/playnux/core/game/models.js";
 import { t } from "../../i18n";
 import { byId } from "../../components/ui";
 import type { PropertiesTab } from "./dirty-state";
@@ -38,7 +38,7 @@ function dateTimeLocalValue(value: string | null | undefined): string {
   return local.toISOString().slice(0, 16);
 }
 
-/** Owns editable metadata and plugin-provided fields; Game remains with Settings' coordinator. */
+/** Owns editable standard metadata; Game remains with the coordinator. */
 export function createGeneralPropertiesController(options: GeneralPropertiesOptions): GeneralPropertiesController {
   const form = byId<HTMLFormElement>("general-form");
   const name = byId<HTMLInputElement>("general-name");
@@ -61,15 +61,6 @@ export function createGeneralPropertiesController(options: GeneralPropertiesOpti
   const metadataMode = byId<HTMLSelectElement>("general-metadata-mode");
   const metadataFetch = byId<HTMLButtonElement>("general-fetch");
   const status = byId<HTMLElement>("general-status");
-  const pluginStatus = byId<HTMLElement>("game-plugin-properties-status");
-  const pluginRoot = byId<HTMLElement>("game-plugin-properties");
-  const pluginContainers: Record<string, HTMLElement> = {
-    general: pluginRoot,
-    details: byId<HTMLElement>("plugin-properties-details"),
-    artwork: byId<HTMLElement>("plugin-properties-artwork"),
-    launch: byId<HTMLElement>("plugin-properties-launch"),
-  };
-  let fieldsGeneration = 0;
   let gameGeneration = 0;
   let initialPlaytimeValue = "";
   let initialLastPlayedValue = "";
@@ -78,86 +69,6 @@ export function createGeneralPropertiesController(options: GeneralPropertiesOpti
     if (!field.value.trim()) return null;
     const value = Number(field.value);
     return Number.isFinite(value) ? value : null;
-  }
-
-  async function renderPluginFields(target: Game): Promise<void> {
-    const generation = ++fieldsGeneration;
-    pluginStatus.textContent = "";
-    Object.values(pluginContainers).forEach((container) => container.replaceChildren());
-    try {
-      const fields = await Host.GetGamePluginProperties(target.id);
-      if (generation !== fieldsGeneration || !options.isCurrent(target)) return;
-      for (const field of fields ?? []) {
-        const destination = pluginContainers[field.tab || "general"] ?? pluginRoot;
-        const wrapper = document.createElement("div");
-        wrapper.className = "field plugin-property";
-        const label = document.createElement("label");
-        label.textContent = `${field.label} · ${field.plugin_name}`;
-        wrapper.append(label);
-        if (field.type === "steam_game") {
-          const current = field.value as { app_id?: string; name?: string; image?: string } | undefined;
-          const summary = document.createElement("div");
-          summary.className = "plugin-steam-current";
-          if (current?.image) {
-            const image = document.createElement("img"); image.src = current.image; image.alt = ""; summary.append(image);
-          }
-          const currentName = document.createElement("span");
-          currentName.textContent = current?.name ? `${current.name} (${current.app_id})` : t("No Steam game linked");
-          summary.append(currentName);
-          const search = document.createElement("input");
-          search.type = "search"; search.placeholder = t("Search Steam games"); search.value = target.name;
-          const results = document.createElement("div"); results.className = "plugin-steam-results";
-          const searchButton = document.createElement("button");
-          searchButton.type = "button"; searchButton.className = "ghost-button"; searchButton.textContent = t("Search");
-          const fieldsVersion = fieldsGeneration;
-          searchButton.addEventListener("click", async () => {
-            const request = fieldsGeneration;
-            results.replaceChildren(); searchButton.disabled = true;
-            try {
-              const candidates = await Host.SearchSteamApps(search.value.trim());
-              if (request !== fieldsGeneration || !options.isCurrent(target)) return;
-              for (const candidate of candidates ?? []) {
-                const option = document.createElement("button"); option.type = "button"; option.className = "plugin-steam-option";
-                const image = document.createElement("img"); image.src = candidate.image; image.alt = ""; image.loading = "lazy";
-                const title = document.createElement("span"); title.textContent = candidate.name;
-                option.append(image, title);
-                option.addEventListener("click", async () => {
-                  option.disabled = true;
-                  try {
-                    await Host.SetGamePluginProperty(target.id, field.plugin_id, field.key, candidate);
-                    if (request === fieldsGeneration && fieldsVersion === fieldsGeneration && options.isCurrent(target)) await renderPluginFields(target);
-                  } catch (error) { pluginStatus.textContent = options.error(error); option.disabled = false; }
-                });
-                results.append(option);
-              }
-              if (!candidates?.length) results.textContent = t("No Steam games found.");
-            } catch (error) { if (request === fieldsGeneration) pluginStatus.textContent = options.error(error); }
-            finally { if (request === fieldsGeneration) searchButton.disabled = false; }
-          });
-          wrapper.append(summary, search, searchButton, results);
-        } else {
-          const input = document.createElement(field.type === "long_text" ? "textarea" : "input");
-          if (input instanceof HTMLInputElement) input.type = field.type === "number" ? "number" : field.type === "date" ? "date" : field.type === "url" ? "url" : "text";
-          input.value = typeof field.value === "string" || typeof field.value === "number" ? String(field.value) : "";
-          const fieldsVersion = fieldsGeneration;
-          input.addEventListener("change", async () => {
-            try { await Host.SetGamePluginProperty(target.id, field.plugin_id, field.key, input.value); }
-            catch (error) {
-              if (fieldsVersion === fieldsGeneration && options.isCurrent(target)) pluginStatus.textContent = options.error(error);
-            }
-          });
-          wrapper.append(input);
-        }
-        if (field.description) { const note = document.createElement("small"); note.textContent = field.description; wrapper.append(note); }
-        destination.append(wrapper);
-      }
-      pluginRoot.closest<HTMLElement>(".plugin-game-properties")!.hidden = !(fields ?? []).some((field) => !field.tab || field.tab === "general");
-      for (const [tab, container] of Object.entries(pluginContainers)) {
-        if (tab !== "general") container.hidden = !(fields ?? []).some((field) => (field.tab || "general") === tab);
-      }
-    } catch (error) {
-      if (generation === fieldsGeneration && options.isCurrent(target)) pluginStatus.textContent = options.error(error);
-    }
   }
 
   function render(): void {
@@ -185,7 +96,6 @@ export function createGeneralPropertiesController(options: GeneralPropertiesOpti
     features.value = (game.features || []).join(", ");
     status.textContent = "";
     options.markClean("general");
-    void renderPluginFields(game);
   }
 
   form.addEventListener("submit", (event) => {
@@ -231,9 +141,12 @@ export function createGeneralPropertiesController(options: GeneralPropertiesOpti
       render();
       status.textContent = t("Metadata updated from providers.");
     }).catch((error) => {
-      const message = options.error(error);
+      const rawMessage = String(error ?? "");
+      const notFound = rawMessage.toLowerCase().includes("game not found in metadata provider");
+      const message = notFound ? t("No matching game was found in the selected providers.") : options.error(error);
       if (generation === gameGeneration && options.isCurrent(target)) status.textContent = message;
-      options.recordGameError(target.name, t("Metadata"), message);
+      if (notFound) options.toast(message);
+      else options.recordGameError(target.name, t("Metadata"), message);
     }).finally(() => {
       if (generation === gameGeneration) {
         options.setBusy(false);

@@ -1,6 +1,6 @@
-import type { Game } from "../../bindings/github.com/playnux/core/models/models";
+import type { Game } from "../../bindings/github.com/playnux/core/game/models";
 import { initials } from "../shared/format";
-import { setArtworkImage } from "../shared/artwork-images";
+import { setArtworkImage, observeArtworkWindow } from "../shared/artwork-images";
 
 export type BigPictureFilter = "all" | "installed" | "favorites";
 export type BigPictureListView = "carousel" | "grid";
@@ -28,9 +28,16 @@ function artworkCover(game: Game, className: string, art = game.cover_image): HT
     image.alt = "";
     image.loading = "lazy";
     image.decoding = "async";
-    image.addEventListener("load", () => cover.parentElement?.classList.add("has-cover"), { once: true });
-    setArtworkImage(image, art, art === game.background_image ? "big-banner" : devicePixelRatio > 2 ? "carousel-hd" : "carousel");
+    image.addEventListener("load", () => cover.parentElement?.classList.add("has-cover"));
     cover.append(image);
+    observeArtworkWindow(cover, className === "big-grid-cover" ? "300px 0px" : "0px 300px", (visible) => {
+      if (visible) {
+        if (!image.hasAttribute("src")) setArtworkImage(image, art, "carousel");
+      } else {
+        cover.parentElement?.classList.remove("has-cover");
+        setArtworkImage(image, "", "carousel");
+      }
+    }, document.getElementById(className === "big-grid-cover" ? "big-grid" : "big-carousel"));
   }
   return cover;
 }

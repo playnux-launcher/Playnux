@@ -1,6 +1,6 @@
 import { t } from "../i18n";
-import type { Game } from "../../bindings/github.com/playnux/core/models/models";
-import { setArtworkImage } from "../shared/artwork-images";
+import type { Game } from "../../bindings/github.com/playnux/core/game/models";
+import { setArtworkImage, observeArtworkWindow, unobserveArtworkWindow } from "../shared/artwork-images";
 import { canLaunch, initials, launchBlockReason, sourceClass, sourceLabel } from "../shared/format";
 
 // Grid card. It uses light DOM on purpose: global CSS already styles the
@@ -27,6 +27,8 @@ export class PlaynuxGameCardElement extends HTMLElement {
   private readonly sourceDot: HTMLElement;
   private readonly installedPip: HTMLElement;
   private lastCover = "";
+  private lastIcon = "";
+  private artworkVisible = false;
 
   constructor() {
     super();
@@ -158,6 +160,17 @@ export class PlaynuxGameCardElement extends HTMLElement {
   connectedCallback(): void {
     if (!this.frame.parentNode) this.appendChild(this.frame);
     this.render();
+    observeArtworkWindow(this, "300px 0px", (visible) => {
+      if (this.artworkVisible === visible) return;
+      this.artworkVisible = visible;
+      this.renderArtwork();
+    }, this.closest("#grid-view"));
+  }
+
+  disconnectedCallback(): void {
+    unobserveArtworkWindow(this);
+    this.artworkVisible = false;
+    this.renderArtwork();
   }
 
   set game(value: Game | null) {
@@ -194,14 +207,6 @@ export class PlaynuxGameCardElement extends HTMLElement {
     this.frame.classList.toggle("is-uninstalled", !game.is_installed);
     this.frame.style.setProperty("--custom-contextmenu-data", game.id);
     this.heading.textContent = game.name;
-    const icon = game.icon || "";
-    if (/^(https?:|data:image\/|\/artwork\/)/i.test(icon)) {
-      this.icon.hidden = false;
-      setArtworkImage(this.icon, icon, "icon");
-    } else {
-      this.icon.hidden = true;
-      this.icon.removeAttribute("src");
-    }
     this.source.textContent = sourceLabel(game);
     const installed = game.is_installed ? t("Installed") : t("Not installed");
     this.installedPip.title = installed;
@@ -228,18 +233,25 @@ export class PlaynuxGameCardElement extends HTMLElement {
     this.infoButton.setAttribute("aria-label", t("Open details for {0}", game.name));
 
     this.fallbackText.textContent = initials(game.name);
-    if (game.cover_image !== this.lastCover) {
-      this.lastCover = game.cover_image;
-      this.frame.classList.remove("has-cover");
-      this.cover.classList.toggle("is-loading", Boolean(game.cover_image));
-      this.fallback.classList.remove("is-hidden");
-      this.image.classList.add("is-missing");
-      if (!game.cover_image) {
-        this.image.removeAttribute("src");
-      } else {
-        setArtworkImage(this.image, game.cover_image, "cover");
-      }
+    this.renderArtwork();
+  }
+
+  private renderArtwork(): void {
+    const game = this.gameValue;
+    const icon = this.artworkVisible ? game?.icon || "" : "";
+    const cover = this.artworkVisible ? game?.cover_image || "" : "";
+    if (icon !== this.lastIcon) {
+      this.lastIcon = icon;
+      this.icon.hidden = !icon;
+      setArtworkImage(this.icon, icon, "icon");
     }
+    if (cover === this.lastCover) return;
+    this.lastCover = cover;
+    this.frame.classList.remove("has-cover");
+    this.cover.classList.toggle("is-loading", Boolean(cover));
+    this.fallback.classList.remove("is-hidden");
+    this.image.classList.add("is-missing");
+    setArtworkImage(this.image, cover, "cover");
   }
 }
 

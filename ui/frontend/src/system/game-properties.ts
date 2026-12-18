@@ -1,12 +1,15 @@
 import { t } from "../i18n";
-import type { Game } from "../../bindings/github.com/playnux/core/models/models.js";
+import * as Host from "../../bindings/github.com/playnux/ui/host/host.js";
+import type { Game } from "../../bindings/github.com/playnux/core/game/models.js";
 import { sourceLabel } from "../shared/format";
+import { createPluginFrame, type PluginFrame } from "../plugins/plugin-frame";
 import { byId } from "../components/ui";
 import { createPropertiesDirtyState } from "./game-properties/dirty-state";
 import { renderGameDetails } from "./game-properties/details";
 import { createLaunchController } from "./game-properties/launch";
 import { createGeneralPropertiesController } from "./game-properties/general";
 import { createArtworkController } from "./game-properties/artwork";
+import { setUninstallButton, uninstallGame } from "../library/lifecycle";
 
 export type PropertiesTab = "general" | "details" | "artwork" | "launch";
 
@@ -23,22 +26,91 @@ export function setupGameProperties(options: Options) {
   const cover = byId<HTMLImageElement>("properties-cover");
   const gameName = byId<HTMLElement>("properties-game-name");
   const gameMeta = byId<HTMLElement>("properties-game-meta");
+  const uninstall = byId<HTMLButtonElement>("launch-uninstall");
   const tabs = Array.from(dialog.querySelectorAll<HTMLButtonElement>("[data-properties-tab]"));
   const panels = Array.from(dialog.querySelectorAll<HTMLElement>("[data-properties-panel]"));
   let game: Game | null = null;
   let busy = false;
+  const pluginPageFrames: PluginFrame[] = [];
   const changes = createPropertiesDirtyState(dialog, tabs);
   const markClean = changes.markClean;
 
-  function showTab(target: PropertiesTab): void {
+  function showTab(target: string): void {
     for (const button of tabs) {
+      const source = button.dataset.pluginSource;
+      button.hidden = Boolean(source && source !== game?.plugin_id);
       const active = button.dataset.propertiesTab === target;
       button.setAttribute("aria-current", active ? "page" : "false");
     }
     for (const panel of panels) {
-      panel.hidden = panel.dataset.propertiesPanel !== target;
+      const source = panel.dataset.pluginSource;
+      panel.hidden = panel.dataset.propertiesPanel !== target || Boolean(source && source !== game?.plugin_id);
     }
     if (target === "artwork") artwork.show();
+    if (target === "launch" && !changes.hasChanges()) launch.render();
+    for (const page of pluginPageFrames) {
+      if (!page.element.closest<HTMLElement>("[data-properties-panel]")?.hidden) page.refresh();
+    }
+  }
+
+  let pluginTabsLoaded = false;
+  async function loadPluginTabs(): Promise<void> {
+    if (pluginTabsLoaded) return;
+    pluginTabsLoaded = true;
+    const [manifests, failures] = await Promise.all([Host.GetPlugins(), Host.GetPluginFailures()]);
+    const disabled = new Set((failures ?? []).map((failure) => failure.plugin_id));
+    const definitions = (manifests ?? []).filter((manifest) => !disabled.has(manifest.id)).flatMap((manifest) =>
+      (manifest.propertyTabs ?? [])
+        .filter((tab) => tab.page)
+        .map((tab) => ({ ...tab, pluginID: manifest.id, translations: manifest.translations, manifest })),
+    );
+    for (const definition of definitions) {
+      const key = `${definition.pluginID}:${definition.id}`;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.role = "tab";
+      button.dataset.propertiesTab = key;
+      button.dataset.pluginSource = definition.sourceId ?? "";
+      button.textContent = definition.translations?.[document.documentElement.lang]?.[definition.title] ?? definition.title;
+      button.addEventListener("click", () => showTab(key));
+      const nav = dialog.querySelector<HTMLElement>(".properties-tabs")!;
+      nav.append(button);
+      tabs.push(button);
+      const panel = document.createElement("section");
+      panel.className = "properties-panel plugin-properties-panel";
+      panel.dataset.propertiesPanel = key;
+      panel.dataset.pluginSource = definition.sourceId ?? "";
+      panel.setAttribute("role", "tabpanel");
+      panel.hidden = true;
+      if (definition.description) {
+        const description = document.createElement("p");
+        description.className = "properties-note";
+        description.textContent = definition.translations?.[document.documentElement.lang]?.[definition.description] ?? definition.description;
+        panel.append(description);
+      }
+      const pageHost = document.createElement("div");
+      pageHost.className = "plugin-properties-page";
+      const titleText = definition.translations?.[document.documentElement.lang]?.[definition.title] ?? definition.title;
+      const page = createPluginFrame({
+        manifest: definition.manifest,
+        screenID: definition.id,
+        page: definition.page!,
+        title: titleText,
+        game: () => game,
+        className: "plugin-properties-page-frame",
+        autoResize: true,
+        active: () => Boolean(game && !panel.hidden),
+      });
+      pluginPageFrames.push(page);
+      pageHost.append(page.element);
+      panel.append(pageHost);
+      dialog.querySelector<HTMLElement>(".properties-body")!.append(panel);
+      panels.push(panel);
+    }
+    if (dialog.open && game) {
+      const active = tabs.find((button) => button.getAttribute("aria-current") === "page")?.dataset.propertiesTab ?? "general";
+      showTab(active);
+    }
   }
 
   // ── Header ───────────────────────────────────────────────────────────────
@@ -52,6 +124,7 @@ export function setupGameProperties(options: Options) {
     gameMeta.textContent = [sourceLabel(game), game.is_installed ? t("Installed") : t("Not installed")]
       .filter(Boolean)
       .join(" · ");;
+    setUninstallButton(uninstall, game);
 
   }
 
@@ -95,11 +168,8 @@ export function setupGameProperties(options: Options) {
   // Launch settings are isolated; the coordinator remains the only owner of the Game.
   const launch = createLaunchController({
     getGame: () => game,
-    isBusy: () => busy,
-    setBusy: (value) => { busy = value; },
     markClean,
     error: options.error,
-    toast: options.toast,
     dialog,
   });
 
@@ -108,6 +178,9 @@ export function setupGameProperties(options: Options) {
     if (changes.confirmDiscard()) dialog.close();
   }
   close.addEventListener("click", requestClose);
+  uninstall.addEventListener("click", () => {
+    if (game) void uninstallGame(game);
+  });
   dialog.addEventListener("cancel", (event) => {
     if (!changes.hasChanges()) return;
     event.preventDefault();
@@ -127,6 +200,7 @@ export function setupGameProperties(options: Options) {
     open(target: Game, initial: PropertiesTab = "general"): void {
       if (busy) return;
       game = target;
+      void loadPluginTabs().catch((error) => options.toast(options.error(error), true));
       changes.clear();
       general.render();
       fillDetails();
@@ -148,3 +222,4 @@ export function setupGameProperties(options: Options) {
     },
   };
 }
+

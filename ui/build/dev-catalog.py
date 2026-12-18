@@ -3,14 +3,16 @@
 
 Usage: dev-catalog.py <packages-dir> <catalog-dir>
 
-Every folder in packages-dir is a plugin or theme package: plugin.json plus
-plugin.so or the declared frontend assets. The script zips each package and writes a
-registry.json that points at the local HTTP server started by the Makefile.
+Reads either release `.zip` archives (`make release`) or unpacked `<id>/`
+package folders (`plugin.json` + `plugin.so`/assets), copies or zips each
+package into `<catalog-dir>`, and writes `registry.json` pointing at the local
+HTTP server started by the Makefile.
 """
 
 import hashlib
 import json
 import os
+import shutil
 import sys
 import zipfile
 
@@ -27,15 +29,15 @@ def package_files(directory):
                 yield path, os.path.relpath(path, directory)
 
 
-def catalog_entry(directory, manifest, archive):
+def catalog_entry(manifest, archive, readme_name=""):
     kind = manifest.get("kind") or manifest.get("category") or ""
     with open(archive, "rb") as bundle:
         digest = hashlib.sha256(bundle.read()).hexdigest()
-    return {
+    entry = {
         "id": manifest["id"],
         "name": manifest.get("name", manifest["id"]),
         "version": manifest["version"],
-        "apiVersion": manifest.get("apiVersion", 1),
+        "apiVersion": manifest.get("apiVersion", 3),
         "category": CATEGORIES.get(kind, "misc"),
         "description": manifest.get("description", ""),
         "author": manifest.get("author", "playnux-launcher"),
@@ -43,6 +45,9 @@ def catalog_entry(directory, manifest, archive):
         "downloadUrl": BASE_URL + os.path.basename(archive),
         "sha256": digest,
     }
+    if readme_name:
+        entry["readmeUrl"] = BASE_URL + readme_name
+    return entry
 
 
 def main():
@@ -52,18 +57,50 @@ def main():
     os.makedirs(catalog_dir, exist_ok=True)
 
     entries = []
-    for name in sorted(os.listdir(packages_dir)):
-        directory = os.path.join(packages_dir, name)
-        manifest_path = os.path.join(directory, "plugin.json")
-        if not (os.path.isdir(directory) and os.path.exists(manifest_path)):
+    seen_ids = set()
+    names = sorted(os.listdir(packages_dir))
+    zip_names = [n for n in names if os.path.isfile(os.path.join(packages_dir, n)) and n.endswith(".zip")]
+    dir_names = [n for n in names if os.path.isdir(os.path.join(packages_dir, n))]
+
+    for name in zip_names:
+        path = os.path.join(packages_dir, name)
+        readme_name = ""
+        with zipfile.ZipFile(path, "r") as bundle:
+            bundle_names = bundle.namelist()
+            if "plugin.json" not in bundle_names:
+                continue
+            manifest = json.loads(bundle.read("plugin.json"))
+            if manifest["id"] in seen_ids:
+                continue
+            if "README.md" in bundle_names:
+                readme_name = f"{manifest['id']}.README.md"
+                with open(os.path.join(catalog_dir, readme_name), "wb") as out:
+                    out.write(bundle.read("README.md"))
+        archive = os.path.join(catalog_dir, name)
+        shutil.copy2(path, archive)
+        seen_ids.add(manifest["id"])
+        entries.append(catalog_entry(manifest, archive, readme_name))
+
+    for name in dir_names:
+        path = os.path.join(packages_dir, name)
+        manifest_path = os.path.join(path, "plugin.json")
+        if not os.path.exists(manifest_path):
             continue
         with open(manifest_path) as source:
             manifest = json.load(source)
+        if manifest["id"] in seen_ids:
+            continue
         archive = os.path.join(catalog_dir, f"{name}-{manifest['version']}.zip")
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as bundle:
-            for path, file_name in package_files(directory):
-                bundle.write(path, file_name)
-        entries.append(catalog_entry(directory, manifest, archive))
+            for item_path, file_name in package_files(path):
+                bundle.write(item_path, file_name)
+        readme_name = ""
+        readme_path = os.path.join(path, "README.md")
+        if os.path.isfile(readme_path):
+            readme_name = f"{manifest['id']}.README.md"
+            shutil.copy2(readme_path, os.path.join(catalog_dir, readme_name))
+        seen_ids.add(manifest["id"])
+        entries.append(catalog_entry(manifest, archive, readme_name))
 
     with open(os.path.join(catalog_dir, "registry.json"), "w") as output:
         json.dump({"schemaVersion": 1, "entries": entries}, output, indent=2)

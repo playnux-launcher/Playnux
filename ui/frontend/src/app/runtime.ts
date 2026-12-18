@@ -10,7 +10,7 @@
  * instead of throwing.
  */
 
-import type { Game } from "../../bindings/github.com/playnux/core/models/models.js";
+import type { Game } from "../../bindings/github.com/playnux/core/game/models.js";
 import type { PropertiesTab } from "../system/game-properties";
 
 export interface AppRuntime {

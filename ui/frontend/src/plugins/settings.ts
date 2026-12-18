@@ -1,5 +1,5 @@
 import * as Host from "../../bindings/github.com/playnux/ui/host/host.js";
-import type { StoreInfo } from "../../bindings/github.com/playnux/core/app/models.js";
+import type { StoreInfo } from "../../bindings/github.com/playnux/core/api/system/models.js";
 
 import type { SettingState } from "../components/ui";
 
@@ -10,6 +10,7 @@ export interface SettingsOperations {
   run: (task: () => Promise<void>, feedback?: HTMLElement) => Promise<void>;
   error: (error: unknown) => string;
   report: (message: string, error?: boolean) => void;
+  reload?: (discoverNew?: boolean) => Promise<void>;
 }
 
 export interface SettingsContext extends SettingsOperations {

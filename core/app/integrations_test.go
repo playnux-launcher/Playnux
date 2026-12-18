@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/playnux/core/metadata"
-	"github.com/playnux/core/pluginapi"
+	"github.com/playnux/core/plugins/api"
 )
 
 type fakeMetadataPlugin struct {
@@ -21,22 +21,16 @@ func (f *fakeMetadataPlugin) Manifest() pluginapi.Manifest {
 		Kind:         pluginapi.KindMetadata,
 		Capabilities: []pluginapi.Capability{pluginapi.CapabilityInfo},
 		Settings: []pluginapi.SettingField{
-			{Key: "api_key", Label: "API key", Type: pluginapi.SettingPassword, Required: true, Secret: true},
+			{Key: "api_key", Required: true, Secret: true},
 		},
 	}
 }
 
-func (f *fakeMetadataPlugin) Fields() []string { return []string{"description"} }
-
-func (f *fakeMetadataPlugin) WithSettings(settings map[string]string) pluginapi.MetadataPlugin {
+func (f *fakeMetadataPlugin) WithSettings(settings map[string]string) pluginapi.Plugin {
 	return &fakeMetadataPlugin{apiKey: settings["api_key"]}
 }
 
 func (f *fakeMetadataPlugin) Configured() bool { return f.apiKey != "" }
-
-func (f *fakeMetadataPlugin) Lookup(context.Context, string) (*pluginapi.Metadata, error) {
-	return nil, pluginapi.ErrMetadataNotFound
-}
 
 func TestMetadataCredentialsFlowIsPluginDriven(t *testing.T) {
 	core, err := newApp(":memory:", nil, nil, nil, []pluginapi.Plugin{&fakeMetadataPlugin{}})
@@ -52,6 +46,9 @@ func TestMetadataCredentialsFlowIsPluginDriven(t *testing.T) {
 	}
 	if sources := settings.Policy.Sources; len(sources) != 2 || sources[0] != "store" || sources[1] != "fake-metadata" {
 		t.Fatalf("default sources = %v", sources)
+	}
+	if !settings.Policy.Automatic {
+		t.Fatal("automatic metadata import should be enabled by default")
 	}
 	if settings.SavedKeys["fake-metadata"] || settings.IGDB || settings.SteamGridDB {
 		t.Fatalf("plugin without credentials appeared configured: %+v", settings)

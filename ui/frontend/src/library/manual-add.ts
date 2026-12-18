@@ -8,8 +8,12 @@
  */
 
 import * as HostService from "../../bindings/github.com/playnux/ui/host/host.js";
-import type { Game } from "../../bindings/github.com/playnux/core/models/models.js";
-import type { LocalApp } from "../../bindings/github.com/playnux/core/app/models.js";
+import type { Game } from "../../bindings/github.com/playnux/core/game/models.js";
+import {
+  LaunchMode,
+  type LocalApp,
+  type ManualGameInput,
+} from "../../bindings/github.com/playnux/core/api/system/models.js";
 import { byId } from "../components/ui";
 import { t } from "../i18n";
 import { initials } from "../shared/format";
@@ -39,16 +43,20 @@ export function createManualAdd(options: ManualAddOptions): ManualAddController 
   const form = byId<HTMLFormElement>("manual-form");
   const pathInput = byId<HTMLInputElement>("manual-path");
   const nameInput = byId<HTMLInputElement>("manual-name");
+  const launchMode = byId<HTMLSelectElement>("manual-launch-mode");
+  const customLaunch = byId<HTMLElement>("manual-custom-launch");
+  const commandInput = byId<HTMLInputElement>("manual-command");
+  const argumentsInput = byId<HTMLTextAreaElement>("manual-arguments");
+  const workingDirectoryInput = byId<HTMLInputElement>("manual-working-directory");
+  const pickWorkingDirectoryButton = byId<HTMLButtonElement>("manual-pick-working-directory");
   const pickButton = byId<HTMLButtonElement>("manual-pick");
   const cancelButton = byId<HTMLButtonElement>("manual-cancel");
   const submitButton = byId<HTMLButtonElement>("manual-submit");
-  const scanFolderButton = byId<HTMLButtonElement>("manual-scan-folder");
   const errorLine = byId<HTMLElement>("manual-error");
   const appsSearch = byId<HTMLInputElement>("apps-search");
   const appsRefresh = byId<HTMLButtonElement>("apps-refresh");
   const appsList = byId<HTMLElement>("apps-list");
   const appsAdd = byId<HTMLButtonElement>("apps-add");
-
   let busy = false;
   let appsLoading = false;
   let localApps: LocalApp[] = [];
@@ -60,6 +68,11 @@ export function createManualAdd(options: ManualAddOptions): ManualAddController 
     pickButton.disabled = value;
     pathInput.disabled = value;
     nameInput.disabled = value;
+    launchMode.disabled = value;
+    commandInput.disabled = value;
+    argumentsInput.disabled = value;
+    workingDirectoryInput.disabled = value;
+    pickWorkingDirectoryButton.disabled = value;
   }
 
   function setError(message: string): void {
@@ -114,7 +127,8 @@ export function createManualAdd(options: ManualAddOptions): ManualAddController 
       const name = document.createElement("strong");
       name.textContent = app.name;
       const meta = document.createElement("span");
-      meta.textContent = app.added ? t("{0} · Already in the library", app.source) : app.source;
+      const sourceLabel = app.added ? t("{0} · Already in the library", app.source) : app.source;
+      meta.textContent = app.executable ? `${sourceLabel} · ${app.executable}` : sourceLabel;
       copy.append(name, meta);
       row.append(checkbox, icon, copy);
       rows.push(row);
@@ -129,7 +143,7 @@ export function createManualAdd(options: ManualAddOptions): ManualAddController 
     appsAdd.disabled = true;
     renderApps();
     try {
-      localApps = (await HostService.LocalApps()) ?? [];
+      localApps = (await HostService.ListGameCandidates()) ?? [];
       for (const app of localApps) {
         if (app.added) selectedApps.delete(app.id);
       }
@@ -150,13 +164,13 @@ export function createManualAdd(options: ManualAddOptions): ManualAddController 
     appsAdd.disabled = true;
     setError("");
     try {
-      await HostService.AddLocalApps(ids);
+      const added = await HostService.AddGame({ candidate_ids: ids });
       selectedApps.clear();
       await options.reloadLibrary(true);
       await loadLocalApps();
       dialog.close();
       options.closeSettings();
-      showToast(t("{0} apps added to the library.", ids.length));
+      showToast(t("{0} apps added to the library.", added?.length ?? ids.length));
     } catch (error) {
       setError(messageOf(error));
     } finally {
@@ -167,6 +181,8 @@ export function createManualAdd(options: ManualAddOptions): ManualAddController 
 
   function open(): void {
     form.reset();
+    launchMode.value = "automatic";
+    customLaunch.hidden = true;
     setError("");
     selectedApps = new Set();
     appsSearch.value = "";
@@ -186,12 +202,23 @@ export function createManualAdd(options: ManualAddOptions): ManualAddController 
         if (!nameInput.value.trim()) {
           nameInput.value = suggestName(path);
         }
+        if (!commandInput.value.trim()) commandInput.value = path;
       }
     } catch (error) {
       const message = messageOf(error);
       if (!/cancel/i.test(message)) {
         setError(message);
       }
+    }
+  }
+
+  async function pickWorkingDirectory(): Promise<void> {
+    try {
+      const path = await HostService.PickDirectory();
+      if (path) workingDirectoryInput.value = path;
+    } catch (error) {
+      const message = messageOf(error);
+      if (!/cancel/i.test(message)) setError(message);
     }
   }
 
@@ -208,7 +235,16 @@ export function createManualAdd(options: ManualAddOptions): ManualAddController 
     setBusy(true);
     setError("");
     try {
-      const game = await HostService.AddManualGame(path, nameInput.value.trim());
+      const manual: ManualGameInput = {
+        name: nameInput.value.trim(),
+        executable: path,
+        launch_mode: launchMode.value === "custom" ? LaunchMode.LaunchModeCustom : LaunchMode.LaunchModeAutomatic,
+        command: commandInput.value.trim(),
+        arguments: argumentsInput.value.split(/\r?\n/).map((argument) => argument.trim()).filter(Boolean),
+        working_directory: workingDirectoryInput.value.trim(),
+      };
+      const added = await HostService.AddGame({ manual });
+      const game = added?.[0];
       if (game) {
         dialog.close();
         await options.reloadLibrary(true);
@@ -225,6 +261,12 @@ export function createManualAdd(options: ManualAddOptions): ManualAddController 
   function setup(): void {
     cancelButton.addEventListener("click", () => dialog.close());
     pickButton.addEventListener("click", () => void pickExecutable());
+    pickWorkingDirectoryButton.addEventListener("click", () => void pickWorkingDirectory());
+    launchMode.addEventListener("change", () => {
+      const isCustom = launchMode.value === "custom";
+      customLaunch.hidden = !isCustom;
+      if (isCustom && !commandInput.value.trim()) commandInput.value = pathInput.value.trim();
+    });
     appsRefresh.addEventListener("click", () => {
       appsRefresh.disabled = true;
       void loadLocalApps();
@@ -249,11 +291,6 @@ export function createManualAdd(options: ManualAddOptions): ManualAddController 
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       void addManualGame();
-    });
-    // Scanning a folder is a store job, so the dialog hands it to the System.
-    scanFolderButton.addEventListener("click", () => {
-      dialog.close();
-      options.openStores();
     });
     dialog.addEventListener("close", () => {
       setBusy(false);

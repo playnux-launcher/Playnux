@@ -1,32 +1,70 @@
 import * as Host from "../../bindings/github.com/playnux/ui/host/host.js";
-import type { Game } from "../../bindings/github.com/playnux/core/models/models.js";
-import type { CompatibilityField, GameCompatibility } from "../../bindings/github.com/playnux/core/app/models.js";
+import type { Game } from "../../bindings/github.com/playnux/core/game/models.js";
 import { t } from "../i18n";
-import { renderAntiCheatBanner, type AntiCheatInfo } from "../plugins/anticheat";
-import { renderProtonCard, type ProtonIntelligence } from "../plugins/protondb";
 
-const cache = new Map<string, { payload: GameCompatibility; expires: number }>();
-const compatibilityViewTTL = 60_000;
-const pending = new Map<string, Promise<GameCompatibility>>();
-const fallbacks = new WeakMap<HTMLElement, HTMLElement>();
-
-function emptyPayload(): GameCompatibility {
-  return { blocks: [] };
+interface DataDefinition {
+  key: string;
+  label: string;
+  type: string;
+  entity?: string;
+  slot?: string;
+  priority?: number;
 }
 
-export async function fetchCompatibility(game: Game): Promise<GameCompatibility> {
+interface PluginGameData {
+  name?: string;
+  definition?: DataDefinition[];
+  fields?: Record<string, unknown>;
+  checkedAt?: string;
+  expiresAt?: string;
+}
+
+interface GameData {
+  game: Record<string, unknown>;
+  plugins: Record<string, PluginGameData | undefined>;
+}
+
+const cache = new Map<string, { payload: GameData; expires: number }>();
+const compatibilityViewTTL = 60_000;
+const pending = new Map<string, Promise<GameData>>();
+const fallbacks = new WeakMap<HTMLElement, HTMLElement>();
+
+function emptyPayload(): GameData {
+  return { game: {}, plugins: {} };
+}
+
+function definedFields(fields: Record<string, unknown> | null | undefined): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(fields ?? {}).filter(([, value]) => value != null));
+}
+
+export async function fetchGameData(game: Game): Promise<GameData> {
   const cached = cache.get(game.id);
   if (cached && cached.expires > Date.now()) return cached.payload;
   const running = pending.get(game.id);
   if (running) return running;
 
-  const request = Host.GetGameCompatibility(game.id)
-    .then((payload) => {
-      const value = payload ?? emptyPayload();
+  const request = (async (): Promise<GameData> => {
+    try {
+      const payload = await Host.GetGameData(game.id);
+      const plugins = Object.fromEntries(Object.entries(payload?.plugins ?? {})
+        .filter((entry): entry is [string, NonNullable<typeof entry[1]>] => entry[1] != null)
+        .map(([id, plugin]) => [id, {
+          name: plugin.name,
+          definition: plugin.definition ?? undefined,
+          fields: definedFields(plugin.fields),
+          checkedAt: plugin.checkedAt ?? undefined,
+          expiresAt: plugin.expiresAt ?? undefined,
+        }]));
+      const value: GameData = {
+        game: payload?.game ?? {},
+        plugins,
+      };
       cache.set(game.id, { payload: value, expires: Date.now() + compatibilityViewTTL });
       return value;
-    })
-    .finally(() => pending.delete(game.id));
+    } finally {
+      pending.delete(game.id);
+    }
+  })();
   pending.set(game.id, request);
   return request;
 }
@@ -57,28 +95,16 @@ function slotContainer(container: HTMLElement, slot: string, reserved: Set<strin
   return scope.querySelector<HTMLElement>(`[data-plugin-slot="${slot}"]`);
 }
 
-function renderField(blockID: string, field: CompatibilityField, runtime: string): HTMLElement | null {
-  if (blockID === "protondb" && field.key === "protondb") {
-    const intelligence = field.value as ProtonIntelligence;
-    if (!intelligence?.app_id && !intelligence?.available && !runtime) return null;
-    return renderProtonCard(intelligence, runtime);
-  }
-  if (blockID === "anticheat" && field.key === "anticheat") {
-    return renderAntiCheatBanner(field.value as AntiCheatInfo);
-  }
-  return renderGenericField(field);
-}
-
-function renderGenericField(field: CompatibilityField): HTMLElement | null {
-  const formatted = formatValue(field.value, field.type);
+function renderGenericField(field: DataDefinition, value: unknown): HTMLElement | null {
+  const formatted = formatValue(value, field.type);
   if (!formatted) return null;
   const wrapper = document.createElement("div");
   wrapper.className = "plugin-field";
   const label = document.createElement("strong");
   label.textContent = field.label;
-  const value = document.createElement("span");
-  value.textContent = formatted;
-  wrapper.append(label, value);
+  const valueNode = document.createElement("span");
+  valueNode.textContent = formatted;
+  wrapper.append(label, valueNode);
   return wrapper;
 }
 
@@ -90,16 +116,42 @@ function formatValue(value: unknown, type: string | undefined): string {
     case "list":
       return Array.isArray(value) ? value.join(", ") : "";
     case "json":
-      return "";
+      return formatObject(value);
     default:
       break;
   }
   if (Array.isArray(value)) return value.join(", ");
-  if (typeof value === "object") return "";
+  if (typeof value === "object") return formatObject(value);
   return String(value);
 }
 
-/** Loads and renders compatibility data contributed by the registered plugins. */
+function formatObject(value: unknown): string {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return "";
+  const object = value as Record<string, unknown>;
+  if (object.available === false || object.found === false) return "";
+  if (typeof object.summary === "string") return object.summary.trim();
+  // Structured compatibility reports from older packages have no summary.
+  if (typeof object.tier === "string") {
+    return [object.tier.charAt(0).toUpperCase() + object.tier.slice(1),
+      typeof object.recommended === "string" ? object.recommended : ""].filter(Boolean).join(" · ");
+  }
+  if (typeof object.status === "string") return object.status;
+  const parts: string[] = [];
+  for (const [key, entry] of Object.entries(object)) {
+    if (parts.length >= 4) break;
+    if (entry == null || typeof entry === "object") continue;
+    if (typeof entry === "string" && (!entry.trim() || /^https?:\/\//i.test(entry))) continue;
+    if (typeof entry === "boolean" && !entry) continue;
+    parts.push(`${key}: ${typeof entry === "boolean" ? t("Yes") : String(entry)}`);
+  }
+  return parts.join(" · ");
+}
+
+export function formatPluginValue(value: unknown, type: string | undefined): string {
+  return formatValue(value, type);
+}
+
+/** Loads and renders game data declared by plugins in the Core response. */
 export function renderCompatibility(container: HTMLElement, game: Game | null, description?: HTMLElement | null): void {
   const id = game?.id ?? "";
   const fallback = description ? fallbackContainer(description) : null;
@@ -112,37 +164,42 @@ export function renderCompatibility(container: HTMLElement, game: Game | null, d
   }
   if (!game) return;
 
-  void Promise.all([
-    fetchCompatibility(game).catch(() => emptyPayload()),
-    game.is_installed ? Host.GetGameRuntime(game.id).catch(() => null) : null,
-  ]).then(([payload, runtime]) => {
+  void fetchGameData(game).catch(() => emptyPayload()).then((payload) => {
     if (container.dataset.gameId !== game.id) return;
     const reserved = themeSlots();
-    const runtimeLabel = runtime?.running || runtime?.configured || "";
-    const entries = (payload.blocks ?? []).flatMap((block) =>
-      (block.fields ?? []).map((field) => ({ block, field })),
-    );
+    const entries = Object.entries(payload.plugins ?? {}).flatMap(([pluginID, data]) => {
+      if (!data) return [];
+      return (data.definition ?? [])
+        .filter((field) => !field.entity || field.entity === "game")
+        .filter((field) => data.fields && Object.hasOwn(data.fields, field.key))
+        .map((field) => ({
+          pluginID,
+          pluginName: data.name || pluginID,
+          field,
+          value: data.fields?.[field.key],
+          checkedAt: data.checkedAt,
+          stale: Boolean(data.expiresAt && Date.parse(data.expiresAt) <= Date.now()),
+        }));
+    });
     entries.sort((a, b) => (a.field.priority ?? 0) - (b.field.priority ?? 0));
 
     const bySlot = new Map<HTMLElement, HTMLElement[]>();
     const appended: HTMLElement[] = [];
     const described = new Set<string>();
     const dates = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
-    let protonRendered = false;
-    for (const { block, field } of entries) {
-      const node = renderField(block.plugin_id, field, runtimeLabel);
+    for (const { pluginID, pluginName, field, value, checkedAt, stale } of entries) {
+      const node = renderGenericField(field, value);
       if (!node) continue;
-      if (block.stale && block.checked_at && !described.has(block.plugin_id)) {
-        const checked = new Date(block.checked_at);
+      if (stale && checkedAt && !described.has(pluginID)) {
+        const checked = new Date(checkedAt);
         if (Number.isFinite(checked.getTime())) {
           const age = document.createElement("small");
           age.className = "compatibility-cache-note";
-          age.textContent = t("{0}: saved report from {1}", block.name, dates.format(checked));
+          age.textContent = t("{0}: saved report from {1}", pluginName, dates.format(checked));
           node.append(age);
         }
-        described.add(block.plugin_id);
+        described.add(pluginID);
       }
-      protonRendered = protonRendered || (block.plugin_id === "protondb" && field.key === "protondb");
       const slot = slotContainer(container, field.slot ?? "", reserved);
       if (!slot) {
         appended.push(node);
@@ -152,17 +209,6 @@ export function renderCompatibility(container: HTMLElement, game: Game | null, d
       nodes.push(node);
       bySlot.set(slot, nodes);
     }
-    // Installed games without ProtonDB reports keep showing the detected
-    // runtime, as they did before the plugins.
-    if (runtimeLabel && !protonRendered && reserved.has("compatibility")) {
-      const runtimeCard = renderProtonCard(null, runtimeLabel);
-      if (runtimeCard) {
-        const nodes = bySlot.get(container) ?? [];
-        nodes.push(runtimeCard);
-        bySlot.set(container, nodes);
-      }
-    }
-
     for (const [slot, nodes] of bySlot) {
       slot.replaceChildren(...nodes);
       slot.hidden = !nodes.length;

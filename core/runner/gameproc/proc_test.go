@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/playnux/core/models"
+	gamemodel "github.com/playnux/core/game"
 )
 
 func writeProcess(t *testing.T, root string, pid int, cmdline []string, env map[string]string, state string) {
@@ -46,7 +46,7 @@ func TestScannerMatchesInstallDirectory(t *testing.T) {
 
 	scanner := &Scanner{ProcRoot: root, Exclude: map[int]bool{101: true}}
 
-	hades := &models.Game{GameID: "1145360", InstallDirectory: "/home/me/Games/Hades"}
+	hades := &gamemodel.Game{GameID: "1145360", InstallDirectory: "/home/me/Games/Hades"}
 	if pid, ok := scanner.Find(hades); ok {
 		t.Fatalf("process 101 should be excluded, found %d", pid)
 	}
@@ -59,14 +59,14 @@ func TestScannerMatchesInstallDirectory(t *testing.T) {
 		t.Fatal("Hades should be running")
 	}
 
-	missing := &models.Game{GameID: "1", InstallDirectory: "/opt/other"}
+	missing := &gamemodel.Game{GameID: "1", InstallDirectory: "/opt/other"}
 	if _, ok := scanner.Find(missing); ok {
 		t.Fatal("a missing game should not match")
 	}
 }
 
 func TestMatchRejectsEmptyInstallation(t *testing.T) {
-	game := &models.Game{GameID: "42", Source: "GOG"}
+	game := &gamemodel.Game{GameID: "42", Source: "GOG"}
 	if Match(game, Process{Cmdline: []string{"heroic", "/home/me/Games/Game"}}) {
 		t.Fatal("without install_directory it must not match by path")
 	}

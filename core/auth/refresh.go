@@ -11,39 +11,34 @@ import (
 	"strings"
 	"time"
 
-	"github.com/playnux/core/models"
-	"github.com/playnux/core/store"
+	authsession "github.com/playnux/core/auth/session"
+	"github.com/playnux/core/sources/contracts"
 )
 
-// tokenEndpoint describes an OAuth call declared by a plugin. The Core executes
-// the request: the plugin never receives or sends session tokens.
-type tokenEndpoint struct {
-	URL             string
-	HTTPMethod      string
-	ClientID        string
-	ClientSecret    string
-	BasicAuth       bool
-	ClientIDInBody  bool
-	ExtraParameters map[string]string
-}
-
-// sessionAuth prepares the credentials the plugin is allowed to see. The
-// refresh token is never handed to the plugin: when the store declares a
-// TokenRefreshSpec, the Core renews the access token over HTTP and returns
-// only the short-lived token.
-func (m *Manager) sessionAuth(ctx context.Context, provider store.StoreProvider, session *models.Session) (store.StoreAuth, error) {
-	auth := store.AuthFromSession(session)
+// sessionCredentials prepares the credentials the plugin is allowed to see. The
+// refresh token is never handed to the plugin: when the store declares an
+// OAuthRefreshSpec, the Core renews the access token over HTTP and returns only
+// the short-lived credential package.
+func (m *Manager) sessionCredentials(ctx context.Context, provider store.StoreProvider, session *authsession.Session) (store.Credentials, error) {
+	credentials := store.AuthFromSession(session)
 	// Contract rule: the plugin only sees the access token.
-	auth.RefreshToken = ""
+	credentials.RefreshToken = ""
 
-	refresher, ok := provider.(store.TokenRefresher)
+	refresher, ok := provider.(store.OAuthRefresher)
 	if !ok {
-		return auth, nil
+		return credentials, nil
 	}
-
-	spec := refresher.TokenRefreshSpec()
-	if spec.URL == "" || session.RefreshToken == "" || tokenFresh(session.ExpiresAt) {
-		return auth, nil
+	var spec store.OAuthRefreshSpec
+	var declared bool
+	if err := m.callProvider(provider, "oauth refresh spec", func() error {
+		spec, declared = refresher.OAuthRefreshSpec()
+		return nil
+	}); err != nil {
+		return store.Credentials{}, err
+	}
+	ok = declared
+	if !ok || spec.URL == "" || session.RefreshToken == "" || tokenFresh(session.ExpiresAt) {
+		return credentials, nil
 	}
 
 	form := url.Values{
@@ -52,10 +47,10 @@ func (m *Manager) sessionAuth(ctx context.Context, provider store.StoreProvider,
 	}
 	refreshed, err := requestToken(ctx, endpointFromRefresh(spec), form)
 	if err != nil {
-		return store.StoreAuth{}, fmt.Errorf("refresh session for %s: %w", provider.Name(), err)
+		return store.Credentials{}, fmt.Errorf("refresh session for %s: %w", provider.Name(), err)
 	}
 	if refreshed.AccessToken == "" {
-		return store.StoreAuth{}, fmt.Errorf("refresh session for %s: response without access_token", provider.Name())
+		return store.Credentials{}, fmt.Errorf("refresh session for %s: response without access_token", provider.Name())
 	}
 	if refreshed.RefreshToken == "" {
 		refreshed.RefreshToken = session.RefreshToken
@@ -63,13 +58,14 @@ func (m *Manager) sessionAuth(ctx context.Context, provider store.StoreProvider,
 	if refreshed.AccountID == "" {
 		refreshed.AccountID = session.AccountID
 	}
+	refreshed.Cookies = session.Cookies
+	refreshed.APIKey = session.APIKey
+	refreshed.Extension = session.Extension
 
 	updated := store.SessionFromAuth(provider.ID(), refreshed)
-	updated.Cookies = session.Cookies
-	updated.APIKey = session.APIKey
 	updated.Settings = session.Settings
 	if err := m.db.SaveSession(ctx, updated); err != nil {
-		return store.StoreAuth{}, err
+		return store.Credentials{}, err
 	}
 
 	// The plugin receives only the access token; the refresh token stays in the encrypted database.
@@ -77,19 +73,7 @@ func (m *Manager) sessionAuth(ctx context.Context, provider store.StoreProvider,
 	return refreshed, nil
 }
 
-func endpointFromRefresh(spec store.TokenRefreshSpec) tokenEndpoint {
-	return tokenEndpoint{
-		URL:             spec.URL,
-		HTTPMethod:      spec.HTTPMethod,
-		ClientID:        spec.ClientID,
-		ClientSecret:    spec.ClientSecret,
-		BasicAuth:       spec.BasicAuth,
-		ClientIDInBody:  spec.ClientIDInBody,
-		ExtraParameters: spec.ExtraParameters,
-	}
-}
-
-func endpointFromExchange(spec store.CodeExchangeSpec) tokenEndpoint {
+func endpointFromRefresh(spec store.OAuthRefreshSpec) tokenEndpoint {
 	return tokenEndpoint{
 		URL:             spec.URL,
 		HTTPMethod:      spec.HTTPMethod,
@@ -108,11 +92,23 @@ func tokenFresh(expiresAt time.Time) bool {
 	return time.Until(expiresAt) > time.Minute
 }
 
+// tokenEndpoint describes an OAuth call declared by a plugin. The Core executes
+// the request: the plugin never receives or sends session tokens.
+type tokenEndpoint struct {
+	URL             string
+	HTTPMethod      string
+	ClientID        string
+	ClientSecret    string
+	BasicAuth       bool
+	ClientIDInBody  bool
+	ExtraParameters map[string]string
+}
+
 // requestToken performs the OAuth call and normalizes the response into
-// StoreAuth. It serves both authorization_code and refresh_token.
-func requestToken(ctx context.Context, spec tokenEndpoint, form url.Values) (store.StoreAuth, error) {
+// Credentials. It serves both authorization_code and refresh_token.
+func requestToken(ctx context.Context, spec tokenEndpoint, form url.Values) (store.Credentials, error) {
 	if strings.TrimSpace(spec.URL) == "" {
-		return store.StoreAuth{}, fmt.Errorf("token endpoint is not declared")
+		return store.Credentials{}, fmt.Errorf("token endpoint is not declared")
 	}
 	for key, value := range spec.ExtraParameters {
 		form.Set(key, value)
@@ -140,7 +136,7 @@ func requestToken(ctx context.Context, spec tokenEndpoint, form url.Values) (sto
 
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, body)
 	if err != nil {
-		return store.StoreAuth{}, err
+		return store.Credentials{}, err
 	}
 	if method != http.MethodGet {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -152,15 +148,23 @@ func requestToken(ctx context.Context, spec tokenEndpoint, form url.Values) (sto
 	client := &http.Client{Timeout: 20 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
-		return store.StoreAuth{}, err
+		return store.Credentials{}, err
 	}
 	defer resp.Body.Close()
 	payload, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return store.StoreAuth{}, err
+		return store.Credentials{}, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return store.StoreAuth{}, fmt.Errorf("token server returned status %d", resp.StatusCode)
+		var oauthErr struct {
+			Error            string `json:"error"`
+			ErrorDescription string `json:"error_description"`
+		}
+		_ = json.Unmarshal(payload, &oauthErr)
+		if oauthErr.Error != "" {
+			return store.Credentials{}, fmt.Errorf("token server error: %s (%s)", oauthErr.Error, resp.Status)
+		}
+		return store.Credentials{}, fmt.Errorf("token server returned status %d", resp.StatusCode)
 	}
 
 	var token struct {
@@ -172,7 +176,7 @@ func requestToken(ctx context.Context, spec tokenEndpoint, form url.Values) (sto
 		UserID       any    `json:"user_id"`
 	}
 	if err := json.Unmarshal(payload, &token); err != nil {
-		return store.StoreAuth{}, err
+		return store.Credentials{}, err
 	}
 
 	expiresAt := time.Time{}
@@ -191,7 +195,7 @@ func requestToken(ctx context.Context, spec tokenEndpoint, form url.Values) (sto
 		}
 	}
 
-	return store.StoreAuth{
+	return store.Credentials{
 		AccountID:    accountID,
 		AccessToken:  token.AccessToken,
 		RefreshToken: token.RefreshToken,

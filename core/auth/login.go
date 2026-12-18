@@ -1,18 +1,17 @@
-// Package auth connects store sign-in to encrypted sessions and library sync.
-// Store providers authenticate through the embedded WebView bridge.
+// Package auth handles store sign-in, credentials, and encrypted sessions.
+// The plugin conducts its own login; the Core stores the credential package
+// and supplies only generic UI capabilities.
 package auth
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"strings"
 
+	authsession "github.com/playnux/core/auth/session"
 	"github.com/playnux/core/database"
-	"github.com/playnux/core/models"
-	"github.com/playnux/core/store"
+	"github.com/playnux/core/sources/contracts"
 )
 
 // LoginRequest is passed to the WebView bridge to open the login window.
@@ -39,16 +38,22 @@ type WebView interface {
 // dataStore describes what the login manager consumes from persistence.
 // *database.DB satisfies the interface.
 type dataStore interface {
-	UpsertStoreGames(ctx context.Context, games []*models.Game) error
-	SaveSession(ctx context.Context, session *models.Session) error
-	LoadSession(ctx context.Context, pluginID string) (*models.Session, error)
+	SaveSession(ctx context.Context, session *authsession.Session) error
+	LoadSession(ctx context.Context, pluginID string) (*authsession.Session, error)
 }
 
-// Manager connects the store providers to the database and the WebView.
+// Manager connects store authentication to the database and the WebView.
 type Manager struct {
 	db        dataStore
 	view      WebView
 	providers map[string]store.StoreProvider
+	guard     ProviderCallGuard
+}
+
+// ProviderCallGuard applies the host's plugin failure policy to plugin calls
+// only. Core persistence and orchestration errors must not disable a provider.
+type ProviderCallGuard interface {
+	CallStore(id, name string, call func() error) error
 }
 
 func NewManager(db dataStore, view WebView, providers ...store.StoreProvider) *Manager {
@@ -59,144 +64,147 @@ func NewManager(db dataStore, view WebView, providers ...store.StoreProvider) *M
 	return &Manager{db: db, view: view, providers: byID}
 }
 
-// Login opens the store's official window, persists the encrypted session,
-// and syncs that store's entire library.
-func (m *Manager) Login(ctx context.Context, pluginID string) (*models.Session, []*models.Game, error) {
-	provider, ok := m.providers[pluginID]
-	if !ok {
-		return nil, nil, fmt.Errorf("store %q is not registered", pluginID)
+func (m *Manager) SetProviderCallGuard(guard ProviderCallGuard) { m.guard = guard }
+
+func (m *Manager) callProvider(provider store.StoreProvider, name string, call func() error) (err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = fmt.Errorf("plugin panic: %v", recovered)
+		}
+	}()
+	if m.guard == nil {
+		return call()
 	}
-	if m.view == nil {
-		return nil, nil, fmt.Errorf("login for %s: WebView is not connected to the UI", provider.Name())
-	}
-	web, ok := provider.(store.WebAuthenticator)
-	if !ok {
-		return nil, nil, fmt.Errorf("store %s does not support WebView login", provider.Name())
-	}
-	spec := web.WebLogin()
+	return m.guard.CallStore(provider.ID(), name, call)
+}
+
+func providerValue[T any](m *Manager, provider store.StoreProvider, name string, read func() T) (value T, err error) {
+	err = m.callProvider(provider, name, func() error {
+		value = read()
+		return nil
+	})
+	return value, err
+}
+
+// pluginLoginUI binds the generic WebView bridge to the provider currently
+// authenticating. A plugin cannot select another store's session identity.
+type pluginLoginUI struct {
+	manager  *Manager
+	pluginID string
+}
+
+func (u pluginLoginUI) OpenWebLogin(ctx context.Context, spec store.WebLoginSpec) (store.LoginResult, error) {
 	if spec.UnavailableReason != "" {
-		return nil, nil, errors.New(spec.UnavailableReason)
+		return store.LoginResult{}, errors.New(spec.UnavailableReason)
 	}
 	if spec.URL == "" {
-		return nil, nil, fmt.Errorf("store %s did not set the login URL", provider.Name())
+		return store.LoginResult{}, fmt.Errorf("login for %s: login URL is empty", u.pluginID)
 	}
-
-	result, err := m.view.OpenLogin(ctx, LoginRequest{
-		PluginID:          pluginID,
+	if u.manager.view == nil {
+		return store.LoginResult{}, fmt.Errorf("login for %s: WebView is not connected to the UI", u.pluginID)
+	}
+	result, err := u.manager.view.OpenLogin(ctx, LoginRequest{
+		PluginID:          u.pluginID,
 		URL:               spec.URL,
 		CookieNames:       spec.CookieNames,
 		RedirectURLPrefix: spec.RedirectURLPrefix,
 	})
 	if err != nil {
-		return nil, nil, fmt.Errorf("login for %s failed: %w", provider.Name(), err)
+		return store.LoginResult{}, err
 	}
-
-	auth, err := credentials(ctx, provider, spec, result)
-	if err != nil {
-		return nil, nil, err
-	}
-	return m.saveLogin(ctx, provider, auth)
+	return store.LoginResult{RedirectURL: result.RedirectURL, Body: result.Body, Cookies: result.Cookies}, nil
 }
 
-func (m *Manager) saveLogin(ctx context.Context, provider store.StoreProvider, auth store.StoreAuth) (*models.Session, []*models.Game, error) {
+// Login runs the plugin's login flow and persists the encrypted credentials.
+// Importing the library is the responsibility of core/sources.
+func (m *Manager) Login(ctx context.Context, pluginID string) (*authsession.Session, error) {
+	provider, ok := m.providers[pluginID]
+	if !ok {
+		return nil, fmt.Errorf("store %q is not registered", pluginID)
+	}
+	loginProvider, ok := provider.(store.LoginProvider)
+	if !ok {
+		return nil, fmt.Errorf("store %s does not support interactive login", provider.Name())
+	}
+	var credentials store.Credentials
+	err := m.callProvider(provider, "login", func() error {
+		var err error
+		credentials, err = loginProvider.Login(ctx, pluginLoginUI{manager: m, pluginID: pluginID})
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("login for %s failed: %w", provider.Name(), err)
+	}
+	return m.saveLogin(ctx, provider, credentials)
+}
+
+func (m *Manager) saveLogin(ctx context.Context, provider store.StoreProvider, credentials store.Credentials) (*authsession.Session, error) {
 	pluginID := provider.ID()
-	// A first login may even return a refresh token, but the plugin only needs
-	// the access token. The Core stores the refresh token encrypted.
-	pluginAuth := auth
-	pluginAuth.RefreshToken = ""
-	if err := provider.Authenticate(ctx, pluginAuth); err != nil {
-		return nil, nil, fmt.Errorf("invalid credentials for %s: %w", provider.Name(), err)
+	// The plugin never receives the refresh token back.
+	pluginCredentials := credentials
+	pluginCredentials.RefreshToken = ""
+	if err := m.callProvider(provider, "use credentials", func() error {
+		return provider.UseCredentials(ctx, pluginCredentials)
+	}); err != nil {
+		return nil, fmt.Errorf("invalid credentials for %s: %w", provider.Name(), err)
 	}
 
-	session := store.SessionFromAuth(pluginID, auth)
+	session := store.SessionFromAuth(pluginID, credentials)
 	if err := m.db.SaveSession(ctx, session); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-
-	games, err := provider.FetchLibrary(ctx)
-	if err != nil {
-		return session, nil, fmt.Errorf("session saved, but syncing %s failed: %w",
-			provider.Name(), err)
-	}
-	if err := m.db.UpsertStoreGames(ctx, games); err != nil {
-		return session, nil, err
-	}
-
-	if refreshed, err := m.persistRefreshed(ctx, pluginID, provider); err == nil && refreshed != nil {
-		session = refreshed
-	}
-	return session, games, nil
+	return session, nil
 }
 
-// Sync reuses the saved session, renews the token when needed, and updates the
-// library (used on app startup and by the "sync" button).
-func (m *Manager) Sync(ctx context.Context, pluginID string) ([]*models.Game, error) {
+// Authenticate prepares a provider for library work using its saved session.
+// Local providers are initialized without credentials.
+func (m *Manager) Authenticate(ctx context.Context, pluginID string) error {
 	provider, ok := m.providers[pluginID]
 	if !ok {
-		return nil, fmt.Errorf("store %q is not registered", pluginID)
+		return fmt.Errorf("store %q is not registered", pluginID)
 	}
-
 	if local, ok := provider.(store.LocalProvider); ok && local.IsLocal() {
-		if err := provider.Authenticate(ctx, store.StoreAuth{}); err != nil {
-			return nil, fmt.Errorf("prepare %s: %w", provider.Name(), err)
+		if err := m.callProvider(provider, "use credentials", func() error {
+			return provider.UseCredentials(ctx, store.Credentials{})
+		}); err != nil {
+			return fmt.Errorf("prepare %s: %w", provider.Name(), err)
 		}
-	} else {
-		session, err := m.db.LoadSession(ctx, pluginID)
-		if errors.Is(err, database.ErrSessionNotFound) {
-			return nil, fmt.Errorf("store %s is not authenticated", provider.Name())
-		}
-		if err != nil {
-			return nil, err
-		}
-		auth, err := m.sessionAuth(ctx, provider, session)
-		if err != nil {
-			return nil, err
-		}
-		if err := provider.Authenticate(ctx, auth); err != nil {
-			return nil, fmt.Errorf("session for %s is invalid: %w", provider.Name(), err)
-		}
+		return nil
 	}
 
-	games, err := provider.FetchLibrary(ctx)
+	session, err := m.db.LoadSession(ctx, pluginID)
+	if errors.Is(err, database.ErrSessionNotFound) {
+		return fmt.Errorf("store %s is not authenticated", provider.Name())
+	}
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if err := m.db.UpsertStoreGames(ctx, games); err != nil {
-		return nil, err
+	credentials, err := m.sessionCredentials(ctx, provider, session)
+	if err != nil {
+		return err
 	}
-
-	// A failure to persist renewed tokens does not invalidate the sync.
-	_, _ = m.persistRefreshed(ctx, pluginID, provider)
-	return games, nil
+	if err := m.callProvider(provider, "use credentials", func() error {
+		return provider.UseCredentials(ctx, credentials)
+	}); err != nil {
+		return fmt.Errorf("session for %s is invalid: %w", provider.Name(), err)
+	}
+	return nil
 }
 
-// ImportInstalled reads only the locally installed games, without opening a
-// WebView or requiring a digital session. It is the fallback path when web
-// login does not capture cookies (Steam/WebKitGTK) or the user does not want to
-// sign in right now.
-func (m *Manager) ImportInstalled(ctx context.Context, pluginID string) ([]*models.Game, error) {
+// PersistProviderSession saves refreshed provider credentials after a
+// successful sync. A failed save does not invalidate the imported library.
+func (m *Manager) PersistProviderSession(ctx context.Context, pluginID string) error {
 	provider, ok := m.providers[pluginID]
 	if !ok {
-		return nil, fmt.Errorf("store %q is not registered", pluginID)
+		return fmt.Errorf("store %q is not registered", pluginID)
 	}
-	importer, ok := provider.(store.InstalledImporter)
-	if !ok {
-		return nil, fmt.Errorf("store %s does not support importing installed games only", provider.Name())
-	}
-	games, err := importer.FetchInstalled(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("import installed games from %s: %w", provider.Name(), err)
-	}
-	if err := m.db.UpsertStoreGames(ctx, games); err != nil {
-		return nil, err
-	}
-	return games, nil
+	_, err := m.persistRefreshed(ctx, pluginID, provider)
+	return err
 }
 
-// ConnectAccount connects a store by the account's public ID, with no
-// password. It is currently used by SteamID64 and keeps the local scanner
-// working.
-func (m *Manager) ConnectAccount(ctx context.Context, pluginID, accountID string) ([]*models.Game, error) {
+// ConnectAccount authenticates a provider using an account's public ID and
+// stores the resulting session. The stores service performs the library import.
+func (m *Manager) ConnectAccount(ctx context.Context, pluginID, accountID string) (*authsession.Session, error) {
 	provider, ok := m.providers[pluginID]
 	if !ok {
 		return nil, fmt.Errorf("store %q is not registered", pluginID)
@@ -205,156 +213,89 @@ func (m *Manager) ConnectAccount(ctx context.Context, pluginID, accountID string
 	if !ok {
 		return nil, fmt.Errorf("store %s does not accept connecting by account ID", provider.Name())
 	}
-	if err := connector.AuthenticateAccountID(ctx, accountID); err != nil {
+	if err := m.callProvider(provider, "connect account", func() error {
+		return connector.AuthenticateAccountID(ctx, accountID)
+	}); err != nil {
 		return nil, err
 	}
 
-	auth := store.StoreAuth{AccountID: strings.TrimSpace(accountID)}
-	if snapshotter, ok := provider.(store.AuthSnapshotter); ok {
-		auth = snapshotter.AuthSnapshot()
+	credentials := store.Credentials{AccountID: strings.TrimSpace(accountID)}
+	if snapshotter, ok := provider.(store.CredentialsSnapshotter); ok {
+		snapshot, err := providerValue(m, provider, "updated credentials", snapshotter.UpdatedCredentials)
+		if err != nil {
+			return nil, err
+		}
+		credentials = snapshot
 	}
-	if err := m.db.SaveSession(ctx, store.SessionFromAuth(pluginID, auth)); err != nil {
+	session := store.SessionFromAuth(pluginID, credentials)
+	if err := m.db.SaveSession(ctx, session); err != nil {
 		return nil, err
 	}
-
-	games, err := provider.FetchLibrary(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("account connected, but the import failed: %w", err)
-	}
-	if err := m.db.UpsertStoreGames(ctx, games); err != nil {
-		return nil, err
-	}
-	return games, nil
+	return session, nil
 }
 
-// persistRefreshed writes tokens renewed during the sync.
-func (m *Manager) persistRefreshed(ctx context.Context, pluginID string, provider store.StoreProvider) (*models.Session, error) {
-	snapshotter, ok := provider.(store.AuthSnapshotter)
+// ConfigureAccount stores public account credentials without opening a login
+// window. It is used for providers that accept an account ID and optional key.
+func (m *Manager) ConfigureAccount(ctx context.Context, pluginID, accountID, key string, clearKey bool) error {
+	provider, ok := m.providers[pluginID]
+	if !ok {
+		return fmt.Errorf("store %q is not registered", pluginID)
+	}
+	if validator, ok := provider.(store.AccountIDValidator); ok {
+		if err := m.callProvider(provider, "validate account", func() error {
+			return validator.ValidateAccountID(accountID)
+		}); err != nil {
+			return err
+		}
+	}
+	session, err := m.db.LoadSession(ctx, pluginID)
+	if errors.Is(err, database.ErrSessionNotFound) {
+		session = &authsession.Session{PluginID: pluginID}
+	} else if err != nil {
+		return err
+	}
+	session.AccountID = accountID
+	if clearKey {
+		session.APIKey = ""
+	} else if key != "" {
+		session.APIKey = key
+	}
+	return m.db.SaveSession(ctx, session)
+}
+
+// persistRefreshed writes credentials renewed during the sync.
+func (m *Manager) persistRefreshed(ctx context.Context, pluginID string, provider store.StoreProvider) (*authsession.Session, error) {
+	snapshotter, ok := provider.(store.CredentialsSnapshotter)
 	if !ok {
 		return nil, nil
 	}
-	snapshot := snapshotter.AuthSnapshot()
-	// The plugin does not receive the refresh token; keep the encrypted one.
-	if snapshot.RefreshToken == "" {
-		if existing, err := m.db.LoadSession(ctx, pluginID); err == nil {
+	snapshot, err := providerValue(m, provider, "updated credentials", snapshotter.UpdatedCredentials)
+	if err != nil {
+		return nil, err
+	}
+	existing, err := m.db.LoadSession(ctx, pluginID)
+	if err == nil && existing != nil {
+		// The plugin does not receive the refresh token; keep the encrypted one.
+		if snapshot.RefreshToken == "" {
 			snapshot.RefreshToken = existing.RefreshToken
-			if snapshot.AccountID == "" {
-				snapshot.AccountID = existing.AccountID
-			}
+		}
+		if snapshot.AccountID == "" {
+			snapshot.AccountID = existing.AccountID
+		}
+		if len(snapshot.Extension) == 0 {
+			snapshot.Extension = existing.Extension
 		}
 	}
 	session := store.SessionFromAuth(pluginID, snapshot)
+	if err == nil && existing != nil {
+		session.Settings = existing.Settings
+		session.Cookies = snapshot.Cookies
+		if session.Cookies == "" {
+			session.Cookies = existing.Cookies
+		}
+		if session.APIKey == "" {
+			session.APIKey = existing.APIKey
+		}
+	}
 	return session, m.db.SaveSession(ctx, session)
-}
-
-func credentials(ctx context.Context, provider store.StoreProvider, spec store.WebLoginSpec, result LoginResult) (store.StoreAuth, error) {
-	if exchanger, ok := provider.(store.CodeExchanger); ok {
-		if code := extractAuthorizationCode(result); code != "" {
-			spec := exchanger.CodeExchangeSpec()
-			form := url.Values{
-				"grant_type": {"authorization_code"},
-				"code":       {code},
-			}
-			if spec.RedirectURI != "" {
-				form.Set("redirect_uri", spec.RedirectURI)
-			}
-			auth, err := requestToken(ctx, endpointFromExchange(spec), form)
-			if err != nil {
-				return store.StoreAuth{}, fmt.Errorf("code exchange for %s failed: %w", provider.Name(), err)
-			}
-			if auth.AccessToken == "" {
-				return store.StoreAuth{}, fmt.Errorf("code exchange for %s: response without access_token", provider.Name())
-			}
-			auth.Cookies = store.FormatCookies(result.Cookies)
-			return auth, nil
-		}
-		cookieNames := append([]string{"access_token"}, spec.TokenCookies...)
-		if token := firstCookie(result.Cookies, cookieNames...); token != "" {
-			return store.StoreAuth{
-				AccessToken: token,
-				Cookies:     store.FormatCookies(result.Cookies),
-			}, nil
-		}
-		return store.StoreAuth{}, fmt.Errorf("login for %s: authorization code not found", provider.Name())
-	}
-
-	if cookieAuth, ok := provider.(store.CookieAuthenticator); ok {
-		return cookieAuth.AuthFromCookies(result.Cookies)
-	}
-	return store.StoreAuth{}, fmt.Errorf("login for %s: store does not support WebView authentication", provider.Name())
-}
-
-// extractAuthorizationCode looks for the code in the redirect (?code=...), in
-// the Epic JSON body ({"authorizationCode": "..."}), or in the session cookies.
-func extractAuthorizationCode(result LoginResult) string {
-	if result.RedirectURL != "" {
-		for _, key := range []string{"code", "authorizationCode", "exchange_code"} {
-			if value := queryValue(result.RedirectURL, key); value != "" {
-				return value
-			}
-		}
-	}
-
-	body := strings.TrimSpace(result.Body)
-	if body != "" {
-		var payload map[string]any
-		if json.Unmarshal([]byte(body), &payload) == nil {
-			for _, key := range []string{"authorizationCode", "code", "exchange_code"} {
-				if value, ok := payload[key].(string); ok && value != "" {
-					return value
-				}
-			}
-		}
-		for _, key := range []string{"authorizationCode", "exchange_code"} {
-			if value := jsonStringField(body, key); value != "" {
-				return value
-			}
-		}
-	}
-
-	for _, name := range []string{"exchange_code", "code"} {
-		if value := result.Cookies[name]; value != "" {
-			return value
-		}
-	}
-	return ""
-}
-
-func firstCookie(cookies map[string]string, names ...string) string {
-	for _, name := range names {
-		if value := cookies[name]; value != "" {
-			return value
-		}
-	}
-	return ""
-}
-
-func queryValue(rawURL, key string) string {
-	parsed, err := url.Parse(rawURL)
-	if err != nil {
-		return ""
-	}
-	return parsed.Query().Get(key)
-}
-
-func jsonStringField(body, key string) string {
-	idx := strings.Index(body, `"`+key+`"`)
-	if idx < 0 {
-		return ""
-	}
-	rest := strings.TrimSpace(body[idx+len(key)+2:])
-	colon := strings.Index(rest, ":")
-	if colon < 0 {
-		return ""
-	}
-	rest = strings.TrimSpace(rest[colon+1:])
-	if !strings.HasPrefix(rest, `"`) {
-		return ""
-	}
-	rest = rest[1:]
-	end := strings.Index(rest, `"`)
-	if end < 0 {
-		return ""
-	}
-	return rest[:end]
 }

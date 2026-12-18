@@ -65,16 +65,20 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-width: 0;
-  max-width: min(100%, 350px);
-  margin-left: auto;
+  flex: 0 1 18rem;
+  width: 18rem;
+  min-width: 12rem;
+  max-width: 18rem;
+  margin-left: 0;
   color: var(--muted-strong);
   font-size: var(--font-xs);
 }
+.background-downloads[hidden] { display: none; }
 .background-downloads span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.background-downloads progress { width: 94px; height: 6px; flex: none; accent-color: var(--accent); }
+.background-downloads progress { width: 5rem; min-width: 5rem; height: 6px; flex: none; accent-color: var(--accent); }
+.background-downloads.is-complete progress { opacity: .8; }
 .background-downloads.has-errors { color: var(--warning-text); }
-.background-downloads button { min-width: 25px; }
+.background-downloads button { min-width: 25px; flex: none; }
 
 @media (max-width: 1120px) {
   .toolbar .ghost-button span { display: none; }
@@ -115,10 +119,11 @@
 @media (max-width: 940px) {
   .topbar { flex-wrap: wrap; gap: .3rem .55rem; padding: .3rem .65rem; }
   .topbar .search { order: 0; flex: 1 1 8rem; width: auto; }
-  .topbar .toolbar { order: 1; width: auto; justify-content: flex-end; }
-  .topbar .background-downloads { order: 2; }
+  .topbar .background-downloads { order: 1; flex: 0 1 18rem; }
+  .topbar .toolbar { order: 2; width: auto; justify-content: flex-end; }
 }
 @media (max-width: 420px) {
   .topbar .system-brand span { display: none; }
+  .topbar .background-downloads { flex: 1 1 100%; width: 100%; max-width: none; }
   .topbar .toolbar { gap: .15rem; }
 }

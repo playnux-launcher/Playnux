@@ -2,22 +2,23 @@ package database
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/playnux/core/database/repositories/games"
-	"github.com/playnux/core/models"
+	gamemodel "github.com/playnux/core/game"
 )
 
 // ErrGameNotFound is returned when no record matches the ID.
 var ErrGameNotFound = games.ErrNotFound
 
 // ListGames returns the library as shown by the UI.
-func (db *DB) ListGames(ctx context.Context, filter string, limit int) ([]*models.Game, error) {
+func (db *DB) ListGames(ctx context.Context, filter string, limit int) ([]*gamemodel.Game, error) {
 	return db.games.List(ctx, filter, limit)
 }
 
 // GetGame loads all of a game's metadata by its internal ID.
-func (db *DB) GetGame(ctx context.Context, id string) (*models.Game, error) {
+func (db *DB) GetGame(ctx context.Context, id string) (*gamemodel.Game, error) {
 	return db.games.Get(ctx, id)
 }
 
@@ -34,12 +35,18 @@ func (db *DB) DeleteGamesByGameIDPrefix(ctx context.Context, source, prefix stri
 
 // UpdateGameMetadata writes only the fields enriched by metadata providers,
 // preserving installation state, progress, and user flags.
-func (db *DB) UpdateGameMetadata(ctx context.Context, game *models.Game) error {
+func (db *DB) UpdateGameMetadata(ctx context.Context, game *gamemodel.Game) error {
 	return db.games.UpdateMetadata(ctx, game)
 }
 
+// UpdateGameDataFields applies a partial, JSON-typed patch to mutable game
+// fields. Stable identity fields and unknown keys are rejected.
+func (db *DB) UpdateGameDataFields(ctx context.Context, id string, fields map[string]json.RawMessage) error {
+	return db.games.UpdatePluginFields(ctx, id, fields)
+}
+
 // UpdateGameDetails writes the editable fields from the properties window.
-func (db *DB) UpdateGameDetails(ctx context.Context, game *models.Game) error {
+func (db *DB) UpdateGameDetails(ctx context.Context, game *gamemodel.Game) error {
 	return db.games.UpdateDetails(ctx, game)
 }
 
@@ -65,6 +72,11 @@ func (db *DB) ClearLibrary(ctx context.Context) error {
 		return err
 	}
 	defer tx.Rollback()
+	// Keep plugin-owned per-game values from becoming orphans even when this
+	// connection has SQLite foreign-key enforcement disabled by its driver.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM plugin_game_data;`); err != nil {
+		return fmt.Errorf("clear plugin game data: %w", err)
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM games;`); err != nil {
 		return fmt.Errorf("clear games: %w", err)
 	}

@@ -1,7 +1,7 @@
 import * as Host from "../../../bindings/github.com/playnux/ui/host/host.js";
-import type { Game } from "../../../bindings/github.com/playnux/core/models/models.js";
-import type { LibrarySettings, MetadataSettings, StoreInfo, Theme } from "../../../bindings/github.com/playnux/core/app/models.js";
-import type { Manifest } from "../../../bindings/github.com/playnux/core/pluginapi/models.js";
+import type { Game } from "../../../bindings/github.com/playnux/core/game/models.js";
+import type { LibrarySettings, MetadataSettings, StoreInfo, Theme } from "../../../bindings/github.com/playnux/core/api/system/models.js";
+import type { Manifest } from "../../../bindings/github.com/playnux/core/plugins/api/models.js";
 
 import { applyFontScale, DEFAULT_UI_SETTINGS, MAX_FONT_SCALE, MIN_FONT_SCALE, type UISettingsLike } from "../../theme/appearance";
 import { createBackgroundDownloads } from "../background-downloads";
@@ -71,6 +71,7 @@ export function setupSettings(options: Options) {
   const storeConfig = byId("integration-store-config");
   const catalogList = byId("plugin-catalog");
   const catalogStatus = byId("plugin-catalog-status");
+  const catalogQueue = byId<HTMLOListElement>("plugin-catalog-queue");
   const catalogProgress = byId("plugin-catalog-progress");
   const catalogInstallFile = byId<HTMLButtonElement>("plugin-catalog-install-file");
   const content = byId("integration-content");
@@ -107,6 +108,7 @@ export function setupSettings(options: Options) {
   const pluginCatalog = createPluginCatalogController({
     catalogList,
     catalogStatus,
+    catalogQueue,
     installedList,
     installedStatus,
     installFileButton: catalogInstallFile,
@@ -132,9 +134,6 @@ export function setupSettings(options: Options) {
       manifests: pluginManifests,
       catalog: pluginCatalog.items(),
       loadedPlugins: new Set(pluginManifests.map((manifest) => manifest.id)),
-      localSources: new Set(Object.entries(libraryPlugins)
-        .filter(([, plugin]) => plugin?.local)
-        .map(([id]) => id)),
       providerPanels: new Set(providerStates.keys()),
     };
   }
@@ -216,7 +215,7 @@ export function setupSettings(options: Options) {
     const list = byId("library-hidden-games");
     const statusLine = byId("library-hidden-status");
     try {
-      const games = await Host.HiddenGames();
+      const games = ((await Host.HiddenGames()) ?? []).filter((game): game is Game => game !== null);
       byId("library-hidden-empty").hidden = games.length > 0;
       list.replaceChildren(...games.map((game) => {
         const row = document.createElement("li");
@@ -259,7 +258,7 @@ export function setupSettings(options: Options) {
 
   async function clearLibrary(): Promise<void> {
     const statusLine = byId("library-status");
-    if (!window.confirm(t("Clear the library? All imported games and local folders will be removed. Connected accounts keep their settings."))) {
+    if (!window.confirm(t("Clear the library? All imported games and configured ROM folders will be removed. Connected accounts keep their settings."))) {
       return;
     }
     statusLine.textContent = t("Clearing library…");
@@ -378,7 +377,7 @@ export function setupSettings(options: Options) {
     }
   }
 
-  const localImport = (id: string) => libraryPlugins[id]?.importsInstalled === true;
+  const localImport = (store: StoreInfo) => store.supports_installed_import === true;
 
   async function operation(
     callback: () => Promise<void>,
@@ -423,8 +422,9 @@ export function setupSettings(options: Options) {
       return;
     }
     const plugin = libraryPlugins[selected.id];
-    const local = plugin?.local;
-    storeSource.textContent = plugin?.source ?? t("Online library");
+    const manifest = pluginManifests.find((item) => item.id === selected.id);
+    const local = selected.local;
+    storeSource.textContent = manifest?.description || plugin?.source || t("Online library");
     if (selected.login_unavailable_reason) {
       setSettingState(storeState, t("Unavailable"), "unavailable");
     } else {
@@ -443,25 +443,43 @@ export function setupSettings(options: Options) {
     ];
     facts(storeProperties, properties);
     if (selected.connected) storeActions.append(button(t("Sync library"), () => queueLibrarySync([selected])));
-    if (localImport(selected.id)) storeActions.append(button(t("Import installed games"), () => queueLibrarySync([selected], true)));
-    if (currentPanel === "stores" && (remount || storeConfig.dataset.plugin !== selected.id)) {
+    if (localImport(selected)) storeActions.append(button(t("Import installed games"), () => queueLibrarySync([selected], true)));
+    const manifestDriven = Boolean(manifest && (manifest.screens ?? []).some((screen) => screen.page));
+    if (currentPanel === "stores" && (remount || storeConfig.dataset.plugin !== selected.id || (manifestDriven && !storeConfig.querySelector("[data-plugin-panel]")))) {
+      const previous = storeConfig.dataset.plugin;
+      if (previous) providerStates.delete(previous);
       storeConfig.dataset.plugin = selected.id;
-      storeConfig.innerHTML = plugin?.view ?? "";
-      translateStatic(storeConfig);
-      plugin?.setup?.(storeConfig, {
-        store: selected,
-        status,
-        run: (task, feedback) => operation(task, dialog, feedback),
-        reload: options.reload,
-        sync: () => queueLibrarySync([{ ...selected, connected: true }]),
-        error: options.error,
-        report: options.report,
-      });
+      storeConfig.replaceChildren();
+      if (manifestDriven && manifest) {
+        const panel = createPluginPanel(manifest, {
+          status,
+          run: (task, feedback) => operation(task, dialog, feedback),
+          error: options.error,
+          report: options.report,
+          reload: options.reload,
+        });
+        panel.section.hidden = false;
+        delete panel.section.dataset.integrationPanel;
+        storeConfig.append(panel.section);
+        providerStates.set(selected.id, panel.refresh);
+      } else {
+        storeConfig.innerHTML = plugin?.view ?? "";
+        translateStatic(storeConfig);
+        plugin?.setup?.(storeConfig, {
+          store: selected,
+          status,
+          run: (task, feedback) => operation(task, dialog, feedback),
+          reload: options.reload,
+          sync: () => queueLibrarySync([{ ...selected, connected: true }]),
+          error: options.error,
+          report: options.report,
+        });
+      }
     }
   }
 
   function queueLibrarySync(stores: StoreInfo[], installedOnly = false): void {
-    const available = stores.filter((store) => store.connected || localImport(store.id));
+    const available = stores.filter((store) => store.connected || localImport(store));
     if (!available.length) {
       status.textContent = t("No library available to sync.");
       return;
@@ -482,6 +500,7 @@ export function setupSettings(options: Options) {
         }
       },
       () => options.reload(true),
+      (store) => storeLabel(store),
     );
   }
 
@@ -520,13 +539,14 @@ export function setupSettings(options: Options) {
   async function loadPluginPanels(): Promise<void> {
     if (pluginsLoaded) return;
     pluginsLoaded = true;
+    const activePanel = currentPanel;
+    const activeScrollTop = content.scrollTop;
     try {
       const manifests = (await Host.GetPlugins()) ?? [];
       pluginManifests = manifests;
       // Stores have dedicated panels (login, folders, emulators), but a store
       // that declares settingsSchema also gets the generic form.
-      const panels = manifests.filter((manifest) =>
-        manifest.kind !== "store" || (manifest.settings?.length ?? 0) > 0);
+      const panels = manifests.filter((manifest) => manifest.kind !== "store");
       const metadata = manifests.filter((manifest) => manifest.kind === "metadata");
       metadataSources = { store: t("Official game store") };
       for (const manifest of metadata) metadataSources[manifest.id] = manifest.name;
@@ -541,18 +561,29 @@ export function setupSettings(options: Options) {
           run: (task) => operation(task),
           error: options.error,
           report: options.report,
+          reload: options.reload,
         });
         content.append(panel.section);
         translateStatic(panel.section);
         providerStates.set(manifest.id, panel.refresh);
       }
+      renderStores(true);
       await refreshProviders();
       // A removed plugin takes its panel with it; fall back to the Installed
       // list instead of leaving an empty content area.
       const existingPanels = new Set(Array.from(content.querySelectorAll<HTMLElement>("[data-integration-panel]"))
         .map((node) => node.dataset.integrationPanel));
-      if (!existingPanels.has(currentPanel)) currentPanel = "installed";
-      if (dialog.open) showPanel(currentPanel);
+      if (!existingPanels.has(currentPanel)) {
+        currentPanel = "installed";
+        if (dialog.open) showPanel(currentPanel);
+      } else if (dialog.open) {
+        // Rebuilding plugin settings can keep the current panel, but must not
+        // route through showPanel(): that resets the shared settings scroller.
+        for (const section of content.querySelectorAll<HTMLElement>("[data-integration-panel]")) {
+          section.hidden = section.dataset.integrationPanel !== currentPanel;
+        }
+        content.scrollTop = activePanel === currentPanel ? activeScrollTop : content.scrollTop;
+      }
       nav.render(navigationState());
     } catch (error) {
       pluginsLoaded = false;
@@ -605,6 +636,7 @@ export function setupSettings(options: Options) {
         }
       },
       (games) => options.applyDownloads(games.filter((game): game is Game => game !== null)),
+      (id) => names.get(id) || t("Library game"),
     );
   }
 
@@ -719,10 +751,14 @@ export function setupSettings(options: Options) {
   return {
     open,
     openMetadata,
+    syncAll(): void {
+      queueLibrarySync(options.stores());
+    },
     reportPlugin(pluginID: string) {
       const plugin = installedPlugins(navigationState()).find((entry) => entry.id === pluginID);
       if (plugin) void reports.openPluginReport(plugin);
     },
+    refreshPluginStatus: () => pluginCatalog.refreshPluginStatus(),
     close: () => dialog.close(),
     isOpen: () => dialog.open,
     refreshStores: () => {

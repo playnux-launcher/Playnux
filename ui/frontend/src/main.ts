@@ -1,10 +1,11 @@
 import "./styles/index.css";
 import { Events } from "@wailsio/runtime";
 import * as HostService from "../bindings/github.com/playnux/ui/host/host.js";
-import type { Game } from "../bindings/github.com/playnux/core/models/models.js";
-import type { Manifest } from "../bindings/github.com/playnux/core/pluginapi/models.js";
+import type { Game } from "../bindings/github.com/playnux/core/game/models.js";
+import type { Manifest } from "../bindings/github.com/playnux/core/plugins/api/models.js";
 import "./components/game-card";
 import { byId } from "./components/ui";
+import { pickOne, type PickMode, type PickOption } from "./components/pick-one";
 import {
   applyThemeStylesheets,
   applyUISettings,
@@ -13,6 +14,8 @@ import {
   type ThemeInfo,
 } from "./theme/appearance";
 import { createThemeFrontend } from "./theme/frontend";
+import { toGameDataUpdate, toThemeGameData } from "./theme/game-data";
+import { toGameLaunchUpdate, toThemeGameLaunch } from "./theme/game-launch";
 import { createBigPicture } from "./library/big-picture";
 import { playQuasar, type QuasarTransition } from "./library/quasar-transition";
 import { setupSettings } from "./system/settings";
@@ -25,6 +28,8 @@ import { createManualAdd } from "./library/manual-add";
 import { setupLibraryEvents } from "./library/library-events";
 import { setupSystemMenu } from "./library/system-menu";
 import { setupPluginFailures } from "./system/plugin-failures";
+import { openPluginPage } from "./plugins/plugin-page";
+import { actionMessage } from "./plugins/action-result";
 import { setupDebugHUD } from "./system/debug-hud";
 import { messageOf, showToast } from "./shared/feedback";
 import { language, translateStatic, t } from "./i18n";
@@ -48,13 +53,17 @@ import {
   renderDrawer,
   renderLibrary,
   renderView,
+  releaseLibraryArtwork,
   selectDetails,
   setViewMode,
+  hideGame,
   updateCounts,
   updateFilterButtons,
   updateSectionTitle,
 } from "./library/screen";
 import { installGame, launchGame, uninstallGame } from "./library/lifecycle";
+
+let pluginManifests: Manifest[] = [];
 
 document.documentElement.lang = language;
 translateStatic(document.body);
@@ -72,6 +81,10 @@ const recordGameError = setupNotifications(
 
 const pluginFailures = setupPluginFailures({
   reportPlugin: (pluginID) => settingsDialog.reportPlugin(pluginID),
+  notify: (name, message) => {
+    recordGameError(name, t("Plugin disabled"), message);
+    void settingsDialog.refreshPluginStatus();
+  },
 });
 
 let bigPictureCoverUsers = 0;
@@ -177,7 +190,13 @@ const themeFrontend = createThemeFrontend(byId("theme-frontend"), {
     if (updated) applyUpdatedGame(updated);
   },
   properties: (game) => properties.open(game, "general"),
-  plugins: (gameID) => HostService.GetGameCompatibility(gameID),
+  gameData: async (gameID) => toThemeGameData(await HostService.GetGameData(gameID)),
+  addGameData: async (gameID, update) =>
+    toThemeGameData(await HostService.AddGameData(gameID, toGameDataUpdate(update))),
+  gameLaunch: async (gameID) => toThemeGameLaunch(await HostService.GetGameLaunch(gameID)),
+  addGameLaunch: async (gameID, update) =>
+    toThemeGameLaunch(await HostService.AddGameLaunch(gameID, toGameLaunchUpdate(update))),
+  runPluginAction: (actionID, args) => HostService.RunPluginAction(actionID, args),
   addGame: manualAdd.open,
   settings: () => settingsDialog.open("appearance"),
   store: () => settingsDialog.open("catalog"),
@@ -208,7 +227,14 @@ function syncThemeFrontend(): void {
   const entry = themeFrontendURL(state.ui, big);
   themeFrontend.show(entry, big ? "big-picture" : "library");
   const nativeShell = document.querySelector<HTMLElement>(".shell");
-  if (nativeShell) nativeShell.inert = Boolean(entry);
+  const wasHidden = nativeShell?.style.display === "none";
+  if (nativeShell) {
+    nativeShell.inert = Boolean(entry) || big;
+    nativeShell.style.visibility = entry || big ? "hidden" : "";
+    nativeShell.style.display = entry || big ? "none" : "";
+  }
+  if (entry || big) releaseLibraryArtwork();
+  else if (wasHidden) renderView();
   bigPictureRoot.inert = Boolean(entry);
 }
 
@@ -398,6 +424,17 @@ Events.On("gameplay:launch-error", (event) => {
   showToast(t("{0} failed. See Notifications.", result.game), true);
 });
 
+Events.On("playnux:pick-one-request", (event) => {
+  const request = event.data as { requestId?: string; mode?: PickMode; options?: PickOption[] } | null;
+  if (!request?.requestId || !request.options?.length || (request.mode !== "img" && request.mode !== "details")) return;
+  void pickOne(request.mode, request.options)
+    .then((selected) => HostService.ResolvePickOne(request.requestId!, selected?.id ?? ""))
+    .catch((error: unknown) => {
+      void HostService.ResolvePickOne(request.requestId!, "");
+      showToast(messageOf(error), true);
+    });
+});
+
 Events.On("gameplay:wake", () => {
   // Local playtime is finalized by the process monitor before this event.
   void reloadAll(false);
@@ -413,6 +450,7 @@ Events.On("library:game-menu", (event) => {
       if (state.viewMode === "details") void selectDetails(game);
       else void openDrawer(game);
       break;
+    case "hide": void hideGame(game); break;
     case "metadata": properties.open(game, "general"); break;
     case "cover": properties.open(game, "artwork"); break;
     case "icon": properties.open(game, "artwork"); break;
@@ -420,10 +458,26 @@ Events.On("library:game-menu", (event) => {
   }
 });
 
+Events.On("library:plugin-menu", (event) => {
+  const data = event.data as { id?: string; plugin_id?: string; action_id?: string; screen_id?: string } | undefined;
+  if (!data) return;
+  const game = state.visibleGames.find((item) => item.id === data?.id);
+  const manifest = pluginManifests.find((item) => item.id === data?.plugin_id);
+  if (!game || !manifest) return;
+  if (data.screen_id) {
+    void openPluginPage(manifest, data.screen_id, game).catch((error) => showToast(messageOf(error), true));
+  } else if (data.action_id) {
+    void HostService.RunPluginAction(data.action_id, { game_id: game.id, game_name: game.name })
+      .then((result) => { const message = actionMessage(result, ""); if (message) showToast(message); })
+      .catch((error) => showToast(messageOf(error), true));
+  }
+});
+
 async function start(): Promise<void> {
   // Capabilities of loaded plugins decide whether Install/Uninstall appears.
   try {
     const manifests: Manifest[] = (await HostService.GetPlugins()) ?? [];
+    pluginManifests = manifests;
     pluginCapabilities.clear();
     for (const manifest of manifests) {
       pluginCapabilities.set(manifest.id, new Set(manifest.capabilities ?? []));

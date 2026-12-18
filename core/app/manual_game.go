@@ -2,110 +2,72 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
 
-	"github.com/playnux/core/models"
+	"github.com/playnux/core/api/system"
+	"github.com/playnux/core/game"
+	"github.com/playnux/core/library/manualgame"
+	"github.com/playnux/core/sources/contracts"
 )
 
-// manualPluginID identifies the internal domain of manually added games. It is
-// not a plugin: the Core knows how to run these games on its own.
-const manualPluginID = "manual"
-
-// AddManualGame registers an executable chosen by the user. The game enters the
-// library immediately, without going through a store, network, or authentication.
-func (c *App) AddManualGame(ctx context.Context, executable, name string) (*models.Game, error) {
-	path, command, args, err := resolveManualExecutable(executable)
+// ListGameCandidates scans the local source once and annotates those results
+// with their persisted library state.
+func (c *App) ListGameCandidates(ctx context.Context) ([]system.LocalApp, error) {
+	var candidates []*game.Game
+	for _, provider := range c.providers {
+		local, ok := provider.(store.LocalLibrary)
+		if ok {
+			candidates = local.Candidates()
+			break
+		}
+	}
+	apps, err := c.libraryService.AnnotateLocalApps(ctx, candidates)
 	if err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(name) == "" {
-		name = strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
-		name = strings.NewReplacer("_", " ", ".", " ").Replace(name)
-		name = strings.Join(strings.Fields(name), " ")
+	result := make([]system.LocalApp, 0, len(apps))
+	for _, app := range apps {
+		result = append(result, system.LocalApp{
+			ID: app.ID, Executable: app.Executable, Name: app.Name,
+			Source: app.Source, Icon: app.Icon, Added: app.Added, Running: app.Running,
+		})
 	}
-	if name == "" {
-		name = filepath.Base(path)
-	}
-
-	info, _ := os.Stat(path)
-	var size uint64
-	if info != nil {
-		size = uint64(info.Size())
-	}
-	tags := []string{"Manual"}
-	if strings.EqualFold(filepath.Ext(path), ".exe") {
-		tags = append(tags, "Wine")
-	}
-
-	game := &models.Game{
-		GameID:           "manual:" + path,
-		PluginID:         manualPluginID,
-		Source:           "Manual",
-		Name:             name,
-		SortingName:      name,
-		Executable:       command,
-		Arguments:        args,
-		InstallDirectory: filepath.Dir(path),
-		InstallSize:      size,
-		IsInstalled:      true,
-		Platforms:        []string{"PC (Linux)"},
-		Tags:             tags,
-	}
-	if err := c.db.UpsertGames(ctx, []*models.Game{game}); err != nil {
-		return nil, err
-	}
-	return c.db.GetGame(ctx, game.ID)
+	return result, nil
 }
 
-func resolveManualExecutable(raw string) (path, command string, args []string, err error) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return "", "", nil, fmt.Errorf("select an executable")
+// AddGame is the single System API write for both selected system candidates
+// and a manually configured executable.
+func (c *App) AddGame(ctx context.Context, request system.AddGameRequest) ([]*game.Game, error) {
+	if request.Manual != nil && len(request.CandidateIDs) > 0 {
+		return nil, errors.New("choose manual game details or local candidates, not both")
 	}
-	if raw == "~" || strings.HasPrefix(raw, "~/") {
-		home, homeErr := os.UserHomeDir()
-		if homeErr != nil {
-			return "", "", nil, homeErr
+	if request.Manual != nil {
+		input := manualgame.Input{
+			Name: request.Manual.Name, Executable: request.Manual.Executable,
+			LaunchMode: string(request.Manual.LaunchMode), Command: request.Manual.Command,
+			Arguments: request.Manual.Arguments, WorkingDirectory: request.Manual.WorkingDirectory,
 		}
-		if raw == "~" {
-			raw = home
-		} else {
-			raw = filepath.Join(home, strings.TrimPrefix(raw, "~/"))
+		if input.LaunchMode == string(system.LaunchModeAutomatic) {
+			input.LaunchMode = manualgame.LaunchAutomatic
 		}
+		prepared, err := manualgame.Build(input)
+		if err != nil {
+			return nil, err
+		}
+		added, err := c.libraryService.AddGame(ctx, prepared)
+		if err != nil {
+			return nil, err
+		}
+		c.queueCompatibilityRefreshes(ctx, []*game.Game{added})
+		return []*game.Game{added}, nil
 	}
-	absolute, err := filepath.Abs(raw)
+	if len(request.CandidateIDs) == 0 {
+		return nil, fmt.Errorf("select at least one game to add")
+	}
+	sourceID, err := c.libraryService.AddLocalApps(ctx, request.CandidateIDs)
 	if err != nil {
-		return "", "", nil, err
+		return nil, err
 	}
-	info, err := os.Stat(absolute)
-	if err != nil || info.IsDir() {
-		return "", "", nil, fmt.Errorf("executable not found: %s", absolute)
-	}
-
-	switch strings.ToLower(filepath.Ext(absolute)) {
-	case ".exe":
-		wine, lookupErr := exec.LookPath("wine")
-		if lookupErr != nil {
-			return "", "", nil, fmt.Errorf("to add .exe files, install Wine (wine command not found)")
-		}
-		return absolute, wine, []string{absolute}, nil
-	case ".sh":
-		if info.Mode().Perm()&0o111 != 0 {
-			return absolute, absolute, nil, nil
-		}
-		shell, lookupErr := exec.LookPath("sh")
-		if lookupErr != nil {
-			return "", "", nil, fmt.Errorf("shell script is not executable and sh was not found")
-		}
-		return absolute, shell, []string{absolute}, nil
-	}
-
-	if info.Mode().Perm()&0o111 == 0 {
-		return "", "", nil, fmt.Errorf("%s is not executable (+x)", absolute)
-	}
-	return absolute, absolute, nil, nil
+	return c.SyncStore(ctx, sourceID)
 }

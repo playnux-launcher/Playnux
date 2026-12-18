@@ -15,6 +15,9 @@ func TestPluginDataIsNamespacedAndGroupedByEntity(t *testing.T) {
 	}
 	defer db.Close()
 	ctx := context.Background()
+	if _, err := db.conn.Exec(`INSERT INTO games(id, game_id, plugin_id, source, name, sorting_name) VALUES ('game-1', '1', 'steam', 'Steam', 'Test Game', 'Test Game')`); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := db.PutPluginData(ctx, "meta-protondb", "game", "game-1", "rating", []byte(`{"tier":"gold","score":9}`)); err != nil {
 		t.Fatal(err)

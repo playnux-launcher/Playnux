@@ -1,11 +1,17 @@
 package catalog
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -20,15 +26,33 @@ func validEntry() RegistryEntry {
 		DownloadURL: "https://example.com/store-x-1.2.0.zip",
 		SHA256:      hex.EncodeToString(sum[:]),
 		Repository:  "acme/playnux-plugins",
+		Signature:   base64.StdEncoding.EncodeToString(make([]byte, ed25519.SignatureSize)),
+		KeyID:       OfficialKeyID,
 	}
+}
+
+func testSigningKey() (ed25519.PrivateKey, ed25519.PublicKey) {
+	seed := make([]byte, ed25519.SeedSize)
+	seed[0] = 7
+	privateKey := ed25519.NewKeyFromSeed(seed)
+	return privateKey, privateKey.Public().(ed25519.PublicKey)
+}
+
+func signForTest(t *testing.T, entry RegistryEntry, keyID string, privateKey ed25519.PrivateKey) RegistryEntry {
+	t.Helper()
+	signed, err := SignEntry(entry, keyID, privateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return signed
 }
 
 func TestRegistryAllowsMultiplePluginsInOneRepository(t *testing.T) {
 	entry := validEntry()
 	registry := Registry{SchemaVersion: 1, Entries: []RegistryEntry{
 		entry,
-		{ID: "meta-y", Name: "Meta Y", Category: CategoryMetadata, Version: "0.1.0", DownloadURL: entry.DownloadURL, SHA256: entry.SHA256, Repository: entry.Repository},
-		{ID: "theme-z", Name: "Theme Z", Category: CategoryTheme, Version: "2.0.0", DownloadURL: entry.DownloadURL, SHA256: entry.SHA256, Repository: entry.Repository},
+		{ID: "meta-y", Name: "Meta Y", Category: CategoryMetadata, Version: "0.1.0", DownloadURL: entry.DownloadURL, SHA256: entry.SHA256, Repository: entry.Repository, Signature: entry.Signature, KeyID: entry.KeyID},
+		{ID: "theme-z", Name: "Theme Z", Category: CategoryTheme, Version: "2.0.0", DownloadURL: entry.DownloadURL, SHA256: entry.SHA256, Repository: entry.Repository, Signature: entry.Signature, KeyID: entry.KeyID},
 	}}
 	if err := registry.Validate(); err != nil {
 		t.Fatal(err)
@@ -43,6 +67,9 @@ func TestRegistryRejectsUnsafeEntries(t *testing.T) {
 		},
 		"http": func(e *RegistryEntry) {
 			e.DownloadURL = "http://example.com/a.zip"
+		},
+		"insecure readme": func(e *RegistryEntry) {
+			e.ReadmeURL = "http://example.com/README.md"
 		},
 		"version": func(e *RegistryEntry) {
 			e.Version = "v1.2"
@@ -104,26 +131,80 @@ func TestValidateUpdateRejectsSameVersionWithNewHash(t *testing.T) {
 	}
 }
 
-func TestDownloadVerifiesExactSHA256(t *testing.T) {
+func TestDownloadVerifiesExactSHA256AndSignature(t *testing.T) {
 	payload := []byte("plugin content")
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write(payload)
 	}))
 	defer server.Close()
 
+	privateKey, publicKey := testSigningKey()
+	keys := map[string]ed25519.PublicKey{"test-key": publicKey}
 	sum := sha256.Sum256(payload)
 	entry := validEntry()
 	entry.DownloadURL = server.URL
 	entry.SHA256 = hex.EncodeToString(sum[:])
+	entry = signForTest(t, entry, "test-key", privateKey)
 
-	data, err := Download(context.Background(), server.Client(), entry)
+	data, err := DownloadWithKeys(context.Background(), server.Client(), entry, keys)
 	if err != nil || string(data) != string(payload) {
 		t.Fatalf("download = %q, error = %v", data, err)
 	}
 
-	entry.SHA256 = strings.Repeat("0", 64)
-	if _, err := Download(context.Background(), server.Client(), entry); err == nil {
+	tampered := entry
+	tampered.SHA256 = strings.Repeat("0", 64)
+	if _, err := DownloadWithKeys(context.Background(), server.Client(), tampered, keys); err == nil {
 		t.Fatal("a wrong hash should reject the artifact")
+	}
+}
+
+func TestSignatureCoversIdentityVersionAndHash(t *testing.T) {
+	privateKey, publicKey := testSigningKey()
+	keys := map[string]ed25519.PublicKey{"test-key": publicKey}
+	entry := signForTest(t, validEntry(), "test-key", privateKey)
+	if err := VerifySignatureWithKeys(entry, keys); err != nil {
+		t.Fatal(err)
+	}
+	for name, mutate := range map[string]func(*RegistryEntry){
+		"id":      func(e *RegistryEntry) { e.ID = "store-y" },
+		"version": func(e *RegistryEntry) { e.Version = "1.2.1" },
+		"hash":    func(e *RegistryEntry) { e.SHA256 = strings.Repeat("f", 64) },
+		"key":     func(e *RegistryEntry) { e.KeyID = "unknown-key" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			changed := entry
+			mutate(&changed)
+			if err := VerifySignatureWithKeys(changed, keys); err == nil {
+				t.Fatalf("mutated %s was accepted", name)
+			}
+		})
+	}
+	if err := VerifySignatureWithKeys(validEntry(), keys); err == nil {
+		t.Fatal("unsigned/invalid signature was accepted")
+	}
+	// Key rotation accepts a new key ID when both keys are trusted.
+	rotated := signForTest(t, validEntry(), "next-key", privateKey)
+	if err := VerifySignatureWithKeys(rotated, map[string]ed25519.PublicKey{"next-key": publicKey}); err != nil {
+		t.Fatalf("rotated key rejected: %v", err)
+	}
+	if err := VerifySignatureWithKeys(rotated, keys); err == nil {
+		t.Fatal("unknown rotated key was accepted")
+	}
+}
+
+func TestVerifyRejectsTamperedArtifact(t *testing.T) {
+	privateKey, publicKey := testSigningKey()
+	keys := map[string]ed25519.PublicKey{"test-key": publicKey}
+	payload := []byte("plugin content")
+	sum := sha256.Sum256(payload)
+	entry := validEntry()
+	entry.SHA256 = hex.EncodeToString(sum[:])
+	entry = signForTest(t, entry, "test-key", privateKey)
+	if err := VerifyWithKeys(entry, payload, keys); err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyWithKeys(entry, []byte("tampered content"), keys); err == nil {
+		t.Fatal("tampered artifact accepted")
 	}
 }
 
@@ -136,5 +217,75 @@ func TestDownloadRejectsHTTPError(t *testing.T) {
 	entry.DownloadURL = server.URL
 	if _, err := Download(context.Background(), server.Client(), entry); err == nil {
 		t.Fatal("status 404 should fail")
+	}
+}
+
+func TestInstalledSignatureSidecarVerification(t *testing.T) {
+	privateKey, publicKey := testSigningKey()
+	keys := map[string]ed25519.PublicKey{"test-key": publicKey}
+	entry := validEntry()
+	entry = signForTest(t, entry, "test-key", privateKey)
+	dir := t.TempDir()
+	if err := WriteInstalledSignature(dir, entry, entry.ID, entry.Version); err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyInstalledSignatureWithKeys(dir, entry.ID, entry.Version, keys); err != nil {
+		t.Fatalf("valid sidecar rejected: %v", err)
+	}
+	if err := VerifyInstalledSignatureWithKeys(dir, entry.ID, "9.9.9", keys); err == nil {
+		t.Fatal("sidecar with a different manifest version was accepted")
+	}
+	if err := VerifyInstalledSignatureWithKeys(dir, "other-id", entry.Version, keys); err == nil {
+		t.Fatal("sidecar with a different manifest id was accepted")
+	}
+	if err := VerifyInstalledSignatureWithKeys(dir, entry.ID, entry.Version, map[string]ed25519.PublicKey{"other": publicKey}); err == nil {
+		t.Fatal("sidecar with an unknown key id was accepted")
+	}
+	empty := t.TempDir()
+	if err := VerifyInstalledSignatureWithKeys(empty, entry.ID, entry.Version, keys); err != nil {
+		t.Fatalf("unsigned local package should be accepted: %v", err)
+	}
+}
+
+func TestInstalledArtifactDetectsReplacedPluginBinary(t *testing.T) {
+	privateKey, publicKey := testSigningKey()
+	keys := map[string]ed25519.PublicKey{"test-key": publicKey}
+	binary := []byte("official plugin binary")
+	var archive bytes.Buffer
+	zipWriter := zip.NewWriter(&archive)
+	file, err := zipWriter.Create("plugin.so")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.Write(binary); err != nil {
+		t.Fatal(err)
+	}
+	if err := zipWriter.Close(); err != nil {
+		t.Fatal(err)
+	}
+	artifact := archive.Bytes()
+	sum := sha256.Sum256(artifact)
+	entry := validEntry()
+	entry.SHA256 = hex.EncodeToString(sum[:])
+	entry = signForTest(t, entry, "test-key", privateKey)
+	dir := t.TempDir()
+	installedPath := filepath.Join(dir, "plugin.so")
+	if err := os.WriteFile(installedPath, binary, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteInstalledArtifact(dir, artifact); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteInstalledSignature(dir, entry, entry.ID, entry.Version); err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyInstalledArtifactFileWithKeys(dir, installedPath, "plugin.so", keys); err != nil {
+		t.Fatalf("valid installed binary rejected: %v", err)
+	}
+	if err := os.WriteFile(installedPath, []byte("replacement binary"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyInstalledArtifactFileWithKeys(dir, installedPath, "plugin.so", keys); err == nil {
+		t.Fatal("replaced plugin binary passed verification")
 	}
 }

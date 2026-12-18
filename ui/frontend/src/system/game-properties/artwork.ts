@@ -1,10 +1,11 @@
 import { Browser } from "@wailsio/runtime";
 import * as Host from "../../../bindings/github.com/playnux/ui/host/host.js";
-import type { Game } from "../../../bindings/github.com/playnux/core/models/models.js";
-import type { WebImage } from "../../../bindings/github.com/playnux/core/metadata/models.js";
+import type { Game } from "../../../bindings/github.com/playnux/core/game/models.js";
+import type { WebImage } from "../../../bindings/github.com/playnux/core/artwork/models.js";
 import type { ArtworkField } from "../../library/game-information";
 import { language, t } from "../../i18n";
 import { byId } from "../../components/ui";
+import { pickOne } from "../../components/pick-one";
 import { sourceLabel } from "../../shared/format";
 import type { PropertiesTab } from "./dirty-state";
 
@@ -36,7 +37,6 @@ export function createArtworkController(options: ArtworkControllerOptions): Artw
   const variantButton = byId<HTMLButtonElement>("artwork-use-variant");
   const sourceSelect = byId<HTMLSelectElement>("artwork-source");
   const searchTitle = byId("artwork-search-title");
-  const providerButton = byId<HTMLButtonElement>("artwork-steamgriddb");
   const browserButton = byId<HTMLButtonElement>("artwork-browser");
   const slots = options.dialog.querySelectorAll<HTMLButtonElement>("[data-artwork-field]");
   const currentArtwork = options.dialog.querySelectorAll<HTMLImageElement>("[data-current-art]");
@@ -48,7 +48,6 @@ export function createArtworkController(options: ArtworkControllerOptions): Artw
   const status = byId<HTMLElement>("artwork-status");
   const queryInput = byId<HTMLInputElement>("artwork-query");
   const searchButton = byId<HTMLButtonElement>("artwork-search");
-  const imageResults = byId("artwork-results");
   let artworkField: ArtworkField = "cover";
   let selectedImage: { image: WebImage; provider: string } | null = null;
   let sessionGeneration = 0;
@@ -97,7 +96,6 @@ export function createArtworkController(options: ArtworkControllerOptions): Artw
   function resetSearch(): void {
     searchGeneration++;
     selectedImage = null;
-    imageResults.replaceChildren();
     searchButton.disabled = false;
     const label = fieldLabels[artworkField];
     const google = sourceSelect.value === "google";
@@ -105,7 +103,7 @@ export function createArtworkController(options: ArtworkControllerOptions): Artw
     const game = options.getGame();
     queryInput.value = game ? (google ? `${game.name} ${label}` : game.name) : "";
     browserButton.hidden = !google;
-    providerButton.hidden = google;
+    searchButton.textContent = google ? t("Search") : t("Choose image");
     artworkURLField.hidden = !google;
     artworkURL.disabled = !google;
     artworkURL.value = "";
@@ -137,71 +135,47 @@ export function createArtworkController(options: ArtworkControllerOptions): Artw
     const field = artworkField;
     const provider = sourceSelect.value;
     selectedImage = null;
-    imageResults.replaceChildren();
     refreshPreview();
     searchButton.disabled = true;
     status.textContent = provider === "google"
       ? t("Searching Google Images. Complete any verification in the search window.")
       : t("Searching for images…");
     try {
-      const results = (provider === "google"
-        ? await Host.SearchGoogleImages(query, field === "logo")
-        : await Host.SearchProviderArtwork(query, field)) ?? [];
+      if (provider === "steamgriddb") {
+        const gameField = field === "icon" ? "icon" : `${field}_image`;
+        await Host.PickPluginArtwork("steamgriddb", target.id, gameField, query);
+        if (!isCurrentSession(target, generation)) return;
+        const updated = await Host.GetGame(target.id);
+        if (updated && isCurrentSession(target, generation)) {
+          options.onGameUpdated(updated);
+          renderCurrent();
+          options.markClean("artwork");
+          status.textContent = t("Image applied.");
+        }
+        return;
+      }
+      const results = await Host.SearchGoogleImages(query, field === "logo") ?? [];
       if (request !== searchGeneration || !isCurrentSession(target, generation)) return;
-      for (const result of results) {
-        const thumbnail = document.createElement("img");
-        thumbnail.src = result.thumbnail;
-        thumbnail.alt = "";
-        thumbnail.loading = "lazy";
-        thumbnail.referrerPolicy = "no-referrer";
-        const size = result.width && result.height ? `${result.width} × ${result.height}` : "";
-        const control = document.createElement("button");
-        control.type = "button";
-        control.className = "ghost-button";
-        control.setAttribute("aria-label", size ? t("Select image {0}", size) : t("Select image"));
-        control.setAttribute("aria-pressed", "false");
-        control.textContent = size;
-        control.prepend(thumbnail);
-        control.addEventListener("click", () => {
-          if (!isCurrentSession(target, generation) || request !== searchGeneration) return;
-          selectedImage = { image: result, provider };
+      if (results.length > 0) {
+        const selected = await pickOne("img", results.map((image, index) => ({
+          id: String(index),
+          title: image.width && image.height ? `${image.width} × ${image.height}` : t("Image {0}", index + 1),
+          thumbnailUrl: image.thumbnail || image.url,
+          value: image,
+        })));
+        if (selected && request === searchGeneration && isCurrentSession(target, generation)) {
+          selectedImage = { image: selected.value as WebImage, provider: "google" };
           artworkFile.value = "";
           artworkURL.value = "";
-          for (const other of imageResults.querySelectorAll("button")) {
-            other.setAttribute("aria-pressed", String(control === other));
-          }
           refreshPreview();
           status.textContent = t("Image selected. Choose Apply image to save it.");
-        });
-        imageResults.append(control);
+        }
       }
-      status.textContent = results.length ? t("{0} images found.", results.length) : t("No images found.");
+      if (!selectedImage) status.textContent = results.length ? t("No image selected.") : t("No images found.");
     } catch (error) {
       if (request === searchGeneration && isCurrentSession(target, generation)) status.textContent = options.error(error);
     } finally {
       if (request === searchGeneration && generation === sessionGeneration) searchButton.disabled = false;
-    }
-  }
-
-  async function applyProviderArtwork(): Promise<void> {
-    const target = options.getGame();
-    if (!target || options.isBusy()) return;
-    const generation = sessionGeneration;
-    const field = artworkField;
-    options.setBusy(true);
-    status.textContent = t("Finding the highest-rated image…");
-    try {
-      await Host.ApplyProviderArtwork(target.id, field);
-      const updated = await Host.GetGame(target.id);
-      if (!updated || !isCurrentSession(target, generation)) return;
-      options.onGameUpdated(updated);
-      renderCurrent();
-      options.markClean("artwork");
-      status.textContent = t("Image applied.");
-    } catch (error) {
-      if (isCurrentSession(target, generation)) status.textContent = options.error(error);
-    } finally {
-      if (generation === sessionGeneration) options.setBusy(false);
     }
   }
 
@@ -222,14 +196,14 @@ export function createArtworkController(options: ArtworkControllerOptions): Artw
     }
     const generation = sessionGeneration;
     const field = artworkField;
+    const coreField = field === "cover" ? "cover_image" : field === "background" ? "background_image" : field === "logo" ? "logo_image" : "icon";
     options.setBusy(true);
     status.textContent = t("Applying image…");
     try {
       if (remote) {
-        if (remote.provider === "google") await Host.ApplyWebImage(target.id, field, remote.image);
-        else await Host.ApplySteamGridImage(target.id, field, remote.image);
+        await Host.ImportGameArtwork(target.id, coreField, remote.image.url);
       } else if (url) {
-        await Host.ApplyWebImage(target.id, field, { url, thumbnail: "", width: 0, height: 0 });
+        await Host.ImportGameArtwork(target.id, coreField, url);
       } else if (file) {
         const encoded = await new Promise<string>((resolve, reject) => {
           const reader = new FileReader();
@@ -238,7 +212,7 @@ export function createArtworkController(options: ArtworkControllerOptions): Artw
           reader.readAsDataURL(file);
         });
         if (generation !== sessionGeneration || !options.isCurrent(target)) return;
-        await Host.SaveGameArtwork(target.id, field, encoded);
+        await Host.SaveGameArtwork(target.id, coreField, encoded);
       }
       const updated = await Host.GetGame(target.id);
       if (!updated || !isCurrentSession(target, generation)) return;
@@ -293,13 +267,11 @@ export function createArtworkController(options: ArtworkControllerOptions): Artw
   artworkFile.addEventListener("change", () => {
     artworkURL.value = "";
     selectedImage = null;
-    for (const control of imageResults.querySelectorAll("button")) control.setAttribute("aria-pressed", "false");
     refreshPreview();
   });
   artworkURL.addEventListener("input", () => {
     artworkFile.value = "";
     selectedImage = null;
-    for (const control of imageResults.querySelectorAll("button")) control.setAttribute("aria-pressed", "false");
     refreshPreview();
   });
   searchButton.addEventListener("click", () => void searchImages());
@@ -320,7 +292,6 @@ export function createArtworkController(options: ArtworkControllerOptions): Artw
       if (isCurrentSession(target, generation)) status.textContent = options.error(error);
     });
   });
-  providerButton.addEventListener("click", () => void applyProviderArtwork());
   form.addEventListener("submit", (event) => void applyArtwork(event));
 
   function reset(): void {
@@ -328,7 +299,6 @@ export function createArtworkController(options: ArtworkControllerOptions): Artw
     searchGeneration++;
     selectedImage = null;
     form.reset();
-    imageResults.replaceChildren();
     searchButton.disabled = false;
     if (previewURL) URL.revokeObjectURL(previewURL);
     previewURL = "";

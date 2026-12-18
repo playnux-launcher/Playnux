@@ -9,12 +9,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/playnux/core/database/repositories/storemeta"
-	"github.com/playnux/core/models"
+	gamemodel "github.com/playnux/core/game"
 )
 
 // ErrNotFound is returned when no record matches the ID.
@@ -23,7 +25,7 @@ var ErrNotFound = errors.New("game not found")
 const gameColumns = `
 	id, game_id, plugin_id, source, name, sorting_name,
 	icon, cover_image, background_image, logo_image, trailer_url,
-	is_installed, install_directory, install_size, executable, arguments_json,
+	is_installed, install_directory, working_directory, install_size, executable, arguments_json,
 	playtime, play_count, last_activity,
 	description, release_date, release_year, version,
 	user_score, critic_score, community_score,
@@ -56,13 +58,13 @@ func gameColumnsFor(alias string) string {
 	return strings.Join(parts, ", ")
 }
 
-func scanGame(row rowScanner) (*models.Game, error) {
-	var game models.Game
+func scanGame(row rowScanner) (*gamemodel.Game, error) {
+	var game gamemodel.Game
 	// Text columns are nullable in SQLite. Databases migrated from earlier
 	// versions get NULL in the new columns, so we use NullString instead of
 	// letting the scan fail.
 	var icon, cover, background, logo, trailer sql.NullString
-	var installDir, executable, arguments sql.NullString
+	var installDir, workingDir, executable, arguments sql.NullString
 	var description, version sql.NullString
 	var installSize, playtime, playCount, releaseYear sql.NullInt64
 	var genres, developers, publishers, tags, categories, features, platforms sql.NullString
@@ -70,7 +72,7 @@ func scanGame(row rowScanner) (*models.Game, error) {
 	err := row.Scan(
 		&game.ID, &game.GameID, &game.PluginID, &game.Source, &game.Name, &game.SortingName,
 		&icon, &cover, &background, &logo, &trailer,
-		&game.IsInstalled, &installDir, &installSize, &executable, &arguments,
+		&game.IsInstalled, &installDir, &workingDir, &installSize, &executable, &arguments,
 		&playtime, &playCount, &game.LastActivity,
 		&description, &game.ReleaseDate, &releaseYear, &version,
 		&game.UserScore, &game.CriticScore, &game.CommunityScore,
@@ -89,6 +91,7 @@ func scanGame(row rowScanner) (*models.Game, error) {
 	game.LogoImage = logo.String
 	game.TrailerURL = trailer.String
 	game.InstallDirectory = installDir.String
+	game.WorkingDirectory = workingDir.String
 	game.InstallSize = uint64(installSize.Int64)
 	game.Executable = executable.String
 	game.Playtime = uint64(playtime.Int64)
@@ -121,7 +124,7 @@ func decodeList(raw string) []string {
 
 // Upsert inserts or updates a list of games in a single atomic transaction.
 // recordStore also writes the store's original snapshot in the same transaction.
-func (r *Repo) Upsert(ctx context.Context, games []*models.Game, recordStore bool) error {
+func (r *Repo) Upsert(ctx context.Context, games []*gamemodel.Game, recordStore bool) error {
 	tx, err := r.conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -132,7 +135,7 @@ func (r *Repo) Upsert(ctx context.Context, games []*models.Game, recordStore boo
 	INSERT INTO games (
 		id, game_id, plugin_id, source, name, sorting_name,
 		icon, cover_image, background_image, logo_image,
-		is_installed, install_directory, install_size,
+		is_installed, install_directory, working_directory, install_size,
 		playtime, play_count, last_activity,
 		description, release_date, release_year, version,
 		user_score, critic_score, community_score,
@@ -144,7 +147,7 @@ func (r *Repo) Upsert(ctx context.Context, games []*models.Game, recordStore boo
 	) VALUES (
 		?, ?, ?, ?, ?, ?,
 		?, ?, ?, ?,
-		?, ?, ?,
+		?, ?, ?, ?,
 		?, ?, ?,
 		?, ?, ?, ?,
 		?, ?, ?,
@@ -162,6 +165,7 @@ func (r *Repo) Upsert(ctx context.Context, games []*models.Game, recordStore boo
 		logo_image = COALESCE(NULLIF(games.logo_image, ''), excluded.logo_image),
 		is_installed = excluded.is_installed,
 		install_directory = excluded.install_directory,
+		working_directory = COALESCE(NULLIF(excluded.working_directory, ''), games.working_directory),
 		install_size = excluded.install_size,
 		playtime = MAX(games.playtime, excluded.playtime),
 		last_activity = CASE
@@ -206,7 +210,7 @@ func (r *Repo) Upsert(ctx context.Context, games []*models.Game, recordStore boo
 		_, err = stmt.ExecContext(ctx,
 			g.ID, g.GameID, g.PluginID, g.Source, g.Name, g.SortingName,
 			g.Icon, g.CoverImage, g.BackgroundImage, g.LogoImage,
-			g.IsInstalled, g.InstallDirectory, g.InstallSize,
+			g.IsInstalled, g.InstallDirectory, g.WorkingDirectory, g.InstallSize,
 			g.Playtime, g.PlayCount, g.LastActivity,
 			g.Description, g.ReleaseDate, g.ReleaseYear, g.Version,
 			g.UserScore, g.CriticScore, g.CommunityScore,
@@ -230,7 +234,7 @@ func (r *Repo) Upsert(ctx context.Context, games []*models.Game, recordStore boo
 }
 
 // Search performs a fast search using the FTS5 virtual table.
-func (r *Repo) Search(ctx context.Context, term string, limit int) ([]*models.Game, error) {
+func (r *Repo) Search(ctx context.Context, term string, limit int) ([]*gamemodel.Game, error) {
 	if limit <= 0 {
 		limit = 100
 	}
@@ -250,7 +254,7 @@ func (r *Repo) Search(ctx context.Context, term string, limit int) ([]*models.Ga
 	}
 	defer rows.Close()
 
-	var result []*models.Game
+	var result []*gamemodel.Game
 	for rows.Next() {
 		game, err := scanGame(rows)
 		if err != nil {
@@ -267,7 +271,7 @@ func (r *Repo) Search(ctx context.Context, term string, limit int) ([]*models.Ga
 
 // List returns the library as shown by the UI. The filter accepts "all",
 // "installed", "favorites", and "recent"; unknown values fall back to "all".
-func (r *Repo) List(ctx context.Context, filter string, limit int) ([]*models.Game, error) {
+func (r *Repo) List(ctx context.Context, filter string, limit int) ([]*gamemodel.Game, error) {
 	if limit <= 0 {
 		limit = 1000
 	}
@@ -294,7 +298,7 @@ func (r *Repo) List(ctx context.Context, filter string, limit int) ([]*models.Ga
 	}
 	defer rows.Close()
 
-	var games []*models.Game
+	var games []*gamemodel.Game
 	for rows.Next() {
 		game, err := scanGame(rows)
 		if err != nil {
@@ -306,7 +310,7 @@ func (r *Repo) List(ctx context.Context, filter string, limit int) ([]*models.Ga
 }
 
 // Get loads all of a game's metadata by its internal ID.
-func (r *Repo) Get(ctx context.Context, id string) (*models.Game, error) {
+func (r *Repo) Get(ctx context.Context, id string) (*gamemodel.Game, error) {
 	query := fmt.Sprintf(`SELECT %s FROM games WHERE id = ?;`, gameColumns)
 	game, err := scanGame(r.conn.QueryRowContext(ctx, query, id))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -350,18 +354,38 @@ func boolToInt(value bool) int {
 // given prefix. It is used when removing a local folder/ROM so no orphaned cards
 // are left in the library.
 func (r *Repo) DeleteByGameIDPrefix(ctx context.Context, source, prefix string) (int64, error) {
-	result, err := r.conn.ExecContext(ctx, `
+	tx, err := r.conn.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `
+DELETE FROM plugin_game_data
+WHERE game_id IN (
+	SELECT id FROM games
+	WHERE source = ? AND substr(game_id, 1, length(?)) = ?
+);`, source, prefix, prefix); err != nil {
+		return 0, fmt.Errorf("remove plugin game data: %w", err)
+	}
+	result, err := tx.ExecContext(ctx, `
 DELETE FROM games
 WHERE source = ? AND substr(game_id, 1, length(?)) = ?;`, source, prefix, prefix)
 	if err != nil {
 		return 0, fmt.Errorf("remove games from %s: %w", source, err)
 	}
-	return result.RowsAffected()
+	count, err := result.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return count, nil
 }
 
 // UpdateMetadata writes only the fields enriched by metadata providers,
 // preserving installation state, progress, and user flags.
-func (r *Repo) UpdateMetadata(ctx context.Context, game *models.Game) error {
+func (r *Repo) UpdateMetadata(ctx context.Context, game *gamemodel.Game) error {
 	if game == nil || game.ID == "" {
 		return fmt.Errorf("invalid game to update metadata")
 	}
@@ -423,10 +447,122 @@ WHERE id = ?;`,
 	return nil
 }
 
+// UpdatePluginFields applies a partial JSON field patch to a game. It accepts
+// every persisted mutable game property while keeping identity and database
+// timestamps under Core control.
+func (r *Repo) UpdatePluginFields(ctx context.Context, gameID string, fields map[string]json.RawMessage) error {
+	columns := make([]string, 0, len(fields)+1)
+	args := make([]any, 0, len(fields)+1)
+	for key, raw := range fields {
+		column, kind, ok := pluginGameField(key)
+		if !ok {
+			return fmt.Errorf("unknown or immutable game field %q", key)
+		}
+		value, err := decodePluginGameField(key, kind, raw)
+		if err != nil {
+			return err
+		}
+		columns = append(columns, column+" = ?")
+		args = append(args, value)
+	}
+	if len(columns) == 0 {
+		return nil
+	}
+	columns = append(columns, "modified = CURRENT_TIMESTAMP")
+	args = append(args, gameID)
+	result, err := r.conn.ExecContext(ctx, "UPDATE games SET "+strings.Join(columns, ", ")+" WHERE id = ?", args...)
+	if err != nil {
+		return fmt.Errorf("update plugin game data: %w", err)
+	}
+	if affected, err := result.RowsAffected(); err == nil && affected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func pluginGameField(key string) (column, kind string, ok bool) {
+	fields := map[string][2]string{
+		"name": {"name", "string"}, "sorting_name": {"sorting_name", "string"},
+		"icon": {"icon", "string"}, "cover_image": {"cover_image", "string"},
+		"background_image": {"background_image", "string"}, "logo_image": {"logo_image", "string"},
+		"trailer_url": {"trailer_url", "string"}, "is_installed": {"is_installed", "bool"},
+		"install_directory": {"install_directory", "string"}, "install_size": {"install_size", "uint"},
+		"executable": {"executable", "string"}, "arguments": {"arguments_json", "json"},
+		"working_directory": {"working_directory", "string"},
+		"playtime":          {"playtime", "uint"}, "play_count": {"play_count", "int"},
+		"last_activity": {"last_activity", "time"}, "description": {"description", "string"},
+		"release_date": {"release_date", "time"}, "release_year": {"release_year", "int"},
+		"version": {"version", "string"}, "user_score": {"user_score", "int"},
+		"critic_score": {"critic_score", "int"}, "community_score": {"community_score", "int"},
+		"hidden": {"hidden", "bool"}, "favorite": {"favorite", "bool"},
+		"is_custom_game": {"is_custom_game", "bool"}, "genres": {"genres_json", "json"},
+		"developers": {"developers_json", "json"}, "publishers": {"publishers_json", "json"},
+		"tags": {"tags_json", "json"}, "categories": {"categories_json", "json"},
+		"features": {"features_json", "json"}, "platforms": {"platforms_json", "json"},
+	}
+	field, ok := fields[key]
+	return field[0], field[1], ok
+}
+
+func decodePluginGameField(key, kind string, raw json.RawMessage) (any, error) {
+	if !json.Valid(raw) {
+		return nil, fmt.Errorf("invalid JSON for game field %q", key)
+	}
+	if string(raw) == "null" {
+		return nil, nil
+	}
+	switch kind {
+	case "string":
+		var value string
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return nil, fmt.Errorf("game field %q must be a string: %w", key, err)
+		}
+		return value, nil
+	case "bool":
+		var value bool
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return nil, fmt.Errorf("game field %q must be a boolean: %w", key, err)
+		}
+		if value {
+			return 1, nil
+		}
+		return 0, nil
+	case "int":
+		var value int64
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return nil, fmt.Errorf("game field %q must be an integer: %w", key, err)
+		}
+		return value, nil
+	case "uint":
+		var value uint64
+		if err := json.Unmarshal(raw, &value); err != nil || value > math.MaxInt64 {
+			return nil, fmt.Errorf("game field %q must be a non-negative SQLite integer", key)
+		}
+		return int64(value), nil
+	case "time":
+		var value string
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return nil, fmt.Errorf("game field %q must be an RFC3339 date string: %w", key, err)
+		}
+		parsed, err := time.Parse(time.RFC3339Nano, value)
+		if err != nil {
+			parsed, err = time.Parse("2006-01-02", value)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("game field %q must be an RFC3339 or YYYY-MM-DD date: %w", key, err)
+		}
+		return parsed.UTC(), nil
+	case "json":
+		return string(raw), nil
+	default:
+		return nil, fmt.Errorf("unsupported game field %q (%s)", key, strconv.Quote(kind))
+	}
+}
+
 // UpdateDetails writes the editable fields from the properties window.
 // Unlike UpdateMetadata, empty fields are cleared on purpose: the user is
 // confirming the form's final state.
-func (r *Repo) UpdateDetails(ctx context.Context, game *models.Game) error {
+func (r *Repo) UpdateDetails(ctx context.Context, game *gamemodel.Game) error {
 	if game == nil || game.ID == "" {
 		return fmt.Errorf("invalid game to update")
 	}

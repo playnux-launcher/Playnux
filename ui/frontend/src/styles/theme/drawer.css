@@ -8,7 +8,7 @@
   top: 0;
   right: 0;
   bottom: 0;
-  width: min(460px, 94vw);
+  width: min(35rem, 48vw, 94vw);
   overflow-y: auto;
   background: var(--panel);
   border-left: 1px solid var(--border);
@@ -19,9 +19,9 @@
 }
 .drawer.is-open .drawer-panel { transform: none; opacity: 1; }
 .drawer-close { position: absolute; top: 12px; right: 12px; z-index: 2; background: color-mix(in srgb, var(--bg) 72%, transparent); }
-.drawer-art { position: relative; height: 230px; overflow: hidden; background: var(--panel-strong); }
+.drawer-art { position: relative; height: clamp(13rem, 30vh, 18rem); overflow: hidden; background: var(--panel-strong); }
 .drawer-art img { width: 100%; height: 100%; object-fit: cover; }
-.drawer-art::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 35%, var(--panel)); }
+.drawer-art::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 28%, color-mix(in srgb, var(--panel) 50%, transparent) 68%, var(--panel)); }
 .drawer-art-fallback {
   position: absolute;
   inset: 0;
@@ -31,10 +31,36 @@
   font-size: 4.375rem;
   font-weight: 700;
 }
-.drawer-body { position: relative; margin-top: -30px; padding: 0 22px 32px; }
-.drawer-body h2 { margin: 9px 0 7px; color: var(--bright); font-size: 1.31rem; font-weight: 300; line-height: 1.22; }
-.drawer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 1.1rem 0; }
+.drawer-body { position: relative; max-width: 52rem; margin: -2rem auto 0; padding: 0 clamp(1rem, 3vw, 2rem) 2rem; }
+.drawer-body > .source-badge { display: inline-flex; margin-bottom: .55rem; }
+.drawer-body h2 { margin: 0 0 1rem; color: var(--bright); font-size: clamp(1.75rem, 3vw, 2.6rem); font-weight: 350; letter-spacing: -.035em; line-height: 1.05; overflow-wrap: anywhere; text-shadow: var(--text-shadow); }
+.drawer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  margin: 0 0 1rem;
+  padding: .55rem .7rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--panel-strong) 86%, transparent);
+  backdrop-filter: blur(8px);
+}
+.drawer-actions .play-button { min-width: 9.375rem; }
+.drawer-actions .installed-note { margin-left: auto; padding-inline: .4rem; color: var(--muted); font-size: var(--font-xs); }
 .installed-note { color: var(--muted); font-size: .6rem; }
-.drawer-body .game-information { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 14px; }
-.drawer-body .game-facts { border-left: 0; border-top: 1px solid var(--border); padding: 14px 0 0; }
+.drawer-body .game-information { grid-template-columns: minmax(0, 1fr); gap: .75rem; margin-top: 0; padding: 0; border: 0; background: transparent; }
+.drawer-body .game-about,
+.drawer-body .game-facts { padding: 1rem 1.15rem; border: 1px solid var(--border-soft); border-radius: var(--radius-sm); background: var(--panel-strong); }
+.drawer-body .game-facts { border-top: 1px solid var(--border-soft); }
+.drawer-body .game-data-group h3 { color: var(--muted-strong); font-size: var(--font-2xs); letter-spacing: .1em; text-transform: uppercase; }
+.drawer-body .game-data-group + .game-data-group { margin-top: .9rem; padding-top: .75rem; }
 .drawer .compatibility-banners { position: static; margin-bottom: 12px; }
+
+@media (max-width: 720px) {
+  .drawer-panel { width: min(35rem, 94vw); }
+  .drawer-art { height: clamp(11rem, 27vh, 15rem); }
+  .drawer-body { padding-inline: 1rem; }
+  .drawer-body h2 { font-size: clamp(1.55rem, 7vw, 2.2rem); }
+  .drawer-actions .installed-note { width: 100%; margin-left: 0; }
+}

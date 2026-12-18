@@ -106,7 +106,7 @@ func main() {
 	preparePlayback(window)
 	markStartup("window created")
 	host.Attach(service, app, window)
-	host.RegisterGameMenu(app)
+	host.RegisterGameMenu(app, core.Plugins())
 
 	// The screen is only known after the GTK loop starts. Reapply the limit on
 	// first load in case the window was created before that.

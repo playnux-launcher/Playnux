@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/playnux/core/catalog"
-	"github.com/playnux/core/pluginapi"
+	"github.com/playnux/core/plugins/api"
 )
 
 func serveTheme(t *testing.T, core *App, path string) *httptest.ResponseRecorder {
@@ -33,14 +33,14 @@ func themeCatalogServer(t *testing.T, archive []byte, manifest pluginapi.Manifes
 	mux.HandleFunc("/registry.json", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(catalog.Registry{
 			SchemaVersion: 1,
-			Entries: []catalog.RegistryEntry{{
+			Entries: []catalog.RegistryEntry{signedCatalogEntry(catalog.RegistryEntry{
 				ID:          manifest.ID,
 				Name:        manifest.Name,
 				Category:    catalog.CategoryTheme,
 				Version:     manifest.Version,
 				DownloadURL: server.URL + "/theme.zip",
 				SHA256:      hex.EncodeToString(digest[:]),
-			}},
+			})},
 		})
 	})
 	mux.HandleFunc("/theme.zip", func(w http.ResponseWriter, r *http.Request) {

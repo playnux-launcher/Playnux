@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS games (
     
     is_installed        INTEGER NOT NULL DEFAULT 0,
     install_directory   TEXT,
+    working_directory  TEXT,
     install_size        INTEGER DEFAULT 0,
     executable          TEXT,
     arguments_json      TEXT DEFAULT '[]',
@@ -102,7 +103,7 @@ CREATE TABLE IF NOT EXISTS store_sessions (
     updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- Local preferences (DRM-free game folders and ROMs, etc.)
+-- Local preferences (including ROM folders)
 CREATE TABLE IF NOT EXISTS settings (
     key         TEXT PRIMARY KEY,
     value       TEXT NOT NULL,
@@ -140,4 +141,18 @@ CREATE TABLE IF NOT EXISTS plugin_data (
     PRIMARY KEY (plugin_id, entity, entity_id, key)
 );
 CREATE INDEX IF NOT EXISTS idx_plugin_data_entity ON plugin_data(entity, entity_id);
+
+-- One Core-owned JSON record per plugin/game. Expiry is controlled by the
+-- Core; plugin code never receives a database handle.
+CREATE TABLE IF NOT EXISTS plugin_game_data (
+    plugin_id  TEXT NOT NULL,
+    game_id    TEXT NOT NULL,
+    data       TEXT NOT NULL DEFAULT '{}',
+    checked_at DATETIME,
+    expires_at DATETIME,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (plugin_id, game_id),
+    FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_plugin_game_data_game ON plugin_game_data(game_id);
 `

@@ -6,6 +6,8 @@
   "Downloading and verifying the update…": "Baixando e verificando a atualização…",
   "Downloads complete": "Downloads concluídos",
   "Downloads complete · {0} failed{1}": "Downloads concluídos · {0} falha{1}",
+  "Downloads finished · {0} of {1}": "Downloads concluídos · {0} de {1}",
+  "Downloads finished · {0} of {1} · {2} failed": "Downloads concluídos · {0} de {1} · {2} falharam",
   "Game notifications ({0})": "Notificações de jogos ({0})",
   "No errors recorded.": "Nenhum erro registrado.",
   "No published releases found. Installed version: {0}.": "Nenhuma versão publicada encontrada. Versão instalada: {0}.",
