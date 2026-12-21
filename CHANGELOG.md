@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1-alpha — Alpha
+
+### Update installation
+
+- Recognize the user-level installation created by `install.sh` so the in-app updater can replace it and preserve the previous binary.
+
 ## 0.4.0-alpha — Alpha
 
 ### Core architecture and APIs
