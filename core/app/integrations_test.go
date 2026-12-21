@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/playnux/core/api/system"
 	"github.com/playnux/core/metadata"
 	"github.com/playnux/core/plugins/api"
 )
@@ -40,36 +41,50 @@ func TestMetadataCredentialsFlowIsPluginDriven(t *testing.T) {
 	defer core.Close()
 	ctx := context.Background()
 
-	settings, err := core.MetadataSettings(ctx)
+	preferences, err := core.GetPreferences(ctx, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sources := settings.Policy.Sources; len(sources) != 2 || sources[0] != "store" || sources[1] != "fake-metadata" {
+	if sources := preferences.Metadata.Sources; len(sources) != 2 || sources[0] != "store" || sources[1] != "fake-metadata" {
 		t.Fatalf("default sources = %v", sources)
 	}
-	if !settings.Policy.Automatic {
+	if !preferences.Metadata.Automatic {
 		t.Fatal("automatic metadata import should be enabled by default")
 	}
-	if settings.SavedKeys["fake-metadata"] || settings.IGDB || settings.SteamGridDB {
-		t.Fatalf("plugin without credentials appeared configured: %+v", settings)
+	if core.MetadataConfigured() {
+		t.Fatal("plugin without credentials appeared configured")
 	}
 
-	if err := core.SaveMetadataPolicy(ctx, MetadataPolicy{Sources: []string{"store", "fake-metadata"}, Mode: metadata.ModeMissing}); err != nil {
+	if _, err := core.AddPreferences(ctx, system.PreferencesPatch{
+		Metadata: &system.MetadataPreferencesPatch{
+			Sources: preferencePtr([]string{"store", "fake-metadata"}),
+			Mode:    preferencePtr(metadata.ModeMissing),
+		},
+	}); err != nil {
 		t.Fatalf("policy with a registered plugin was refused: %v", err)
 	}
-	if err := core.SaveMetadataPolicy(ctx, MetadataPolicy{Sources: []string{"unknown"}, Mode: metadata.ModeMissing}); err == nil {
+	if _, err := core.AddPreferences(ctx, system.PreferencesPatch{
+		Metadata: &system.MetadataPreferencesPatch{Sources: preferencePtr([]string{"unknown"})},
+	}); err == nil {
 		t.Fatal("a policy with an unknown source should fail")
+	}
+
+	// A patch that changes only Automatic preserves the stored sources.
+	preferences, err = core.AddPreferences(ctx, system.PreferencesPatch{
+		Metadata: &system.MetadataPreferencesPatch{Automatic: preferencePtr(false)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preferences.Metadata.Automatic || len(preferences.Metadata.Sources) != 2 || preferences.Metadata.Mode != metadata.ModeMissing {
+		t.Fatalf("partial metadata patch = %+v", preferences.Metadata)
 	}
 
 	if err := core.SetMetadataCredentials(ctx, "fake-metadata", "", "secret"); err != nil {
 		t.Fatal(err)
 	}
-	settings, err = core.MetadataSettings(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !settings.SavedKeys["fake-metadata"] || !settings.IGDB {
-		t.Fatalf("saved credential did not show up in the settings: %+v", settings)
+	if !core.MetadataConfigured() {
+		t.Fatal("saved credential did not configure the metadata plugin")
 	}
 
 	if err := core.SetMetadataCredentials(ctx, "fake-metadata", "client", ""); err == nil {
@@ -82,11 +97,7 @@ func TestMetadataCredentialsFlowIsPluginDriven(t *testing.T) {
 	if err := core.SetMetadataCredentials(ctx, "fake-metadata", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	settings, err = core.MetadataSettings(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if settings.SavedKeys["fake-metadata"] || settings.IGDB {
-		t.Fatalf("removed credential still appeared configured: %+v", settings)
+	if core.MetadataConfigured() {
+		t.Fatal("removed credential still appeared configured")
 	}
 }

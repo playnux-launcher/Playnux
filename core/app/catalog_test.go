@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/playnux/core/api/system"
 	"github.com/playnux/core/catalog"
 	"github.com/playnux/core/plugins/api"
 )
@@ -124,7 +125,7 @@ func TestPluginCatalogInstallsAndRemovesVerifiedPackage(t *testing.T) {
 	core.catalogClient = server.Client()
 	ctx := context.Background()
 
-	list, err := core.PluginCatalog(ctx)
+	list, err := core.GetPluginCatalog(ctx)
 	if err != nil {
 		t.Fatalf("PluginCatalog: %v", err)
 	}
@@ -132,7 +133,7 @@ func TestPluginCatalogInstallsAndRemovesVerifiedPackage(t *testing.T) {
 		t.Fatalf("initial catalog = %+v", list)
 	}
 
-	if err := core.InstallPlugin(ctx, "demo-store"); err != nil {
+	if err := core.InstallPlugin(ctx, PluginInstallRequest{Origin: system.PluginOriginCatalog, ID: "demo-store"}); err != nil {
 		t.Fatalf("InstallPlugin: %v", err)
 	}
 	installed, err := os.ReadFile(filepath.Join(pluginDir, "demo-store", "plugin.json"))
@@ -143,7 +144,7 @@ func TestPluginCatalogInstallsAndRemovesVerifiedPackage(t *testing.T) {
 		t.Fatalf("unexpected plugin.json: %s", installed)
 	}
 
-	list, err = core.PluginCatalog(ctx)
+	list, err = core.GetPluginCatalog(ctx)
 	if err != nil {
 		t.Fatalf("PluginCatalog after install: %v", err)
 	}
@@ -173,8 +174,8 @@ func TestInstallPluginPackageFromDisk(t *testing.T) {
 
 	t.Setenv("PLAYNUX_PLUGIN_DIR", pluginDir)
 	core := newCatalogApp(t, pluginDir)
-	if err := core.InstallPluginPackage(context.Background(), packagePath); err != nil {
-		t.Fatalf("InstallPluginPackage: %v", err)
+	if err := core.InstallPlugin(context.Background(), PluginInstallRequest{Origin: system.PluginOriginPackage, Path: packagePath}); err != nil {
+		t.Fatalf("InstallPlugin package: %v", err)
 	}
 	installed, err := os.ReadFile(filepath.Join(pluginDir, "local-store", "plugin.json"))
 	if err != nil {
@@ -199,12 +200,31 @@ func TestPluginCatalogRejectsPackageWithWrongID(t *testing.T) {
 	core := newCatalogApp(t, pluginDir)
 	core.catalogClient = server.Client()
 
-	err := core.InstallPlugin(context.Background(), "demo-store")
+	err := core.InstallPlugin(context.Background(), PluginInstallRequest{Origin: system.PluginOriginCatalog, ID: "demo-store"})
 	if err == nil || !strings.Contains(err.Error(), "declares plugin") {
 		t.Fatalf("package with a swapped id = %v", err)
 	}
 	if _, statErr := os.Stat(filepath.Join(pluginDir, "demo-store")); !os.IsNotExist(statErr) {
 		t.Fatalf("invalid install left files behind: %v", statErr)
+	}
+}
+
+func TestInstallPluginRequiresValidOrigin(t *testing.T) {
+	pluginDir := t.TempDir()
+	t.Setenv("PLAYNUX_PLUGIN_DIR", pluginDir)
+	core := newCatalogApp(t, pluginDir)
+	ctx := context.Background()
+	if err := core.InstallPlugin(ctx, PluginInstallRequest{}); err == nil {
+		t.Fatal("missing origin should fail")
+	}
+	if err := core.InstallPlugin(ctx, PluginInstallRequest{Origin: system.PluginOriginCatalog}); err == nil {
+		t.Fatal("catalog install without ID should fail")
+	}
+	if err := core.InstallPlugin(ctx, PluginInstallRequest{Origin: system.PluginOriginPackage}); err == nil {
+		t.Fatal("package install without path should fail")
+	}
+	if err := core.InstallPlugin(ctx, PluginInstallRequest{Origin: "other", ID: "demo-store"}); err == nil {
+		t.Fatal("unknown origin should fail")
 	}
 }
 
@@ -267,7 +287,7 @@ func installThemePackage(t *testing.T, core *App, archive []byte) error {
 	if err := os.WriteFile(packagePath, archive, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return core.InstallPluginPackage(context.Background(), packagePath)
+	return core.InstallPlugin(context.Background(), PluginInstallRequest{Origin: system.PluginOriginPackage, Path: packagePath})
 }
 
 func TestThemePackageInstallsNextToPlugins(t *testing.T) {

@@ -14,6 +14,11 @@ import (
 // PluginSettings hands the UI the manifest schema and the Core's saved values.
 // Secret fields never return their values, only whether one is stored.
 type PluginSettings = system.PluginSettings
+type PluginSettingsUpdate = system.PluginSettingsUpdate
+type PluginInfo = system.PluginInfo
+type PluginStatus = system.PluginStatus
+type PluginInstallRequest = system.PluginInstallRequest
+type Notification = system.Notification
 
 func (c *App) pluginSettingsService() coreplugins.Settings {
 	return coreplugins.Settings{Registry: c.plugins, Store: c.db}
@@ -22,7 +27,7 @@ func (c *App) pluginSettingsService() coreplugins.Settings {
 // Plugins lists registered manifests for the UI and theme API.
 func (c *App) Plugins() []pluginapi.Manifest { return c.plugins.Manifests() }
 
-func (c *App) PluginSettings(ctx context.Context, id string) (PluginSettings, error) {
+func (c *App) GetPluginSettings(ctx context.Context, id string) (PluginSettings, error) {
 	c.metadataMu.Lock()
 	configured := c.configured[id]
 	c.metadataMu.Unlock()
@@ -33,14 +38,16 @@ func (c *App) PluginSettings(ctx context.Context, id string) (PluginSettings, er
 	return PluginSettings{Plugin: result.Plugin, Values: result.Values, Saved: result.Saved, Configured: result.Configured}, nil
 }
 
-func (c *App) SavePluginSettings(ctx context.Context, id string, values map[string]string) error {
+// AddPluginSettings merges values and explicitly removes the listed keys,
+// then reloads plugins (and resynchronizes stores) like a fresh configuration.
+func (c *App) AddPluginSettings(ctx context.Context, id string, update PluginSettingsUpdate) error {
 	registered, ok := c.plugins.Get(id)
 	if !ok {
 		return fmt.Errorf("unknown plugin")
 	}
 	storePlugin := registered.Manifest().Kind == pluginapi.KindStore
 	c.metadataMu.Lock()
-	err := c.pluginSettingsService().Save(ctx, id, values,
+	err := c.pluginSettingsService().Add(ctx, id, update.Values, update.Remove,
 		func() { c.pluginFailures().Clear(id) },
 		func() error { return c.loadPlugins(ctx) },
 	)
@@ -56,18 +63,12 @@ func (c *App) SavePluginSettings(ctx context.Context, id string, values map[stri
 	return nil
 }
 
-func (c *App) ClearPluginSettings(ctx context.Context, id string) error {
-	c.metadataMu.Lock()
-	defer c.metadataMu.Unlock()
-	return c.pluginSettingsService().Clear(ctx, id, func() error { return c.loadPlugins(ctx) })
-}
-
-// RunPluginAction is the single namespaced dispatcher for plugin actions. The
+// Run is the single namespaced dispatcher for plugin actions. The
 // action ID must be "<pluginID>.<action>", declared in that plugin's manifest.
 // Plugin/search actions call the plugin ActionHandler; login and detect_account
 // call the Core-owned generic account operations. args and the result are
 // structured JSON.
-func (c *App) RunPluginAction(ctx context.Context, actionID string, args json.RawMessage) (json.RawMessage, error) {
+func (c *App) Run(ctx context.Context, actionID string, args json.RawMessage) (json.RawMessage, error) {
 	actionID = strings.TrimSpace(actionID)
 	pluginID := ""
 	for _, candidate := range c.plugins.All() {
@@ -107,6 +108,75 @@ func (c *App) RunPluginAction(ctx context.Context, actionID string, args json.Ra
 			return nil, err
 		}
 		return json.Marshal(map[string]string{"account_id": accountID})
+	case "import_installed":
+		games, err := c.ImportInstalled(ctx, pluginID)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]any{"connected": true, "games": len(games)})
+	case "connect_account":
+		var input struct {
+			AccountID string `json:"account_id"`
+		}
+		if err := json.Unmarshal(args, &input); err != nil {
+			return nil, fmt.Errorf("plugin action %q: invalid arguments: %w", actionID, err)
+		}
+		games, err := c.ConnectAccount(ctx, pluginID, input.AccountID)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]any{"connected": true, "games": len(games)})
+	case "configure_account":
+		var input struct {
+			AccountID string `json:"account_id"`
+			APIKey    string `json:"api_key"`
+			ClearKey  bool   `json:"clear_key"`
+		}
+		if err := json.Unmarshal(args, &input); err != nil {
+			return nil, fmt.Errorf("plugin action %q: invalid arguments: %w", actionID, err)
+		}
+		if err := c.ConfigureAccount(ctx, pluginID, input.AccountID, input.APIKey, input.ClearKey); err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]any{"configured": true})
+	case "metadata_credentials":
+		var input struct {
+			ClientID string `json:"client_id"`
+			APIKey   string `json:"api_key"`
+		}
+		if err := json.Unmarshal(args, &input); err != nil {
+			return nil, fmt.Errorf("plugin action %q: invalid arguments: %w", actionID, err)
+		}
+		if err := c.SetMetadataCredentials(ctx, pluginID, input.ClientID, input.APIKey); err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]any{"configured": true})
+	case "pick_artwork":
+		var input struct {
+			GameID string `json:"game_id"`
+			Field  string `json:"field"`
+			Query  string `json:"query"`
+		}
+		if err := json.Unmarshal(args, &input); err != nil {
+			return nil, fmt.Errorf("plugin action %q: invalid arguments: %w", actionID, err)
+		}
+		if err := c.PickPluginArtwork(ctx, pluginID, input.GameID, input.Field, input.Query); err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]any{"status": "applied"})
+	case "search_images":
+		var input struct {
+			Query       string `json:"query"`
+			Transparent bool   `json:"transparent"`
+		}
+		if err := json.Unmarshal(args, &input); err != nil {
+			return nil, fmt.Errorf("plugin action %q: invalid arguments: %w", actionID, err)
+		}
+		images, err := c.searchImages(ctx, input.Query, input.Transparent)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(images)
 	case "plugin", "search":
 	default:
 		return nil, fmt.Errorf("unknown plugin action %q for plugin %q", actionID, pluginID)
@@ -156,11 +226,20 @@ type CatalogItem = system.CatalogItem
 type PluginCatalog = system.PluginCatalog
 
 func (c *App) pluginCatalogService() coreplugins.CatalogService {
-	return coreplugins.CatalogService{Data: c.db, HTTP: c.catalogClient, ThemeDir: ThemesDir, Keys: c.catalogSigningKeys}
+	return coreplugins.CatalogService{Data: c.db, HTTP: c.catalogClient, ThemeDir: ThemesDir, Keys: c.catalogSigningKeys, IsBuiltin: c.isBuiltinPlugin}
+}
+
+// isBuiltinPlugin uses the composition-root classification established while
+// the Core is created. Providers included alongside the external-plugin list
+// are built into the host; external plugins cannot claim built-in status by
+// implementing one of the same capability interfaces.
+func (c *App) isBuiltinPlugin(id string) bool {
+	_, ok := c.builtinPlugins[id]
+	return ok
 }
 
 // PluginCatalog exposes the merged registry/install state to the UI.
-func (c *App) PluginCatalog(ctx context.Context) (PluginCatalog, error) {
+func (c *App) GetPluginCatalog(ctx context.Context) (PluginCatalog, error) {
 	catalog, err := c.pluginCatalogService().List(ctx)
 	if err != nil {
 		return PluginCatalog{}, err
@@ -170,23 +249,47 @@ func (c *App) PluginCatalog(ctx context.Context) (PluginCatalog, error) {
 		result.Items = append(result.Items, CatalogItem{ID: item.ID, Name: item.Name, Category: item.Category,
 			Description: item.Description, ReadmeURL: item.ReadmeURL, Author: item.Author, Repository: item.Repository, Homepage: item.Homepage,
 			Icon: item.Icon, Updated: item.Updated, Version: item.Version, Installed: item.Installed,
-			InstalledVersion: item.InstalledVersion, UpdateAvailable: item.UpdateAvailable,
+			InstalledVersion: item.InstalledVersion, InstalledAPIVersion: item.InstalledAPIVersion,
+			InstalledAPIMinorVersion: item.InstalledAPIMinorVersion,
+			Incompatible:             item.Incompatible, UpdateAvailable: item.UpdateAvailable,
 			ReviewStatus: item.ReviewStatus, ReviewVersion: item.ReviewVersion})
 	}
+	c.catalogWarningMu.Lock()
+	c.catalogWarning = result.Warning
+	c.catalogWarningMu.Unlock()
 	return result, nil
 }
 
-func (c *App) PluginReadme(ctx context.Context, id string) (system.PluginReadme, error) {
+func (c *App) GetPluginReadme(ctx context.Context, id string) (system.PluginReadme, error) {
 	readme, err := c.pluginCatalogService().Readme(ctx, id)
 	return system.PluginReadme{Markdown: readme.Markdown, BaseURL: readme.BaseURL}, err
 }
 
-func (c *App) InstallPlugin(ctx context.Context, id string) error {
-	return c.pluginCatalogService().Install(ctx, id)
-}
-
-func (c *App) InstallPluginPackage(_ context.Context, source string) error {
-	return c.pluginCatalogService().InstallPackage(source)
+// InstallPlugin installs from an explicit origin: a verified catalog entry or
+// a local .zip package.
+func (c *App) InstallPlugin(ctx context.Context, request system.PluginInstallRequest) error {
+	switch strings.TrimSpace(request.Origin) {
+	case system.PluginOriginCatalog:
+		id := strings.TrimSpace(request.ID)
+		if id == "" {
+			return fmt.Errorf("plugin id is required for catalog install")
+		}
+		if err := c.pluginCatalogService().Install(ctx, id); err != nil {
+			return err
+		}
+		// A fresh package replaces the old install and clears the stale failure
+		// from the previous version. The new .so loads on the next launch.
+		c.pluginFailures().Clear(id)
+		return nil
+	case system.PluginOriginPackage:
+		source := strings.TrimSpace(request.Path)
+		if source == "" {
+			return fmt.Errorf("plugin package path is required")
+		}
+		return c.pluginCatalogService().InstallPackage(source)
+	default:
+		return fmt.Errorf("unknown plugin install origin %q", request.Origin)
+	}
 }
 
 func (c *App) RemovePlugin(ctx context.Context, id string) error {
@@ -213,14 +316,26 @@ func (c *App) gameDataClient(callerID string) pluginapi.GameDataAPI {
 }
 
 func (c *App) injectGameDataAPI(id, name string, plugin pluginapi.Plugin) {
-	consumer, ok := plugin.(pluginapi.GameDataAPIConsumer)
-	if !ok {
-		return
+	if consumer, ok := plugin.(pluginapi.PluginDataAPIConsumer); ok {
+		pluginValue(c, id, name, func() struct{} {
+			consumer.SetPluginDataAPI(c.pluginDataClient(id))
+			return struct{}{}
+		})
 	}
-	pluginValue(c, id, name, func() struct{} {
-		consumer.SetGameDataAPI(c.gameDataClient(id))
-		return struct{}{}
-	})
+	if consumer, ok := plugin.(pluginapi.GameLibraryAPIConsumer); ok {
+		if registered, exists := c.providers[id]; exists && registered != nil {
+			pluginValue(c, id, name, func() struct{} {
+				consumer.SetGameLibraryAPI(c.gameLibraryClient(id))
+				return struct{}{}
+			})
+		}
+	}
+	if consumer, ok := plugin.(pluginapi.GameDataAPIConsumer); ok {
+		pluginValue(c, id, name, func() struct{} {
+			consumer.SetGameDataAPI(c.gameDataClient(id))
+			return struct{}{}
+		})
+	}
 }
 
 func (api *pluginGameDataClient) AddGameData(ctx context.Context, gameID string, update pluginapi.GameDataUpdate) (pluginapi.GameData, error) {
@@ -270,11 +385,19 @@ func (c *App) GetGameData(ctx context.Context, gameID string, namespace ...strin
 // UI and plugin pages use this same persistence path as plugins instead of
 // maintaining a separate game-property writer. JSON null resets a field.
 func (c *App) AddGameData(ctx context.Context, gameID string, update pluginapi.GameDataUpdate) (pluginapi.GameData, error) {
-	return c.pluginDataService().Add(ctx, "", gameID, update, c.updatePluginGameFields)
+	return c.pluginDataService().Add(ctx, "", gameID, update, c.updateSystemGameFields)
 }
 
 func (c *App) addGameData(ctx context.Context, callerID, gameID string, update pluginapi.GameDataUpdate) (pluginapi.GameData, error) {
 	return c.pluginDataService().Add(ctx, callerID, gameID, update, c.updatePluginGameFields)
+}
+
+func (c *App) updateSystemGameFields(ctx context.Context, gameID string, fields map[string]json.RawMessage) error {
+	normalized, err := normalizeGameDataFields(fields)
+	if err != nil {
+		return err
+	}
+	return c.db.UpdateGameDataFields(ctx, gameID, normalized)
 }
 
 func (c *App) updatePluginGameFields(ctx context.Context, gameID string, fields map[string]json.RawMessage) error {
@@ -398,19 +521,138 @@ func (c *App) disablePlugin(id, name string, cause error) {
 	c.pluginFailures().Record(id, name, cause)
 }
 
-func (c *App) EnablePlugin(ctx context.Context, id string) error {
-	c.metadataMu.Lock()
-	defer c.metadataMu.Unlock()
-	_, exists := c.plugins.Get(id)
-	return c.pluginFailures().Enable(id, exists, func() error { return c.loadPlugins(ctx) })
-}
-
 func (c *App) pluginDisabled(id string) (PluginFailure, bool) {
 	return c.pluginFailures().Get(id)
 }
 
 func (c *App) PluginFailures() []PluginFailure {
 	return c.pluginFailures().List()
+}
+
+// SetPluginEnabled enables (clearing a failure and reloading) or explicitly
+// disables one plugin without removing it from disk.
+func (c *App) SetPluginEnabled(ctx context.Context, id string, enabled bool) error {
+	c.metadataMu.Lock()
+	defer c.metadataMu.Unlock()
+	if c.isBuiltinPlugin(id) {
+		return fmt.Errorf("plugin %q is built into Playnux and cannot be disabled or re-enabled", id)
+	}
+	if !enabled {
+		registered, ok := c.plugins.Get(id)
+		if !ok {
+			return fmt.Errorf("unknown plugin")
+		}
+		c.pluginFailures().Record(id, registered.Manifest().Name, fmt.Errorf("disabled by user"))
+		return nil
+	}
+	_, exists := c.plugins.Get(id)
+	return c.pluginFailures().Enable(id, exists, func() error { return c.loadPlugins(ctx) })
+}
+
+// GetPluginStatus reports one plugin's installed, loaded, enabled and failure
+// state without exposing secrets.
+func (c *App) GetPluginStatus(_ context.Context, id string) (PluginStatus, error) {
+	if !coreplugins.ValidID(id) {
+		return PluginStatus{}, fmt.Errorf("invalid plugin id: %q", id)
+	}
+	status := PluginStatus{ID: id, Enabled: true}
+	if _, loaded := c.plugins.Get(id); loaded {
+		status.Loaded = true
+		status.Installed = true
+	}
+	if c.pluginCatalogService().Installed(id) {
+		status.Installed = true
+	}
+	if failure, disabled := c.pluginDisabled(id); disabled {
+		status.Enabled = false
+		copyFailure := failure
+		status.Failure = &copyFailure
+	}
+	c.metadataMu.Lock()
+	status.Configured = c.configured[id]
+	c.metadataMu.Unlock()
+	if !status.Loaded && !status.Installed && status.Failure == nil {
+		return PluginStatus{}, fmt.Errorf("unknown plugin %q", id)
+	}
+	return status, nil
+}
+
+// GetNotifications consolidates plugin failures and the latest catalog warning.
+func (c *App) GetNotifications(_ context.Context) ([]Notification, error) {
+	failures := c.pluginFailures().List()
+	result := make([]Notification, 0, len(failures)+1)
+	for _, failure := range failures {
+		result = append(result, Notification{
+			ID: "plugin:" + failure.PluginID, Kind: "plugin_failure",
+			PluginID: failure.PluginID, Name: failure.Name,
+			Message: failure.Message, CanEnable: failure.CanEnable,
+		})
+	}
+	c.catalogWarningMu.Lock()
+	warning := c.catalogWarning
+	c.catalogWarningMu.Unlock()
+	if warning != "" {
+		result = append(result, Notification{ID: "catalog", Kind: "catalog", Name: "Catalog", Message: warning})
+	}
+	return result, nil
+}
+
+// GetPlugins returns loaded plugins, source details and themes. An empty kind
+// lists everything; a known kind filters the result.
+func (c *App) GetPlugins(ctx context.Context, kind string) ([]PluginInfo, error) {
+	kind = strings.TrimSpace(kind)
+	if kind != "" && !pluginapi.Kind(kind).Valid() {
+		return nil, fmt.Errorf("unknown plugin kind %q", kind)
+	}
+	result := []PluginInfo{}
+	if kind != string(pluginapi.KindTheme) {
+		stores := c.storeInfos(ctx)
+		storeByID := make(map[string]StoreInfo, len(stores))
+		for _, store := range stores {
+			storeByID[store.ID] = store
+		}
+		c.metadataMu.Lock()
+		configured := make(map[string]bool, len(c.configured))
+		for id, value := range c.configured {
+			configured[id] = value
+		}
+		c.metadataMu.Unlock()
+		for _, manifest := range c.plugins.Manifests() {
+			if kind != "" && string(manifest.Kind) != kind {
+				continue
+			}
+			_, disabled := c.pluginDisabled(manifest.ID)
+			info := PluginInfo{Manifest: manifest, Installed: true, Loaded: true,
+				Builtin: c.isBuiltinPlugin(manifest.ID),
+				Enabled: !disabled, Configured: configured[manifest.ID]}
+			if manifest.Kind == pluginapi.KindStore {
+				if store, ok := storeByID[manifest.ID]; ok {
+					copyStore := store
+					info.Store = &copyStore
+				}
+			}
+			result = append(result, info)
+		}
+	}
+	if kind == "" || kind == string(pluginapi.KindTheme) {
+		themes, err := c.Themes(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, theme := range themes {
+			item := theme
+			result = append(result, PluginInfo{
+				Manifest: pluginapi.Manifest{
+					APIVersion: pluginapi.SupportedAPIVersion,
+					ID:         theme.ID, Name: theme.Name, Version: theme.Version,
+					Description: theme.Description, Kind: pluginapi.KindTheme,
+				},
+				Installed: !theme.Builtin, Loaded: !theme.Builtin,
+				Enabled: true, Configured: true, Builtin: theme.Builtin, Theme: &item,
+			})
+		}
+	}
+	return result, nil
 }
 
 func pluginCall[T any](c *App, id, name string, call func() (T, error)) (result T, err error) {
@@ -437,6 +679,9 @@ func (c *App) loadPlugins(ctx context.Context) error {
 			},
 			InjectGameData: c.injectGameDataAPI,
 			InjectArtwork:  c.injectArtworkAPI,
+			OnLoadError: func(id, name string, err error) {
+				c.disablePlugin(id, name, err)
+			},
 		},
 	}).Load(ctx)
 	if err != nil {

@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
+	"github.com/playnux/core/api/system"
 	"github.com/playnux/core/plugins/api"
 )
 
@@ -36,7 +38,9 @@ func installThemeFixtureWithSurface(t *testing.T, id, name, surface string) {
 	}
 }
 
-func TestUISettingsRoundTrip(t *testing.T) {
+func preferencePtr[T any](value T) *T { return &value }
+
+func TestPreferencesRoundTripAndPartialUpdate(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	core, err := NewWithProviders(":memory:", nil, nil)
 	if err != nil {
@@ -45,24 +49,57 @@ func TestUISettingsRoundTrip(t *testing.T) {
 	defer core.Close()
 	ctx := context.Background()
 
-	defaults, err := core.UISettings(ctx)
+	defaults, err := core.GetPreferences(ctx, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if defaults.Theme != ThemePlayniteDark || !defaults.Transitions || !defaults.GPUAcceleration {
+	if defaults.Appearance.Theme != ThemePlayniteDark || !defaults.Appearance.Transitions || !defaults.Appearance.GPUAcceleration {
 		t.Fatalf("unexpected defaults: %+v", defaults)
 	}
-
-	want := UISettings{Theme: ThemePlayniteDark, ViewMode: "grid", FontScale: 137, GPUAcceleration: false, Transitions: false}
-	if err := core.SaveUISettings(ctx, want); err != nil {
-		t.Fatal(err)
+	if defaults.Theme != nil {
+		t.Fatalf("theme preferences should be omitted without a theme id: %+v", defaults.Theme)
 	}
-	got, err := core.UISettings(ctx)
+	if defaults.General.Language != "" || defaults.Onboarding.Completed {
+		t.Fatalf("unexpected initial general/onboarding: %+v", defaults)
+	}
+
+	updated, err := core.AddPreferences(ctx, system.PreferencesPatch{
+		General: &system.GeneralPreferencesPatch{Language: preferencePtr("pt-BR")},
+		Appearance: &system.AppearancePreferencesPatch{
+			Theme:           preferencePtr(ThemePlayniteDark),
+			ViewMode:        preferencePtr("grid"),
+			FontScale:       preferencePtr(137),
+			GPUAcceleration: preferencePtr(false),
+			Transitions:     preferencePtr(false),
+		},
+		Library:    &system.LibraryPreferencesPatch{Unify: preferencePtr(true), Priority: preferencePtr([]string{"steam", "gog"})},
+		Metadata:   &system.MetadataPreferencesPatch{Automatic: preferencePtr(false), Sources: preferencePtr([]string{"store"}), Mode: preferencePtr("missing")},
+		Onboarding: &system.OnboardingPreferencesPatch{Completed: preferencePtr(true)},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != want {
-		t.Fatalf("settings = %+v, want %+v", got, want)
+	if updated.General.Language != "pt-BR" || updated.Appearance.ViewMode != "grid" || updated.Appearance.FontScale != 137 ||
+		updated.Appearance.GPUAcceleration || updated.Appearance.Transitions ||
+		!updated.Library.Unify || len(updated.Library.Priority) < 2 || updated.Library.Priority[0] != "steam" || updated.Library.Priority[1] != "gog" ||
+		updated.Metadata.Automatic || updated.Metadata.Mode != "missing" || !updated.Onboarding.Completed {
+		t.Fatalf("updated preferences = %+v", updated)
+	}
+
+	partial, err := core.AddPreferences(ctx, system.PreferencesPatch{
+		Appearance: &system.AppearancePreferencesPatch{FontScale: preferencePtr(111)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if partial.Appearance.FontScale != 111 || partial.Appearance.ViewMode != "grid" ||
+		partial.Appearance.Theme != ThemePlayniteDark || partial.Appearance.GPUAcceleration || partial.Appearance.Transitions {
+		t.Fatalf("appearance was not preserved: %+v", partial.Appearance)
+	}
+	if partial.General.Language != "pt-BR" || !partial.Library.Unify || len(partial.Library.Priority) < 2 ||
+		partial.Library.Priority[0] != "steam" || partial.Library.Priority[1] != "gog" ||
+		partial.Metadata.Automatic || !partial.Onboarding.Completed {
+		t.Fatalf("omitted groups were not preserved: %+v", partial)
 	}
 }
 
@@ -76,7 +113,7 @@ func TestUISettingsClampsUnknownValues(t *testing.T) {
 	}
 }
 
-func TestUISettingsSelectsInstalledTheme(t *testing.T) {
+func TestPreferencesSelectsInstalledTheme(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	core, err := NewWithProviders(":memory:", nil, nil)
 	if err != nil {
@@ -100,17 +137,18 @@ func TestUISettingsSelectsInstalledTheme(t *testing.T) {
 		t.Fatal("installed theme has no stylesheet URL")
 	}
 
-	settings := DefaultUISettings()
-	settings.Theme = themes[1].ID
-	if err := core.SaveUISettings(ctx, settings); err != nil {
+	selected := themes[1].ID
+	if _, err := core.AddPreferences(ctx, system.PreferencesPatch{
+		Appearance: &system.AppearancePreferencesPatch{Theme: preferencePtr(selected)},
+	}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := core.UISettings(ctx)
+	got, err := core.GetPreferences(ctx, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Theme != settings.Theme {
-		t.Fatalf("theme = %q, want %q", got.Theme, settings.Theme)
+	if got.Appearance.Theme != selected {
+		t.Fatalf("theme = %q, want %q", got.Appearance.Theme, selected)
 	}
 
 	themesDir, err := ThemesDir()
@@ -120,16 +158,16 @@ func TestUISettingsSelectsInstalledTheme(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(themesDir, "steam")); err != nil {
 		t.Fatal(err)
 	}
-	got, err = core.UISettings(ctx)
+	got, err = core.GetPreferences(ctx, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Theme != ThemePlayniteDark {
-		t.Fatalf("theme = %q, expected the builtin theme after removal", got.Theme)
+	if got.Appearance.Theme != ThemePlayniteDark {
+		t.Fatalf("theme = %q, expected the builtin theme after removal", got.Appearance.Theme)
 	}
 }
 
-func TestUISettingsSeparatesBigPictureTheme(t *testing.T) {
+func TestPreferencesValidatesBigPictureTheme(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	core, err := NewWithProviders(":memory:", nil, nil)
 	if err != nil {
@@ -140,23 +178,28 @@ func TestUISettingsSeparatesBigPictureTheme(t *testing.T) {
 	installThemeFixture(t, "steam", "Steam")
 	installThemeFixtureWithSurface(t, "cinema", "Cinema", "big-picture")
 
-	settings := DefaultUISettings()
-	settings.Theme = ThemePluginPrefix + "steam"
-	settings.BigPictureTheme = ThemePluginPrefix + "steam"
-	if err := core.SaveUISettings(ctx, settings); err == nil {
+	libraryTheme := ThemePluginPrefix + "steam"
+	if _, err := core.AddPreferences(ctx, system.PreferencesPatch{
+		Appearance: &system.AppearancePreferencesPatch{
+			Theme:           preferencePtr(libraryTheme),
+			BigPictureTheme: preferencePtr(libraryTheme),
+		},
+	}); err == nil {
 		t.Fatal("a library-only theme must not restyle Big Picture")
 	}
 
-	settings.BigPictureTheme = ThemePluginPrefix + "cinema"
-	if err := core.SaveUISettings(ctx, settings); err != nil {
-		t.Fatal(err)
-	}
-	got, err := core.UISettings(ctx)
+	bigPictureTheme := ThemePluginPrefix + "cinema"
+	updated, err := core.AddPreferences(ctx, system.PreferencesPatch{
+		Appearance: &system.AppearancePreferencesPatch{
+			Theme:           preferencePtr(libraryTheme),
+			BigPictureTheme: preferencePtr(bigPictureTheme),
+		},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Theme != settings.Theme || got.BigPictureTheme != settings.BigPictureTheme {
-		t.Fatalf("settings = %+v", got)
+	if updated.Appearance.Theme != libraryTheme || updated.Appearance.BigPictureTheme != bigPictureTheme {
+		t.Fatalf("appearance = %+v", updated.Appearance)
 	}
 
 	themesDir, err := ThemesDir()
@@ -166,33 +209,44 @@ func TestUISettingsSeparatesBigPictureTheme(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(themesDir, "cinema")); err != nil {
 		t.Fatal(err)
 	}
-	got, err = core.UISettings(ctx)
+	got, err := core.GetPreferences(ctx, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.BigPictureTheme != "" {
-		t.Fatalf("big picture theme = %q, expected it to follow the library after removal", got.BigPictureTheme)
+	if got.Appearance.BigPictureTheme != "" {
+		t.Fatalf("big picture theme = %q, expected it to follow the library after removal", got.Appearance.BigPictureTheme)
 	}
-	if got.Theme != settings.Theme {
-		t.Fatalf("library theme = %q, expected it to stay", got.Theme)
+	if got.Appearance.Theme != libraryTheme {
+		t.Fatalf("library theme = %q, expected it to stay", got.Appearance.Theme)
 	}
 }
 
-func TestSaveUISettingsRejectsMissingTheme(t *testing.T) {
+func TestPreferencesValidatesGroupsBeforeWriting(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	core, err := NewWithProviders(":memory:", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer core.Close()
-	settings := DefaultUISettings()
-	settings.Theme = ThemePluginPrefix + "missing"
-	if err := core.SaveUISettings(context.Background(), settings); err == nil {
+	ctx := context.Background()
+
+	missing := ThemePluginPrefix + "missing"
+	if _, err := core.AddPreferences(ctx, system.PreferencesPatch{
+		General:    &system.GeneralPreferencesPatch{Language: preferencePtr("pt-BR")},
+		Appearance: &system.AppearancePreferencesPatch{Theme: preferencePtr(missing)},
+	}); err == nil {
 		t.Fatal("expected a missing theme error")
+	}
+	got, err := core.GetPreferences(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.General.Language != "" {
+		t.Fatalf("a failed patch changed the language to %q", got.General.Language)
 	}
 }
 
-func TestUISettingsReadsLegacyFontSizes(t *testing.T) {
+func TestPreferencesReadsLegacyFontSizes(t *testing.T) {
 	core, err := NewWithProviders(":memory:", nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -204,14 +258,14 @@ func TestUISettingsReadsLegacyFontSizes(t *testing.T) {
 		if err := core.db.SetSetting(ctx, settingUIFontSize, legacy); err != nil {
 			t.Fatal(err)
 		}
-		got, err := core.UISettings(ctx)
-		if err != nil || got.FontScale != expected {
-			t.Fatalf("scale for %s = %d, error = %v", legacy, got.FontScale, err)
+		got, err := core.GetPreferences(ctx, "")
+		if err != nil || got.Appearance.FontScale != expected {
+			t.Fatalf("scale for %s = %d, error = %v", legacy, got.Appearance.FontScale, err)
 		}
 	}
 }
 
-func TestLanguagePersists(t *testing.T) {
+func TestLanguageAndOnboardingPersist(t *testing.T) {
 	core, err := NewWithProviders(":memory:", nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -219,36 +273,73 @@ func TestLanguagePersists(t *testing.T) {
 	defer core.Close()
 	ctx := context.Background()
 
-	initial, err := core.UISettings(ctx)
-	if err != nil || initial.Language != "" {
-		t.Fatalf("initial language = %q, error = %v", initial.Language, err)
+	initial, err := core.GetPreferences(ctx, "")
+	if err != nil || initial.General.Language != "" || initial.Onboarding.Completed {
+		t.Fatalf("initial = %+v, error = %v", initial, err)
 	}
-	if err := core.SetLanguage(ctx, "pt-BR"); err != nil {
+	updated, err := core.AddPreferences(ctx, system.PreferencesPatch{
+		General:    &system.GeneralPreferencesPatch{Language: preferencePtr("pt-BR")},
+		Onboarding: &system.OnboardingPreferencesPatch{Completed: preferencePtr(true)},
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
-	saved, err := core.UISettings(ctx)
-	if err != nil || saved.Language != "pt-BR" {
-		t.Fatalf("saved language = %q, error = %v", saved.Language, err)
+	if updated.General.Language != "pt-BR" || !updated.Onboarding.Completed {
+		t.Fatalf("updated = %+v", updated)
+	}
+	if _, err := core.AddPreferences(ctx, system.PreferencesPatch{
+		General: &system.GeneralPreferencesPatch{Language: preferencePtr("unknown")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cleared, err := core.GetPreferences(ctx, "")
+	if err != nil || cleared.General.Language != "" || !cleared.Onboarding.Completed {
+		t.Fatalf("cleared = %+v, error = %v", cleared, err)
 	}
 }
 
-func TestOnboardingCompletionPersists(t *testing.T) {
+func TestConcurrentPreferencePatchesPreserveDifferentKeys(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	core, err := NewWithProviders(":memory:", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer core.Close()
 	ctx := context.Background()
-
-	done, err := core.OnboardingCompleted(ctx)
-	if err != nil || done {
-		t.Fatalf("initial = %v, error = %v", done, err)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	errs := make(chan error, 8)
+	run := func(patch system.PreferencesPatch) {
+		defer wg.Done()
+		<-start
+		if _, err := core.AddPreferences(ctx, patch); err != nil {
+			errs <- err
+		}
 	}
-	if err := core.CompleteOnboarding(ctx); err != nil {
+	wg.Add(6)
+	go run(system.PreferencesPatch{Appearance: &system.AppearancePreferencesPatch{FontScale: preferencePtr(120)}})
+	go run(system.PreferencesPatch{Appearance: &system.AppearancePreferencesPatch{Transitions: preferencePtr(false)}})
+	go run(system.PreferencesPatch{Appearance: &system.AppearancePreferencesPatch{ViewMode: preferencePtr("grid")}})
+	go run(system.PreferencesPatch{Library: &system.LibraryPreferencesPatch{Unify: preferencePtr(true)}})
+	go run(system.PreferencesPatch{Library: &system.LibraryPreferencesPatch{Priority: preferencePtr([]string{"steam", "gog"})}})
+	go run(system.PreferencesPatch{Metadata: &system.MetadataPreferencesPatch{Mode: preferencePtr("missing")}})
+	close(start)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
 		t.Fatal(err)
 	}
-	done, err = core.OnboardingCompleted(ctx)
-	if err != nil || !done {
-		t.Fatalf("after completing = %v, error = %v", done, err)
+	preferences, err := core.GetPreferences(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preferences.Appearance.FontScale != 120 || preferences.Appearance.Transitions || preferences.Appearance.ViewMode != "grid" {
+		t.Fatalf("concurrent appearance patches lost a key: %+v", preferences.Appearance)
+	}
+	if !preferences.Library.Unify || len(preferences.Library.Priority) < 2 || preferences.Library.Priority[0] != "steam" || preferences.Library.Priority[1] != "gog" {
+		t.Fatalf("concurrent library patches lost a key: %+v", preferences.Library)
+	}
+	if preferences.Metadata.Mode != "missing" {
+		t.Fatalf("concurrent metadata patch lost: %+v", preferences.Metadata)
 	}
 }

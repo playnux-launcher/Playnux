@@ -102,13 +102,22 @@ func (s *Service) UI(ctx context.Context, themeAvailable, bigPictureThemeAvailab
 	return settings, nil
 }
 
-func (s *Service) SaveUI(ctx context.Context, settings UI, themeAvailable, bigPictureThemeAvailable func(string) bool) error {
+func (s *Service) ValidateUI(settings UI, themeAvailable, bigPictureThemeAvailable func(string) bool) (UI, error) {
 	settings = NormalizeUI(settings)
 	if themeAvailable != nil && !themeAvailable(settings.Theme) {
-		return fmt.Errorf("theme %q is not installed", settings.Theme)
+		return UI{}, fmt.Errorf("theme %q is not installed", settings.Theme)
 	}
 	if bigPictureThemeAvailable != nil && !bigPictureThemeAvailable(settings.BigPictureTheme) {
-		return fmt.Errorf("theme %q cannot restyle Big Picture", settings.BigPictureTheme)
+		return UI{}, fmt.Errorf("theme %q cannot restyle Big Picture", settings.BigPictureTheme)
+	}
+	return settings, nil
+}
+
+func (s *Service) SaveUI(ctx context.Context, settings UI, themeAvailable, bigPictureThemeAvailable func(string) bool) error {
+	var err error
+	settings, err = s.ValidateUI(settings, themeAvailable, bigPictureThemeAvailable)
+	if err != nil {
+		return err
 	}
 	values := map[string]string{keyTheme: settings.Theme, keyBigPictureTheme: settings.BigPictureTheme, keyView: settings.ViewMode,
 		keyFontSize: strconv.Itoa(settings.FontScale), keyGPU: marshalBool(settings.GPUAcceleration),
@@ -137,8 +146,12 @@ func (s *Service) OnboardingCompleted(ctx context.Context) (bool, error) {
 	return strings.TrimSpace(raw) == "true", nil
 }
 
-func (s *Service) CompleteOnboarding(ctx context.Context) error {
-	return s.store.SetSetting(ctx, keyOnboarding, "true")
+func (s *Service) SetOnboardingCompleted(ctx context.Context, completed bool) error {
+	value := "false"
+	if completed {
+		value = "true"
+	}
+	return s.store.SetSetting(ctx, keyOnboarding, value)
 }
 
 func NormalizeUI(settings UI) UI {

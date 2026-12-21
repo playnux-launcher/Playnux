@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
+	"github.com/playnux/core/artwork"
 	"github.com/playnux/core/plugins/api"
 )
 
@@ -45,12 +47,25 @@ func TestPickOneRejectsUnknownSelectionAndPropagatesCancellation(t *testing.T) {
 	}
 }
 
-func TestSaveGameArtworkRejectsInvalidTargetBeforeDecoding(t *testing.T) {
-	core := &App{}
-	if err := core.SaveGameArtwork(context.Background(), "", "icon", "not-base64"); err == nil {
-		t.Fatal("accepted an empty game ID")
+func TestDownloadArtworkStoresUploadAndBuildsOptimizedReference(t *testing.T) {
+	core := &App{artwork: &artwork.Manager{Dir: t.TempDir()}}
+	ctx := context.Background()
+	if _, err := core.DownloadArtwork(ctx, "data:image/png;base64,not-base64"); err == nil {
+		t.Fatal("accepted invalid base64 image data")
 	}
-	if err := core.SaveGameArtwork(context.Background(), "game-1", "unknown", "not-base64"); err == nil {
-		t.Fatal("accepted an unsupported artwork field")
+	const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2ZQAAAABJRU5ErkJggg=="
+	path, err := core.DownloadArtwork(ctx, "data:image/png;base64,"+pixel)
+	if err != nil {
+		t.Fatalf("DownloadArtwork: %v", err)
+	}
+	if !strings.HasPrefix(path, "/artwork/manual-") {
+		t.Fatalf("stored path = %q", path)
+	}
+	optimized, err := core.OptimizedArtwork(path, 32, "width")
+	if err != nil || !strings.HasPrefix(optimized, "/artwork/optimized/width/32?src=") {
+		t.Fatalf("OptimizedArtwork = %q, %v", optimized, err)
+	}
+	if _, err := core.OptimizedArtwork(path, 32, "contain"); err == nil {
+		t.Fatal("accepted an unsupported fit type")
 	}
 }

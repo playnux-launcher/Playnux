@@ -29,3 +29,20 @@ func TestValidatePluginPagesRequiresDeclaredFiles(t *testing.T) {
 		t.Fatal("unsafe page path accepted")
 	}
 }
+
+func TestValidatePluginPagesRequiresDeclaredIconAsset(t *testing.T) {
+	stage := t.TempDir()
+	manifest := pluginapi.Manifest{ID: "demo", Icon: "assets/icon.png"}
+	if err := validatePluginPages(stage, manifest); err == nil || !strings.Contains(err.Error(), "icon assets/icon.png") {
+		t.Fatalf("missing icon error = %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(stage, "assets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stage, "assets", "icon.png"), []byte("png"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := validatePluginPages(stage, manifest); err != nil {
+		t.Fatalf("present icon rejected: %v", err)
+	}
+}

@@ -16,13 +16,10 @@ import (
 type Store interface {
 	UpsertGames(context.Context, []*gamemodel.Game) error
 	ListGames(context.Context, string, int) ([]*gamemodel.Game, error)
+	SearchGamesIn(context.Context, string, bool, int) ([]*gamemodel.Game, error)
 	GetGame(context.Context, string) (*gamemodel.Game, error)
 	RecordGameSession(context.Context, string, uint64, bool) error
-	UpdateGameDetails(context.Context, *gamemodel.Game) error
-	SetGameFavorite(context.Context, string, bool) error
-	SetGameHidden(context.Context, string, bool) error
-	SearchGames(context.Context, string, int) ([]*gamemodel.Game, error)
-	StoreMetadata(context.Context, string, string) (*gamemodel.Game, error)
+	StoreMetadataNamedIDs(context.Context, string) (map[string]bool, error)
 	SetGameArtwork(context.Context, string, string, string) error
 	ClearLibrary(context.Context) error
 	GetSetting(context.Context, string) (string, error)
@@ -76,24 +73,4 @@ func (s *Service) AddGame(ctx context.Context, prepared *gamemodel.Game) (*gamem
 
 func (s *Service) RecordSession(ctx context.Context, id string, seconds uint64, newSession bool) error {
 	return s.db.RecordGameSession(ctx, id, seconds, newSession)
-}
-
-func (s *Service) SetFavorite(ctx context.Context, id string, favorite bool) (*gamemodel.Game, error) {
-	id = strings.TrimSpace(id)
-	if err := s.db.SetGameFavorite(ctx, id, favorite); err != nil {
-		return nil, err
-	}
-	return s.db.GetGame(ctx, id)
-}
-
-func (s *Service) SetHidden(ctx context.Context, id string, hidden bool) (*gamemodel.Game, error) {
-	id = strings.TrimSpace(id)
-	if err := s.db.SetGameHidden(ctx, id, hidden); err != nil {
-		return nil, err
-	}
-	return s.db.GetGame(ctx, id)
-}
-
-func (s *Service) HiddenGames(ctx context.Context) ([]*gamemodel.Game, error) {
-	return s.db.ListGames(ctx, "hidden", 5000)
 }

@@ -17,16 +17,44 @@ import (
 // anything larger is rejected before it occupies memory.
 const maxManifestSize = 1 << 20
 
-// InstalledManifest is a plugin.json found in the plugins folder.
+// InstalledManifest is a plugin.json found in the plugins folder. Compatible
+// is false when the plugin requires a newer Playnux API version.
 type InstalledManifest struct {
-	Path     string
-	Manifest pluginapi.Manifest
+	Path       string
+	Manifest   pluginapi.Manifest
+	Compatible bool
 }
 
 // ReadManifestFile reads, decodes, and validates a plugin.json. This file is
 // the contract approved in the catalog; the .so must declare the same id,
 // version, and apiVersion.
 func ReadManifestFile(path string) (pluginapi.Manifest, error) {
+	manifest, err := decodeManifestFile(path)
+	if err != nil {
+		return pluginapi.Manifest{}, err
+	}
+	if err := manifest.Validate(); err != nil {
+		return pluginapi.Manifest{}, fmt.Errorf("%s: %w", path, err)
+	}
+	return manifest, nil
+}
+
+// ReadInstalledManifest reads an installed plugin.json that may require a
+// newer Playnux API version. The strict compatibility check stays at load
+// time; the store uses this to show the installed version as incompatible
+// instead of hiding it.
+func ReadInstalledManifest(path string) (pluginapi.Manifest, error) {
+	manifest, err := decodeManifestFile(path)
+	if err != nil {
+		return pluginapi.Manifest{}, err
+	}
+	if err := manifest.ValidateStructure(); err != nil {
+		return pluginapi.Manifest{}, fmt.Errorf("%s: %w", path, err)
+	}
+	return manifest, nil
+}
+
+func decodeManifestFile(path string) (pluginapi.Manifest, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return pluginapi.Manifest{}, err
@@ -43,9 +71,6 @@ func ReadManifestFile(path string) (pluginapi.Manifest, error) {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	if err := decoder.Decode(&manifest); err != nil {
 		return pluginapi.Manifest{}, fmt.Errorf("%s: invalid JSON: %w", path, err)
-	}
-	if err := manifest.Validate(); err != nil {
-		return pluginapi.Manifest{}, fmt.Errorf("%s: %w", path, err)
 	}
 	return manifest, nil
 }
@@ -78,8 +103,8 @@ func verifyPackageManifest(pluginPath string, actual pluginapi.Manifest) error {
 	if declared.Version != actual.Version {
 		return fmt.Errorf("plugin.json declares version %s, but the .so declares %s", declared.Version, actual.Version)
 	}
-	if declared.APIVersion != actual.APIVersion {
-		return fmt.Errorf("plugin.json declares apiVersion %d, but the .so declares %d", declared.APIVersion, actual.APIVersion)
+	if declared.APIVersion != actual.APIVersion || declared.APIMinorVersion != actual.APIMinorVersion {
+		return fmt.Errorf("plugin.json declares API %d.%d, but the .so declares %d.%d", declared.APIVersion, declared.APIMinorVersion, actual.APIVersion, actual.APIMinorVersion)
 	}
 	return nil
 }
@@ -102,14 +127,14 @@ func ScanInstalled(dir string) ([]InstalledManifest, []LoadFailure) {
 			continue
 		}
 		manifestPath := filepath.Join(dir, entry.Name(), "plugin.json")
-		manifest, err := ReadManifestFile(manifestPath)
+		manifest, err := ReadInstalledManifest(manifestPath)
 		if err != nil {
 			if !os.IsNotExist(err) {
 				failures = append(failures, LoadFailure{Path: manifestPath, Err: err})
 			}
 			continue
 		}
-		installed = append(installed, InstalledManifest{Path: manifestPath, Manifest: manifest})
+		installed = append(installed, InstalledManifest{Path: manifestPath, Manifest: manifest, Compatible: manifest.Compatible()})
 	}
 	return installed, failures
 }

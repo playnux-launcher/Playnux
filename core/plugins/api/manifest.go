@@ -17,6 +17,7 @@ var ErrInvalidManifest = errors.New("invalid plugin manifest")
 // SupportedAPIVersion is the plugin contract version this Core understands.
 // Every plugin must declare the same version in plugin.json and Manifest().
 const SupportedAPIVersion = 3
+const SupportedAPIMinorVersion = 1
 
 // Kind is the plugin category. The UI groups settings by it.
 type Kind string
@@ -213,24 +214,26 @@ type MenuAction struct {
 // Manifest describes the plugin and everything the UI must expose. It is the
 // only data the Core reads before deciding whether to load the plugin.
 type Manifest struct {
-	APIVersion   int                          `json:"apiVersion"`
-	ID           string                       `json:"id"`
-	Name         string                       `json:"name"`
-	Version      string                       `json:"version"`
-	Description  string                       `json:"description,omitempty"`
-	Kind         Kind                         `json:"kind"`
-	Entry        string                       `json:"entry,omitempty"`
-	Style        string                       `json:"style,omitempty"`
-	Surface      Surface                      `json:"surface,omitempty"`
-	Capabilities []Capability                 `json:"capabilities,omitempty"`
-	Settings     []SettingField               `json:"settings,omitempty"`
-	Actions      []UIAction                   `json:"actions,omitempty"`
-	Screens      []PluginScreen               `json:"screens,omitempty"`
-	PropertyTabs []GamePropertyTab            `json:"propertyTabs,omitempty"`
-	MenuActions  []MenuAction                 `json:"menuActions,omitempty"`
-	Translations map[string]map[string]string `json:"translations,omitempty"`
-	Slots        []Slot                       `json:"slots,omitempty"`
-	DataFields   []PluginDataField            `json:"fields,omitempty"`
+	APIVersion      int                          `json:"apiVersion"`
+	APIMinorVersion int                          `json:"apiMinorVersion,omitempty"`
+	ID              string                       `json:"id"`
+	Name            string                       `json:"name"`
+	Version         string                       `json:"version"`
+	Description     string                       `json:"description,omitempty"`
+	Icon            string                       `json:"icon,omitempty"`
+	Kind            Kind                         `json:"kind"`
+	Entry           string                       `json:"entry,omitempty"`
+	Style           string                       `json:"style,omitempty"`
+	Surface         Surface                      `json:"surface,omitempty"`
+	Capabilities    []Capability                 `json:"capabilities,omitempty"`
+	Settings        []SettingField               `json:"settings,omitempty"`
+	Actions         []UIAction                   `json:"actions,omitempty"`
+	Screens         []PluginScreen               `json:"screens,omitempty"`
+	PropertyTabs    []GamePropertyTab            `json:"propertyTabs,omitempty"`
+	MenuActions     []MenuAction                 `json:"menuActions,omitempty"`
+	Translations    map[string]map[string]string `json:"translations,omitempty"`
+	Slots           []Slot                       `json:"slots,omitempty"`
+	DataFields      []PluginDataField            `json:"fields,omitempty"`
 }
 
 // Plugin is the minimum identity the Core must know. Domain contracts (store,
@@ -240,9 +243,10 @@ type Plugin interface {
 }
 
 var (
-	idPattern   = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
-	keyPattern  = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]*$`)
-	pagePattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*(?:/[A-Za-z0-9_][A-Za-z0-9._-]*)*\.html$`)
+	idPattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
+	keyPattern   = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]*$`)
+	pagePattern  = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*(?:/[A-Za-z0-9_][A-Za-z0-9._-]*)*\.html$`)
+	assetPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*(?:/[A-Za-z0-9_][A-Za-z0-9._-]*)*\.(?:png|jpe?g|webp|svg|avif|gif|ico)$`)
 
 	slotPattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
 	versionPattern = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$`)
@@ -264,11 +268,28 @@ func qualifiedAction(actionID, pluginID string) bool {
 // Invalid plugins are refused so a declaration error never reaches the UI as a
 // broken screen.
 func (m Manifest) Validate() error {
+	if !m.Compatible() {
+		return fmt.Errorf("%w: plugin requires API %d.%d, but this Playnux supports up to %d.%d", ErrInvalidManifest, m.APIVersion, m.APIMinorVersion, SupportedAPIVersion, SupportedAPIMinorVersion)
+	}
+	return m.ValidateStructure()
+}
+
+// Compatible reports whether this Playnux can load a plugin with this API
+// version. An installed plugin can still be read when it is not compatible, so
+// the store can show the installed version and ask the user to update Playnux.
+func (m Manifest) Compatible() bool {
+	return m.APIVersion > 0 && (m.APIVersion < SupportedAPIVersion || (m.APIVersion == SupportedAPIVersion && m.APIMinorVersion <= SupportedAPIMinorVersion)) && m.APIMinorVersion >= 0
+}
+
+// ValidateStructure checks every manifest field except the apiVersion upper
+// bound. It lets the store read the identity and version of an installed
+// plugin that requires a newer Playnux.
+func (m Manifest) ValidateStructure() error {
 	if m.APIVersion <= 0 {
 		return fmt.Errorf("%w: apiVersion is missing; rebuild the plugin with the current SDK", ErrInvalidManifest)
 	}
-	if m.APIVersion > SupportedAPIVersion {
-		return fmt.Errorf("%w: plugin requires apiVersion %d, but this Playnux supports up to %d", ErrInvalidManifest, m.APIVersion, SupportedAPIVersion)
+	if m.APIMinorVersion < 0 {
+		return fmt.Errorf("%w: %s has a negative apiMinorVersion", ErrInvalidManifest, m.ID)
 	}
 	if !idPattern.MatchString(m.ID) {
 		return fmt.Errorf("%w: id %q must use only lowercase letters, numbers, dot, hyphen, or underscore", ErrInvalidManifest, m.ID)
@@ -281,6 +302,9 @@ func (m Manifest) Validate() error {
 	}
 	if !versionPattern.MatchString(m.Version) {
 		return fmt.Errorf("%w: %s has version %q outside exact SemVer", ErrInvalidManifest, m.ID, m.Version)
+	}
+	if m.Icon != "" && !assetPattern.MatchString(m.Icon) {
+		return fmt.Errorf("%w: %s has invalid icon asset path %q", ErrInvalidManifest, m.ID, m.Icon)
 	}
 	if !m.Kind.Valid() {
 		return fmt.Errorf("%w: %s has unknown category %q", ErrInvalidManifest, m.ID, m.Kind)
@@ -324,7 +348,9 @@ func (m Manifest) Validate() error {
 			return fmt.Errorf("%w: %s declared action %q twice", ErrInvalidManifest, m.ID, action.ID)
 		}
 		switch action.Type {
-		case "plugin", "search", "login", "detect_account":
+		case "plugin", "search", "login", "detect_account",
+			"import_installed", "connect_account", "configure_account", "metadata_credentials",
+			"pick_artwork", "search_images":
 		default:
 			return fmt.Errorf("%w: %s has an unknown action type %q", ErrInvalidManifest, m.ID, action.Type)
 		}

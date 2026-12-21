@@ -12,9 +12,9 @@ import (
 )
 
 const (
-	themePreferencesPrefix = "ui.theme_preferences."
+	themePreferencesPrefix   = "ui.theme_preferences."
 	MaxThemePreferencesBytes = 16 * 1024
-	MaxThemePreferencesKeys = 64
+	MaxThemePreferencesKeys  = 64
 )
 
 var themeIDPattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
@@ -38,23 +38,36 @@ func (s *Service) ThemePreferences(ctx context.Context, rawID string) (map[strin
 	return values, nil
 }
 
-func (s *Service) SaveThemePreferences(ctx context.Context, rawID string, values map[string]any, installed bool) error {
+func (s *Service) ValidateThemePreferences(rawID string, values map[string]any, installed bool) error {
+	_, _, err := validateThemePreferences(rawID, values, installed)
+	return err
+}
+
+func validateThemePreferences(rawID string, values map[string]any, installed bool) (string, []byte, error) {
 	id, err := normalizeThemeID(rawID)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	if len(values) > MaxThemePreferencesKeys {
-		return fmt.Errorf("a theme may store at most %d preferences", MaxThemePreferencesKeys)
+		return "", nil, fmt.Errorf("a theme may store at most %d preferences", MaxThemePreferencesKeys)
 	}
 	if !installed {
-		return fmt.Errorf("theme %q is not installed", id)
+		return "", nil, fmt.Errorf("theme %q is not installed", id)
 	}
 	payload, err := json.Marshal(values)
 	if err != nil {
-		return fmt.Errorf("encode theme preferences: %w", err)
+		return "", nil, fmt.Errorf("encode theme preferences: %w", err)
 	}
 	if len(payload) > MaxThemePreferencesBytes {
-		return fmt.Errorf("theme preferences exceed %d bytes", MaxThemePreferencesBytes)
+		return "", nil, fmt.Errorf("theme preferences exceed %d bytes", MaxThemePreferencesBytes)
+	}
+	return id, payload, nil
+}
+
+func (s *Service) SaveThemePreferences(ctx context.Context, rawID string, values map[string]any, installed bool) error {
+	id, payload, err := validateThemePreferences(rawID, values, installed)
+	if err != nil {
+		return err
 	}
 	return s.store.SetSetting(ctx, themePreferencesPrefix+id, string(payload))
 }

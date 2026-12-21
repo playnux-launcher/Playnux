@@ -11,26 +11,6 @@ import (
 	"github.com/playnux/core/sources/contracts"
 )
 
-func (s *Service) List(ctx context.Context, filter string) ([]*gamemodel.Game, error) {
-	games, err := s.db.ListGames(ctx, filter, 2000)
-	if err != nil {
-		return nil, err
-	}
-	return s.applyView(ctx, s.filterImports(ctx, games)), nil
-}
-
-func (s *Service) Search(ctx context.Context, query string) ([]*gamemodel.Game, error) {
-	query = strings.TrimSpace(query)
-	if query == "" {
-		return s.List(ctx, "all")
-	}
-	games, err := s.db.SearchGames(ctx, query, 200)
-	if err != nil {
-		return nil, err
-	}
-	return s.applyView(ctx, s.filterImports(ctx, games)), nil
-}
-
 func (s *Service) GameWithVariants(ctx context.Context, id string) (*gamemodel.Game, error) {
 	game, err := s.GetGame(ctx, id)
 	if err != nil {
@@ -41,19 +21,48 @@ func (s *Service) GameWithVariants(ctx context.Context, id string) (*gamemodel.G
 
 func (s *Service) filterImports(ctx context.Context, games []*gamemodel.Game) []*gamemodel.Game {
 	synced := s.syncedLibraries(ctx)
+	named := s.namedStoreMetadata(ctx, games)
 	return slices.DeleteFunc(games, func(game *gamemodel.Game) bool {
 		provider, registered := s.providers[game.PluginID]
 		if registered {
 			if classifier, ok := provider.(store.LibraryClassifier); ok && classifier.IsLibraryExtra(game) {
 				return true
 			}
-			if checker, ok := provider.(store.UnresolvedImportChecker); ok && s.unresolvedImport(ctx, checker, game) {
-				return true
+			if checker, ok := provider.(store.UnresolvedImportChecker); ok && checker.IsUnresolvedImport(game) {
+				if ids, ok := named[game.PluginID]; ok && !ids[game.GameID] {
+					return true
+				}
 			}
 		}
 		playable, authoritative := synced[game.PluginID]
 		return authoritative && !game.IsInstalled && !game.IsCustomGame && !playable[game.GameID]
 	})
+}
+
+// namedStoreMetadata loads, once per store, the game IDs whose store snapshot
+// has a name. A failed lookup keeps the games, like the old per-game check.
+func (s *Service) namedStoreMetadata(ctx context.Context, games []*gamemodel.Game) map[string]map[string]bool {
+	result := make(map[string]map[string]bool)
+	loaded := make(map[string]bool)
+	for _, game := range games {
+		if loaded[game.PluginID] {
+			continue
+		}
+		provider, registered := s.providers[game.PluginID]
+		if !registered {
+			continue
+		}
+		if _, ok := provider.(store.UnresolvedImportChecker); !ok {
+			continue
+		}
+		loaded[game.PluginID] = true
+		ids, err := s.db.StoreMetadataNamedIDs(ctx, game.PluginID)
+		if err != nil {
+			continue
+		}
+		result[game.PluginID] = ids
+	}
+	return result
 }
 
 func (s *Service) syncedLibraries(ctx context.Context) map[string]map[string]bool {
@@ -72,14 +81,6 @@ func (s *Service) syncedLibraries(ctx context.Context) map[string]map[string]boo
 		}
 	}
 	return result
-}
-
-func (s *Service) unresolvedImport(ctx context.Context, checker store.UnresolvedImportChecker, game *gamemodel.Game) bool {
-	if !checker.IsUnresolvedImport(game) {
-		return false
-	}
-	metadata, err := s.db.StoreMetadata(ctx, game.PluginID, game.GameID)
-	return err == nil && (metadata == nil || metadata.Name == "")
 }
 
 func (s *Service) applyView(ctx context.Context, games []*gamemodel.Game) []*gamemodel.Game {
@@ -154,7 +155,7 @@ func (s *Service) withVariants(ctx context.Context, game *gamemodel.Game) *gamem
 	if !s.unifiable(game.PluginID) {
 		return game
 	}
-	games, err := s.db.ListGames(ctx, "all", 5000)
+	games, err := s.db.ListGames(ctx, "all", 0)
 	if err != nil {
 		return game
 	}
@@ -220,8 +221,10 @@ func mergeGames(representative *gamemodel.Game, group []*gamemodel.Game) *gamemo
 	combined := *representative
 	variants := make([]gamemodel.GameVariant, 0, len(group))
 	combined.IsInstalled = false
+	combined.Favorite = false
 	for _, game := range group {
 		combined.IsInstalled = combined.IsInstalled || game.IsInstalled
+		combined.Favorite = combined.Favorite || game.Favorite
 		if game.InstallSize > combined.InstallSize {
 			combined.InstallSize = game.InstallSize
 		}

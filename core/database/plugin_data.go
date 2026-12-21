@@ -30,6 +30,11 @@ func (db *DB) PluginDataForEntity(ctx context.Context, entity, entityID string) 
 	return db.pluginData.ForEntity(ctx, entity, entityID)
 }
 
+// PluginDataForPluginEntity reads values from one plugin's namespace only.
+func (db *DB) PluginDataForPluginEntity(ctx context.Context, pluginID, entity, entityID string) (map[string]json.RawMessage, error) {
+	return db.pluginData.ForPluginEntity(ctx, pluginID, entity, entityID)
+}
+
 // SavePluginGameData stores the plugin's current field snapshot and freshness
 // window. The plugin returns values; only the Core calls this database method.
 func (db *DB) SavePluginGameData(ctx context.Context, pluginID, gameID string, fields map[string]json.RawMessage, checkedAt time.Time, expiresAt *time.Time) error {

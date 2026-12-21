@@ -5,6 +5,7 @@ package linux
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"sync"
 
 	gamemodel "github.com/playnux/core/game"
+	"github.com/playnux/core/plugins/api"
 	"github.com/playnux/core/sources/contracts"
 )
 
@@ -24,6 +26,8 @@ type Provider struct {
 	selection   []string
 	desktopDirs []string
 	flatpakDirs []string
+	dataAPI     pluginapi.PluginDataAPI
+	libraryAPI  pluginapi.GameLibraryAPI
 }
 
 func NewProvider() *Provider {
@@ -97,7 +101,20 @@ func (p *Provider) Candidates() []*gamemodel.Game {
 
 // FetchLibrary returns the chosen applications. Flatpak exports replace the
 // generic .desktop entry for the same application.
-func (p *Provider) ListOwnedGames(context.Context) ([]*gamemodel.Game, error) {
+func (p *Provider) ListOwnedGames(ctx context.Context) ([]*gamemodel.Game, error) {
+	if dataAPI := p.pluginDataAPI(); dataAPI != nil {
+		data, err := dataAPI.GetPluginData(ctx)
+		if err != nil {
+			return nil, err
+		}
+		var selected []string
+		if raw := data.Fields["selected_game_ids"]; len(raw) > 0 {
+			if err := json.Unmarshal(raw, &selected); err != nil {
+				return nil, fmt.Errorf("linux selected_game_ids: %w", err)
+			}
+			p.SetSelection(selected)
+		}
+	}
 	games := make(map[string]*gamemodel.Game)
 
 	p.mu.RLock()

@@ -58,6 +58,12 @@ func TestVerifyPackageManifestRejectsMismatches(t *testing.T) {
 	if err := verifyPackageManifest(pluginPath, otherVersion); err == nil || !strings.Contains(err.Error(), "version") {
 		t.Fatalf("mismatched version = %v", err)
 	}
+
+	otherMinor := testManifest("demo")
+	otherMinor.APIMinorVersion = pluginapi.SupportedAPIMinorVersion
+	if err := verifyPackageManifest(pluginPath, otherMinor); err == nil || !strings.Contains(err.Error(), "API") {
+		t.Fatalf("mismatched API minor = %v", err)
+	}
 }
 
 func TestVerifyPackageManifestRejectsMissingFile(t *testing.T) {
@@ -73,8 +79,47 @@ func TestReadManifestFileRejectsUnsupportedAPIVersion(t *testing.T) {
 	manifest.APIVersion = pluginapi.SupportedAPIVersion + 1
 	writeManifest(t, path, manifest)
 
-	if _, err := ReadManifestFile(path); err == nil || !strings.Contains(err.Error(), "apiVersion") {
+	if _, err := ReadManifestFile(path); err == nil || !strings.Contains(err.Error(), "API") {
 		t.Fatalf("future apiVersion = %v", err)
+	}
+}
+
+func TestReadManifestFileAcceptsAPIMinorAndRejectsFutureOrNegative(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "plugin.json")
+	for _, test := range []struct {
+		name         string
+		major, minor int
+		wantErr      bool
+	}{
+		{"3.0", 3, 0, false},
+		{"3.1", 3, 1, false},
+		{"3.2", 3, 2, true},
+		{"4.0", 4, 0, true},
+		{"negative minor", 3, -1, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			manifest := testManifest("demo")
+			manifest.APIVersion, manifest.APIMinorVersion = test.major, test.minor
+			writeManifest(t, path, manifest)
+			_, err := ReadManifestFile(path)
+			if (err != nil) != test.wantErr {
+				t.Fatalf("ReadManifestFile error = %v, wantErr %v", err, test.wantErr)
+			}
+		})
+	}
+}
+
+func TestReadInstalledManifestKeepsFutureMinorVisibleAsIncompatible(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "plugin.json")
+	manifest := testManifest("demo")
+	manifest.APIMinorVersion = pluginapi.SupportedAPIMinorVersion + 1
+	writeManifest(t, path, manifest)
+	installed, err := ReadInstalledManifest(path)
+	if err != nil {
+		t.Fatalf("ReadInstalledManifest rejected structurally valid future minor: %v", err)
+	}
+	if installed.Compatible() {
+		t.Fatal("future minor was marked compatible")
 	}
 }
 

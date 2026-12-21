@@ -32,8 +32,47 @@ func validManifest() Manifest {
 }
 
 func TestManifestValidateAcceptsCompleteManifest(t *testing.T) {
-	if err := validManifest().Validate(); err != nil {
+	manifest := validManifest()
+	manifest.Icon = "assets/icon.png"
+	if err := manifest.Validate(); err != nil {
 		t.Fatalf("valid manifest rejected: %v", err)
+	}
+	for _, icon := range []string{"../icon.png", "/assets/icon.png", "assets\\icon.png", "assets/icon.js", "assets//icon.png"} {
+		manifest.Icon = icon
+		if err := manifest.Validate(); !errors.Is(err, ErrInvalidManifest) {
+			t.Errorf("icon path %q accepted: %v", icon, err)
+		}
+	}
+}
+
+func TestManifestAPIVersionCompatibility(t *testing.T) {
+	tests := []struct {
+		name         string
+		major, minor int
+		compatible   bool
+	}{
+		{"3.0", 3, 0, true},
+		{"3.1", 3, 1, true},
+		{"3.2", 3, 2, false},
+		{"4.0", 4, 0, false},
+		{"negative minor", 3, -1, false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			manifest := validManifest()
+			manifest.APIVersion = test.major
+			manifest.APIMinorVersion = test.minor
+			if got := manifest.Compatible(); got != test.compatible {
+				t.Fatalf("Compatible() = %v, want %v", got, test.compatible)
+			}
+			err := manifest.Validate()
+			if test.compatible && err != nil {
+				t.Fatalf("compatible API rejected: %v", err)
+			}
+			if !test.compatible && !errors.Is(err, ErrInvalidManifest) {
+				t.Fatalf("incompatible API error = %v", err)
+			}
+		})
 	}
 }
 
@@ -194,7 +233,9 @@ func TestManifestValidateRejectsBrokenThemes(t *testing.T) {
 		{"capabilities", func(m *Manifest) { m.Capabilities = []Capability{CapabilityFileSystem} }, "capabilities"},
 		{"settings", func(m *Manifest) { m.Settings = validManifest().Settings }, "settings"},
 		{"actions", func(m *Manifest) { m.Actions = []UIAction{{ID: "theme-steam.refresh", Type: "plugin"}} }, "actions"},
-		{"screens", func(m *Manifest) { m.Screens = []PluginScreen{{ID: "status", Title: "Status", Page: "pages/status.html"}} }, "screens"},
+		{"screens", func(m *Manifest) {
+			m.Screens = []PluginScreen{{ID: "status", Title: "Status", Page: "pages/status.html"}}
+		}, "screens"},
 		{"slots", func(m *Manifest) { m.Slots = validManifest().Slots }, "slots"},
 		{"fields", func(m *Manifest) { m.DataFields = validManifest().DataFields }, "data fields"},
 	}

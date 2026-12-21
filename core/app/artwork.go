@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/playnux/core/api/system"
+	"github.com/playnux/core/artwork"
 	"github.com/playnux/core/plugins/api"
 )
 
@@ -23,6 +23,22 @@ type artworkAPIClient struct {
 
 func (api *artworkAPIClient) DownloadArtwork(ctx context.Context, sourceURL string) (string, error) {
 	return api.core.artwork.DownloadArtwork(ctx, sourceURL)
+}
+
+func (api *artworkAPIClient) OptimizedArtwork(path string, pixels int, fitType string) (string, error) {
+	return api.core.artwork.OptimizedArtwork(path, pixels, artwork.ArtworkFit(fitType))
+}
+
+// DownloadArtwork validates and stores an original image, returning its
+// Core-local reference. AddGameData persists that reference in the game.
+func (c *App) DownloadArtwork(ctx context.Context, sourceURL string) (string, error) {
+	return c.artwork.DownloadArtwork(ctx, sourceURL)
+}
+
+// OptimizedArtwork returns the cache-backed URL for a local image path, fitted
+// along the requested axis.
+func (c *App) OptimizedArtwork(path string, pixels int, fitType string) (string, error) {
+	return c.artwork.OptimizedArtwork(path, pixels, artwork.ArtworkFit(fitType))
 }
 
 func (api *artworkAPIClient) PickOne(ctx context.Context, mode pluginapi.PickMode, options []pluginapi.PickOption) (pluginapi.PickOption, error) {
@@ -117,7 +133,8 @@ func (c *App) PickPluginArtwork(ctx context.Context, pluginID, gameID, field, qu
 		}
 	}()
 	err = provider.PickArtwork(ctx, gameID, field, query)
-	if err != nil && !errors.Is(err, pluginapi.ErrPickCancelled) && !errors.Is(err, pluginapi.ErrMetadataNotFound) {
+	if err != nil && !errors.Is(err, pluginapi.ErrPickCancelled) && !errors.Is(err, pluginapi.ErrMetadataNotFound) &&
+		!errors.Is(err, pluginapi.ErrArtworkRejected) {
 		c.disablePlugin(pluginID, registered.Manifest().Name, err)
 	}
 	return err
@@ -153,42 +170,24 @@ func (c *App) ServeArtwork(next http.Handler) http.Handler {
 	return c.artwork.ServeArtwork(next)
 }
 
-// ImportGameArtwork downloads a selected image through the Core and stores its
-// local path in the game's artwork field.
-func (c *App) ImportGameArtwork(ctx context.Context, gameID, field, sourceURL string) error {
-	if strings.TrimSpace(gameID) == "" || !validArtworkField(field) {
-		return fmt.Errorf("invalid game artwork request")
-	}
-	if _, err := c.db.GetGame(ctx, gameID); err != nil {
-		return err
-	}
-	path, err := c.artwork.DownloadArtwork(ctx, sourceURL)
-	if err != nil {
-		return err
-	}
-	return c.db.SetGameArtwork(ctx, gameID, field, path)
+// ImageSearchHandler presents an image search owned by the System UI and
+// returns the selected candidates. Plugins reach it through the search_images
+// action instead of receiving a host-specific method.
+type ImageSearchHandler = system.ImageSearchHandler
+
+// SetImageSearchHandler connects the Core image search action to the UI.
+func (c *App) SetImageSearchHandler(handler ImageSearchHandler) {
+	c.imageSearchMu.Lock()
+	c.imageSearchHandler = handler
+	c.imageSearchMu.Unlock()
 }
 
-// SaveGameArtwork writes an image uploaded by the UI into the Core cache.
-func (c *App) SaveGameArtwork(ctx context.Context, id, field, encoded string) error {
-	if strings.TrimSpace(id) == "" || !validArtworkField(field) {
-		return fmt.Errorf("invalid game artwork request")
+func (c *App) searchImages(ctx context.Context, query string, transparent bool) ([]artwork.WebImage, error) {
+	c.imageSearchMu.RLock()
+	handler := c.imageSearchHandler
+	c.imageSearchMu.RUnlock()
+	if handler == nil {
+		return nil, fmt.Errorf("the Playnux image search UI is unavailable")
 	}
-	if len(encoded) > base64.StdEncoding.EncodedLen(3<<20) {
-		return fmt.Errorf("the image must be at most 3 MB")
-	}
-	data, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil || len(data) > 3<<20 {
-		return fmt.Errorf("invalid image or larger than 3 MB")
-	}
-	if _, err := c.db.GetGame(ctx, id); err != nil {
-		return err
-	}
-	path, err := c.artwork.StoreArtwork(data, "manual")
-	if err != nil {
-		return err
-	}
-	c.downloadMu.Lock()
-	defer c.downloadMu.Unlock()
-	return c.db.SetGameArtwork(ctx, id, field, path)
+	return handler(ctx, query, transparent)
 }

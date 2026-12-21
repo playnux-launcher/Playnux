@@ -69,6 +69,29 @@ func Save(ctx context.Context, tx *sql.Tx, game *gamemodel.Game) error {
 	return err
 }
 
+// NamedIDs returns the game IDs from a store whose snapshot has a non-empty
+// name. Library queries use it to resolve unresolved imports without one
+// metadata query per game.
+func NamedIDs(ctx context.Context, conn *sql.DB, pluginID string) (map[string]bool, error) {
+	rows, err := conn.QueryContext(ctx, `
+		SELECT game_id FROM store_game_metadata
+		WHERE plugin_id = ? AND COALESCE(json_extract(payload, '$.name'), '') <> ''
+	`, pluginID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := make(map[string]bool)
+	for rows.Next() {
+		var gameID string
+		if err := rows.Scan(&gameID); err != nil {
+			return nil, err
+		}
+		ids[gameID] = true
+	}
+	return ids, rows.Err()
+}
+
 // Get returns the store's last original snapshot, or nil when there is none.
 func Get(ctx context.Context, conn *sql.DB, pluginID, gameID string) (*gamemodel.Game, error) {
 	var payload string

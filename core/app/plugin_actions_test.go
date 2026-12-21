@@ -41,7 +41,7 @@ func (p *actionTestPlugin) RunAction(_ context.Context, actionID string, args js
 	}
 }
 
-func TestRunPluginActionDispatchesNamespacedJSONActions(t *testing.T) {
+func TestRunDispatchesNamespacedJSONActions(t *testing.T) {
 	plugin := &actionTestPlugin{}
 	core, err := newApp(":memory:", nil, nil, nil, []pluginapi.Plugin{plugin})
 	if err != nil {
@@ -50,7 +50,7 @@ func TestRunPluginActionDispatchesNamespacedJSONActions(t *testing.T) {
 	defer core.Close()
 	ctx := context.Background()
 
-	result, err := core.RunPluginAction(ctx, "echo.echo", json.RawMessage(`{"name":"Ada","count":2}`))
+	result, err := core.Run(ctx, "echo.echo", json.RawMessage(`{"name":"Ada","count":2}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestRunPluginActionDispatchesNamespacedJSONActions(t *testing.T) {
 		t.Fatalf("unexpected result: %s", result)
 	}
 
-	list, err := core.RunPluginAction(ctx, "echo.find", json.RawMessage(`{"query":"one"}`))
+	list, err := core.Run(ctx, "echo.find", json.RawMessage(`{"query":"one"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestRunPluginActionDispatchesNamespacedJSONActions(t *testing.T) {
 		t.Fatalf("search result is not an option list: %s (%v)", list, err)
 	}
 
-	empty, err := core.RunPluginAction(ctx, "echo.echo", nil)
+	empty, err := core.Run(ctx, "echo.echo", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,11 +83,11 @@ func TestRunPluginActionDispatchesNamespacedJSONActions(t *testing.T) {
 	}
 
 	for _, actionID := range []string{"echo", "missing.action", "other.echo", "echo.missing"} {
-		if _, err := core.RunPluginAction(ctx, actionID, json.RawMessage(`{}`)); err == nil {
+		if _, err := core.Run(ctx, actionID, json.RawMessage(`{}`)); err == nil {
 			t.Fatalf("action %q should be rejected", actionID)
 		}
 	}
-	if _, err := core.RunPluginAction(ctx, "echo.echo", json.RawMessage(`{broken`)); err == nil {
+	if _, err := core.Run(ctx, "echo.echo", json.RawMessage(`{broken`)); err == nil {
 		t.Fatal("invalid JSON arguments were accepted")
 	}
 }
@@ -112,14 +112,14 @@ func (dottedIDActionPlugin) RunAction(_ context.Context, actionID string, _ json
 	return json.RawMessage(`{"ok":true}`), nil
 }
 
-func TestRunPluginActionRoutesPluginIDsContainingDots(t *testing.T) {
+func TestRunRoutesPluginIDsContainingDots(t *testing.T) {
 	core, err := newApp(":memory:", nil, nil, nil, []pluginapi.Plugin{dottedIDActionPlugin{}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer core.Close()
 
-	result, err := core.RunPluginAction(context.Background(), "org.example.ping", nil)
+	result, err := core.Run(context.Background(), "org.example.ping", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

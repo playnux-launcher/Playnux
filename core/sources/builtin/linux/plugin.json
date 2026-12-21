@@ -1,0 +1,20 @@
+{
+  "apiVersion": 3,
+  "id": "linux",
+  "name": "Local games",
+  "version": "1.0.1",
+  "description": "System .desktop shortcuts and Flatpak games.",
+  "kind": "store",
+  "capabilities": ["local_library", "library", "launch"],
+  "actions": [
+    {"id": "linux.list-candidates", "type": "plugin"},
+    {"id": "linux.add-games", "type": "plugin"}
+  ],
+  "screens": [
+    {"id": "local", "title": "Local games", "description": "Choose system shortcuts and Flatpak apps to add to your library.", "page": "pages/local.html"}
+  ],
+  "menuActions": [
+    {"id": "open-local", "label": "Add local games", "location": "app", "screenId": "local"}
+  ],
+  "translations": {"pt-BR": {"Local games": "Jogos locais"}}
+}

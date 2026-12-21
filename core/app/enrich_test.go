@@ -4,17 +4,20 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 
 	gamemodel "github.com/playnux/core/game"
 	"github.com/playnux/core/metadata"
 	"github.com/playnux/core/plugins/api"
+	store "github.com/playnux/core/sources/contracts"
 )
 
 type orderedMetadataState struct {
-	fields  map[string]json.RawMessage
-	calls   int
-	failure error
+	fields      map[string]json.RawMessage
+	calls       int
+	failure     error
+	queriedName string
 }
 
 type orderedMetadataPlugin struct {
@@ -51,6 +54,9 @@ func (p *orderedMetadataPlugin) SetGameDataAPI(api pluginapi.GameDataAPI) { p.ap
 
 func (p *orderedMetadataPlugin) RefreshGameData(ctx context.Context, gameID string) error {
 	p.state.calls++
+	if data, err := p.api.GetGameData(ctx, gameID, "game"); err == nil {
+		_ = json.Unmarshal(data.Game["name"], &p.state.queriedName)
+	}
 	if p.state.failure != nil {
 		return p.state.failure
 	}
@@ -93,6 +99,40 @@ func TestEnrichGameContinuesAfterProviderFailure(t *testing.T) {
 	}
 	if _, disabled := core.pluginDisabled("broken"); !disabled {
 		t.Fatal("failed provider should be disabled")
+	}
+}
+
+func TestRejectedArtworkCandidateDoesNotDisableMetadataProvider(t *testing.T) {
+	first := &orderedMetadataPlugin{
+		id: "steamgriddb", fields: []string{"description"},
+		state: &orderedMetadataState{failure: fmt.Errorf("logo_image: %w", pluginapi.ErrArtworkRejected)},
+	}
+	second := &orderedMetadataPlugin{
+		id: "fallback", fields: []string{"description"},
+		state: &orderedMetadataState{fields: map[string]json.RawMessage{"description": json.RawMessage(`"filled by fallback"`)}},
+	}
+	core, err := newApp(":memory:", nil, nil, nil, []pluginapi.Plugin{first, second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Close()
+	ctx := context.Background()
+	game := &gamemodel.Game{ID: "artwork-rejected", GameID: "10", PluginID: "steam", Name: "Sonic"}
+	if err := core.db.UpsertGames(ctx, []*gamemodel.Game{game}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := core.EnrichGameUsingPolicy(ctx, game.ID, MetadataPolicy{
+		Sources: []string{"steamgriddb", "fallback"}, Mode: metadata.ModeMissing,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Description != "filled by fallback" || first.state.calls != 1 || second.state.calls != 1 {
+		t.Fatalf("fallback result=%+v, calls=%d/%d", got, first.state.calls, second.state.calls)
+	}
+	if _, disabled := core.pluginDisabled("steamgriddb"); disabled {
+		t.Fatal("rejected artwork candidate disabled SteamGridDB")
 	}
 }
 
@@ -192,6 +232,78 @@ func TestEnrichGameSkipsProviderWithoutMissingDeclaredFields(t *testing.T) {
 	}
 }
 
+func TestMetadataNotFoundDoesNotRestoreROMFilenameOverEditedTitle(t *testing.T) {
+	provider := &orderedMetadataPlugin{
+		id: "igdb", fields: []string{"name", "sorting_name", "description"},
+		state: &orderedMetadataState{failure: pluginapi.ErrMetadataNotFound},
+	}
+	core, err := newApp(":memory:", nil, nil, nil, []pluginapi.Plugin{provider})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Close()
+	ctx := context.Background()
+	game := &gamemodel.Game{
+		ID: "mario-kart-rom", GameID: "rom:/roms/Mario Kart 8 Deluxe [0100152000022000][v0].nsp",
+		PluginID: "emulation", Source: "Emulation",
+		Name: "Mario Kart 8 Deluxe", SortingName: "Mario Kart 8 Deluxe",
+	}
+	if err := core.db.UpsertGames(ctx, []*gamemodel.Game{game}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := core.EnrichGameUsingPolicy(ctx, game.ID, MetadataPolicy{
+		Sources: []string{"igdb"}, Mode: metadata.ModeMissing,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if provider.state.calls != 1 || got.Name != "Mario Kart 8 Deluxe" || got.SortingName != "Mario Kart 8 Deluxe" {
+		t.Fatalf("not-found refresh changed edited title: calls=%d name=%q sorting_name=%q", provider.state.calls, got.Name, got.SortingName)
+	}
+}
+
+func TestStoreSnapshotFromLocalProviderDoesNotOverrideEditedTitle(t *testing.T) {
+	provider := &orderedMetadataPlugin{
+		id: "igdb", fields: []string{"name", "sorting_name", "description"},
+		state: &orderedMetadataState{failure: pluginapi.ErrMetadataNotFound},
+	}
+	local := &fakeEmulationProvider{}
+	core, err := newApp(":memory:", nil, nil, []store.StoreProvider{local}, []pluginapi.Plugin{provider})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Close()
+	ctx := context.Background()
+	game := &gamemodel.Game{ID: "mario-kart-rom", GameID: "rom:/roms/Mario Kart 8 Deluxe [0100152000022000][v0].nsp", PluginID: "emulation", Source: "Emulation", Name: "Mario Kart 8 Deluxe [0100152000022000][v0]", SortingName: "Mario Kart 8 Deluxe [0100152000022000][v0]"}
+	if err := core.db.UpsertStoreGames(ctx, []*gamemodel.Game{game}); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.db.UpdateGameDataFields(ctx, game.ID, map[string]json.RawMessage{
+		"name":         json.RawMessage(`"Mario Kart 8 Deluxe"`),
+		"sorting_name": json.RawMessage(`"Mario Kart 8 Deluxe"`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := core.db.StoreMetadata(ctx, "emulation", game.GameID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot == nil || snapshot.Name != "Mario Kart 8 Deluxe [0100152000022000][v0]" {
+		t.Fatalf("snapshot did not preserve raw ROM title: %+v", snapshot)
+	}
+	if _, err := core.EnrichGameUsingPolicy(ctx, game.ID, MetadataPolicy{Sources: []string{metadata.SourceStore, "igdb"}, Mode: metadata.ModeMissing}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := core.db.GetGame(ctx, game.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Name != "Mario Kart 8 Deluxe" || provider.state.queriedName != got.Name {
+		t.Fatalf("name=%q provider queried=%q", got.Name, provider.state.queriedName)
+	}
+}
+
 func TestEnrichGameReplaceClearsOnlyManagedFieldsBeforePriorityFill(t *testing.T) {
 	first := &orderedMetadataPlugin{
 		id: "first", fields: []string{"description", "cover_image", "release_year"},
@@ -238,5 +350,34 @@ func TestEnrichGameReplaceClearsOnlyManagedFieldsBeforePriorityFill(t *testing.T
 	}
 	if got.Name != "Sonic" || got.Playtime != 120 || !got.Favorite || got.UserScore == nil || *got.UserScore != userScore {
 		t.Fatalf("replace cleared identity/user state: %+v", got)
+	}
+}
+
+func TestMetadataPolicyFiltersSourcesMissingFromCurrentPluginSet(t *testing.T) {
+	core, err := newApp(":memory:", nil, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Close()
+	ctx := context.Background()
+	if err := core.db.SetSetting(ctx, metadataPolicyKey, `{"automatic":true,"sources":["store","steamgriddb","store","igdb"],"mode":"missing"}`); err != nil {
+		t.Fatal(err)
+	}
+
+	policy, err := core.MetadataPolicy(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(policy.Sources) != 1 || policy.Sources[0] != metadata.SourceStore {
+		t.Fatalf("effective sources = %#v, want only built-in store", policy.Sources)
+	}
+	// The stored preference remains intact so installing a previously absent
+	// metadata plugin can restore its configured priority later.
+	raw, err := core.db.GetSetting(ctx, metadataPolicyKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw != `{"automatic":true,"sources":["store","steamgriddb","store","igdb"],"mode":"missing"}` {
+		t.Fatalf("saved policy was changed while sanitizing: %s", raw)
 	}
 }

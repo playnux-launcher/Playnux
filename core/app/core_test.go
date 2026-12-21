@@ -2,13 +2,13 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/playnux/core/api/system"
-	emutypes "github.com/playnux/core/emulation/types"
 	gamemodel "github.com/playnux/core/game"
 	pluginapi "github.com/playnux/core/plugins/api"
 	store "github.com/playnux/core/sources/contracts"
@@ -23,59 +23,22 @@ func findGame(games []*gamemodel.Game, name, source string) *gamemodel.Game {
 	return nil
 }
 
-func TestRomFolderAddsGames(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, "ps2")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "Shadow of the Colossus.iso"), []byte("rom"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	core, err := NewWithProviders(":memory:", nil, nil, &fakeLocalProvider{}, &fakeEmulationProvider{})
+// listAllGames decodes the default projection of the single library query back
+// into typed records for the existing assertions.
+func listAllGames(ctx context.Context, core *App) ([]*gamemodel.Game, error) {
+	page, err := core.GetGames(ctx, gamemodel.GameQuery{})
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
-	defer core.Close()
-
-	ctx := context.Background()
-	if err := core.SaveEmulator(ctx, emutypes.CustomEmulator{
-		ID:         "pcsx2-test",
-		Name:       "PCSX2 Test",
-		Executable: "/usr/bin/pcsx2",
-		Profiles: []emutypes.EmulatorProfile{{
-			ProfileID:    "pcsx2-test:ps2",
-			Name:         "PCSX2 - Fast Boot",
-			Platforms:    []string{"PlayStation 2"},
-			Extensions:   []string{"iso"},
-			ArgsTemplate: `--fullscreen --batch "{ImagePath}"`,
-		}},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := core.AddEmulationFolder(ctx, root, "pcsx2-test:ps2"); err != nil {
-		t.Fatal(err)
-	}
-	games, err := core.ListGames(ctx, "all")
+	raw, err := json.Marshal(page.Items)
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
-	rom := findGame(games, "Shadow of the Colossus", "Emulation")
-	if rom == nil {
-		t.Fatalf("ROM not imported: %+v", games)
+	var games []*gamemodel.Game
+	if err := json.Unmarshal(raw, &games); err != nil {
+		return nil, err
 	}
-
-	if _, err := core.RemoveRomFolder(ctx, root); err != nil {
-		t.Fatal(err)
-	}
-	games, err = core.ListGames(ctx, "all")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if findGame(games, "Shadow of the Colossus", "Emulation") != nil {
-		t.Fatalf("ROM should have been removed: %+v", games)
-	}
+	return games, nil
 }
 
 func TestManualGameWorksWithoutProviders(t *testing.T) {
@@ -103,7 +66,7 @@ func TestManualGameWorksWithoutProviders(t *testing.T) {
 	if game.PluginID != manualPluginID {
 		t.Fatalf("manual game plugin = %q", game.PluginID)
 	}
-	if err := core.LaunchGame(ctx, game); err != nil {
+	if err := core.LaunchGame(ctx, game.ID); err != nil {
 		t.Fatalf("the Core without plugins should launch the manual game: %v", err)
 	}
 }
@@ -127,7 +90,7 @@ func TestAuthoritativeSyncHidesStaleCloudGames(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	games, err := core.ListGames(ctx, "all")
+	games, err := listAllGames(ctx, core)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,12 +119,13 @@ func TestLibraryHidesPreviouslyImportedTools(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	games, err := core.ListGames(ctx, "all")
+	games, err := listAllGames(ctx, core)
 	if err != nil || len(games) != 2 {
 		t.Fatalf("library = %v, error = %v", games, err)
 	}
-	if games, err := core.SearchGames(ctx, "RetroArch"); err != nil || len(games) != 0 {
-		t.Fatalf("search = %v, error = %v", games, err)
+	page, err := core.GetGames(ctx, gamemodel.GameQuery{Search: "RetroArch"})
+	if err != nil || len(page.Items) != 0 {
+		t.Fatalf("search = %v, error = %v", page.Items, err)
 	}
 }
 

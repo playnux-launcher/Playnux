@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Local games</title>
+  <style>
+    .local-page { display: grid; gap: var(--pnx-space-3); }
+    .local-toolbar { display: flex; gap: var(--pnx-space-2); align-items: center; flex-wrap: wrap; }
+    .local-search { flex: 1 1 14rem; min-width: 0; }
+    .local-list { display: grid; gap: var(--pnx-space-2); max-height: 22rem; overflow: auto; padding-right: var(--pnx-space-1); }
+    .local-row { display: flex; align-items: center; gap: var(--pnx-space-3); padding: var(--pnx-space-2) var(--pnx-space-3); border: 1px solid var(--pnx-color-border); border-radius: var(--pnx-radius-md); background: var(--pnx-color-surface); }
+    .local-row input[type="checkbox"] { width: 1.05rem; height: 1.05rem; accent-color: var(--pnx-color-accent); }
+    .local-icon { width: 2rem; height: 2rem; flex: 0 0 2rem; display: grid; place-items: center; border-radius: var(--pnx-radius-sm); overflow: hidden; background: var(--pnx-color-surface-soft); color: var(--pnx-color-text-muted); font-size: var(--pnx-font-size-xs); font-weight: var(--pnx-font-weight-strong); }
+    .local-icon img { width: 100%; height: 100%; object-fit: contain; }
+    .local-copy { display: grid; gap: 0.15rem; min-width: 0; }
+    .local-copy strong { font-size: var(--pnx-font-size-md); }
+    .local-copy span { color: var(--pnx-color-text-muted); font-size: var(--pnx-font-size-xs); overflow-wrap: anywhere; }
+    .local-empty { color: var(--pnx-color-text-muted); padding: var(--pnx-space-4); text-align: center; }
+  </style>
+</head>
+<body>
+  <main class="pnx-page local-page" id="root">
+    <p id="hint"></p>
+    <div class="local-toolbar">
+      <input id="search" class="pnx-input local-search" type="search" autocomplete="off" spellcheck="false">
+      <button id="refresh" class="pnx-button pnx-button--ghost" type="button"></button>
+      <button id="add" class="pnx-button pnx-button--primary" type="button" disabled></button>
+    </div>
+    <div id="list" class="local-list" aria-live="polite"></div>
+    <p id="status" class="pnx-status" role="status"></p>
+  </main>
+  <script>
+    (function () {
+      const P = window.Playnux;
+      const $ = (id) => document.getElementById(id);
+      const t = (key, ...args) => {
+        let text = P.t(key);
+        args.forEach((value, index) => { text = text.replace(`{${index}}`, String(value)); });
+        return text;
+      };
+      let apps = [];
+      let selected = new Set();
+      let loading = false;
+
+      function translate() {
+        document.title = t("Local games");
+        $("hint").textContent = t("Choose system shortcuts and Flatpak apps to add to your library.");
+        $("search").placeholder = t("Search apps…");
+        $("refresh").textContent = t("Refresh");
+        $("add").textContent = t("Add selected");
+        render();
+      }
+
+      function status(message, error) {
+        const node = $("status");
+        node.textContent = message;
+        node.className = "pnx-status" + (message ? (error ? " pnx-status--error" : " pnx-status--success") : "");
+      }
+
+      function iconFor(app) {
+        const box = document.createElement("span");
+        box.className = "local-icon";
+        if (app.icon && /^(https?:|data:image\/)/.test(app.icon)) {
+          const image = document.createElement("img");
+          image.src = app.icon;
+          image.alt = "";
+          image.loading = "lazy";
+          image.addEventListener("error", () => { image.remove(); box.textContent = initials(app.name); });
+          box.append(image);
+        } else {
+          box.textContent = initials(app.name);
+        }
+        return box;
+      }
+
+      function initials(name) {
+        return String(name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0].toUpperCase()).join("") || "?";
+      }
+
+      function render() {
+        const query = $("search").value.trim().toLowerCase();
+        const visible = apps.filter((app) => !query || String(app.name || "").toLowerCase().includes(query));
+        const list = $("list");
+        if (!visible.length) {
+          const empty = document.createElement("p");
+          empty.className = "local-empty";
+          empty.textContent = loading ? t("Finding apps…") : t("No game apps found.");
+          list.replaceChildren(empty);
+          $("add").disabled = true;
+          return;
+        }
+        const rows = visible.map((app) => {
+          const row = document.createElement("label");
+          row.className = "local-row";
+          const checkbox = document.createElement("input");
+          checkbox.type = "checkbox";
+          checkbox.checked = selected.has(app.id);
+          checkbox.disabled = Boolean(app.added);
+          checkbox.addEventListener("change", () => {
+            if (checkbox.checked) selected.add(app.id);
+            else selected.delete(app.id);
+            $("add").disabled = selected.size === 0;
+          });
+          const copy = document.createElement("span");
+          copy.className = "local-copy";
+          const name = document.createElement("strong");
+          name.textContent = app.name;
+          const meta = document.createElement("span");
+          const source = app.added ? t("{0} · Already in the library", app.source || "") : (app.source || "");
+          meta.textContent = app.executable ? `${source} · ${app.executable}` : source;
+          copy.append(name, meta);
+          row.append(checkbox, iconFor(app), copy);
+          return row;
+        });
+        list.replaceChildren(...rows);
+        $("add").disabled = selected.size === 0;
+      }
+
+      async function load() {
+        if (loading) return;
+        loading = true;
+        $("refresh").disabled = true;
+        $("add").disabled = true;
+        render();
+        try {
+          const result = await P.run("linux.list-candidates", {});
+          apps = Array.isArray(result) ? result : [];
+          for (const app of apps) if (app.added) selected.delete(app.id);
+          status("", false);
+        } catch (error) {
+          apps = [];
+          status(String(error && error.message || error), true);
+        } finally {
+          loading = false;
+          $("refresh").disabled = false;
+          render();
+        }
+      }
+
+      $("search").addEventListener("input", render);
+      $("refresh").addEventListener("click", () => void load());
+      $("add").addEventListener("click", async () => {
+        const ids = [...selected];
+        if (!ids.length) {
+          status(t("Select at least one app."), true);
+          return;
+        }
+        $("add").disabled = true;
+        try {
+          const result = await P.run("linux.add-games", { candidate_ids: ids });
+          const count = (result && result.games) || ids.length;
+          selected.clear();
+          await load();
+          status(t("{0} apps added to the library.", count), false);
+        } catch (error) {
+          status(String(error && error.message || error), true);
+          $("add").disabled = selected.size === 0;
+        }
+      });
+
+      addEventListener("playnux-ready", translate);
+      if (P.context) translate();
+    })();
+  </script>
+</body>
+</html>
