@@ -147,28 +147,35 @@ dev-view:
 DEV_COPY_DB ?= 1
 
 dev-isolated:
+	@rm -rf /tmp/playnux-dev
 	@$(MAKE) dev DEV_COPY_DB=0
 
 dev:
 	@if [ -d "../Playnux-Plugins" ]; then \
 		echo "▶ Building external plugins (../Playnux-Plugins)..."; \
 		rm -rf ../Playnux-Plugins/dist; \
-		$(MAKE) -C ../Playnux-Plugins release CORE_DIR="$(abspath $(CORE_DIR))"; \
+		go -C ../Playnux-SDK run ./cmd/playnux-sdk release --project "$(abspath ../Playnux-Plugins)" --core "$(abspath $(CORE_DIR))" --sdk-source "$(abspath ../Playnux-SDK)" --key-id official-2026 --include-existing; \
 	fi
 	@$(MAKE) build
 	@echo "▶ Preparing an isolated database and plugin directory (/tmp/playnux-dev)..."
 	@rm -rf /tmp/playnux-dev
-	@mkdir -p /tmp/playnux-dev/plugins /tmp/playnux-dev/catalog
+	@mkdir -p /tmp/playnux-dev/plugins /tmp/playnux-dev/themes /tmp/playnux-dev/catalog
 	@if [ "$(DEV_COPY_DB)" = "1" ]; then \
-		source_db="$${XDG_DATA_HOME:-$$HOME/.local/share}/playnux/playnux.db"; \
-		if [ ! -f "$$source_db" ]; then \
-			source_db="$${XDG_CONFIG_HOME:-$$HOME/.config}/playnux/playnux.db"; \
-		fi; \
-		if [ -f "$$source_db" ]; then \
-			sqlite3 "$$source_db" ".backup '/tmp/playnux-dev/playnux.db'"; \
+		source_db=""; \
+		for candidate in \
+			"$${XDG_CONFIG_HOME:-$$HOME/.config}/playnux/playnux.db" \
+			"$${XDG_DATA_HOME:-$$HOME/.local/share}/playnux/playnux.db"; do \
+			if [ -s "$$candidate" ]; then source_db="$$candidate"; break; fi; \
+		done; \
+		if [ -n "$$source_db" ]; then \
+			if command -v sqlite3 >/dev/null 2>&1; then \
+				sqlite3 "$$source_db" ".backup '/tmp/playnux-dev/playnux.db'"; \
+			else \
+				cp -- "$$source_db" /tmp/playnux-dev/playnux.db; \
+			fi; \
 			if [ -f "$$source_db.key" ]; then cp -- "$$source_db.key" /tmp/playnux-dev/playnux.db.key; fi; \
 			if [ -d "$${source_db%/*}/artwork" ]; then cp -a "$${source_db%/*}/artwork" /tmp/playnux-dev/artwork; fi; \
-			echo "✓ Isolated database copied from the current profile."; \
+			echo "✓ Isolated database copied from $$source_db."; \
 		else \
 			echo "✓ No existing profile found; the isolated database will start empty."; \
 		fi; \
@@ -176,8 +183,9 @@ dev:
 		echo "✓ Starting with a clean empty database (/tmp/playnux-dev)."; \
 	fi
 	@if [ -d "../Playnux-Plugins/dist" ]; then \
-		python3 "$(UI_DIR)/build/dev-catalog.py" ../Playnux-Plugins/dist /tmp/playnux-dev/catalog; \
+		python3 "$(UI_DIR)/build/dev-catalog.py" ../Playnux-Plugins/dist /tmp/playnux-dev/catalog /tmp/playnux-dev/plugins /tmp/playnux-dev/themes; \
 	fi
+	@echo "✓ Local catalog ready. Plugins/themes come from local zips (install from Store in the app)."
 	@python3 -m http.server 18923 --bind 127.0.0.1 --directory /tmp/playnux-dev/catalog >/dev/null 2>&1 & \
 		SERVER_PID=$$!; \
 		trap "kill $$SERVER_PID 2>/dev/null || true" EXIT; \

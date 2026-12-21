@@ -7,6 +7,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/playnux/core/plugins"
 	"github.com/playnux/core/plugins/api"
@@ -45,13 +46,26 @@ var contentTypes = map[string]string{
 	".woff2": "font/woff2",
 }
 
+// PluginLookup resolves compiled-in plugins whose pages are embedded instead
+// of being read from a package folder.
+type PluginLookup interface {
+	Get(id string) (pluginapi.Plugin, bool)
+}
+
 // Service serves declared plugin pages and the non-code assets in their
-// package folders.
+// package folders or embedded in built-in plugins.
 type Service struct {
-	dir string // optional fixed root used by isolated tests
+	dir     string // optional fixed root used by isolated tests
+	plugins PluginLookup
 }
 
 func NewService() *Service { return &Service{} }
+
+// WithPlugins enables serving assets embedded in registered built-in plugins.
+func (s *Service) WithPlugins(plugins PluginLookup) *Service {
+	s.plugins = plugins
+	return s
+}
 
 func (s *Service) pluginsDir() (string, error) {
 	if s != nil && s.dir != "" {
@@ -82,6 +96,13 @@ func (s *Service) servePageAsset(w http.ResponseWriter, r *http.Request) {
 	if !ok || !plugins.ValidID(pluginID) || !safeAssetPath(name) {
 		http.NotFound(w, r)
 		return
+	}
+	if s.plugins != nil {
+		if plugin, found := s.plugins.Get(pluginID); found {
+			if handled := s.serveEmbedded(w, r, pluginID, name, plugin); handled {
+				return
+			}
+		}
 	}
 	dir, err := s.pluginsDir()
 	if err != nil {
@@ -156,6 +177,50 @@ func (s *Service) servePageAsset(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Content-Length", "")
 	http.ServeContent(w, r, info.Name(), info.ModTime(), bytes.NewReader(page))
+}
+
+func (s *Service) serveEmbedded(w http.ResponseWriter, r *http.Request, pluginID, name string, plugin pluginapi.Plugin) bool {
+	manifest := plugin.Manifest()
+	if manifest.ID != pluginID || manifest.Kind == pluginapi.KindTheme {
+		return false
+	}
+	assets, ok := plugin.(pluginapi.AssetProvider)
+	if !ok {
+		return false
+	}
+	ext := strings.ToLower(filepath.Ext(name))
+	contentType := contentTypes[ext]
+	if contentType == "" || strings.EqualFold(filepath.Base(name), "plugin.json") || ext == ".so" {
+		http.NotFound(w, r)
+		return true
+	}
+	if ext == ".html" && !declaredPage(manifest, name) {
+		http.NotFound(w, r)
+		return true
+	}
+	data, found := assets.Asset(name)
+	if !found {
+		http.NotFound(w, r)
+		return true
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Access-Control-Allow-Origin", "null")
+	w.Header().Set("Content-Security-Policy", pageCSP)
+	if ext != ".html" {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(data)
+		return true
+	}
+	if len(data) > maxPageSize {
+		http.Error(w, "plugin page is too large", http.StatusRequestEntityTooLarge)
+		return true
+	}
+	page := injectRuntime(data)
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Content-Length", "")
+	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(page))
+	return true
 }
 
 func safeAssetPath(name string) bool {

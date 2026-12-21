@@ -158,6 +158,12 @@ type LocalProvider interface {
 	IsLocal() bool
 }
 
+// LibrarySelectionResetter lets a local source clear only the saved selection
+// that determines which of its games belong to the shared library.
+type LibrarySelectionResetter interface {
+	ClearLibrarySelection(ctx context.Context) error
+}
+
 // LocalLibrary exposes desktop application discovery and user selection for
 // local sources. The Core uses this interface without knowing the provider.
 type LocalLibrary interface {

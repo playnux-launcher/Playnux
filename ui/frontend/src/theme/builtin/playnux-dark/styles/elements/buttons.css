@@ -1,0 +1,55 @@
+/* One button shape for the whole app: the same height, radius, and text size,
+   wherever the button appears. Screens pick a role, never a color or a size. */
+.primary-button,
+.ghost-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .4rem;
+  min-height: var(--button-height);
+  padding: .38rem .8rem;
+  border-radius: var(--control-radius);
+  font-size: var(--button-font-size);
+  white-space: nowrap;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+}
+
+.primary-button { border: 0; background: var(--primary-bg); color: var(--primary-text); font-weight: 600; }
+.primary-button:hover { background: var(--primary-bg-hover); }
+
+.ghost-button { border: 1px solid var(--control-border); background: var(--control-bg); color: var(--muted-strong); }
+.ghost-button:hover { border-color: var(--control-border-hover); background: var(--control-bg-hover); color: var(--bright); }
+
+.primary-button:disabled,
+.ghost-button:disabled { opacity: .55; cursor: wait; }
+
+.primary-button.compact,
+.ghost-button.compact { min-height: 1.85rem; padding: .28rem .6rem; }
+
+/* The danger role is a ghost button with the danger border and text. */
+.ghost-button.danger-button { border-color: var(--danger-border); color: var(--danger-text); }
+.ghost-button.danger-button:hover { background: var(--danger-soft); color: var(--danger-text); }
+
+.icon-button {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  font-size: 1rem;
+  line-height: 1;
+}
+.icon-button:hover { border-color: var(--control-border-hover); background: var(--control-bg-hover); color: var(--bright); }
+
+.link-button {
+  margin-top: .8rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--system-accent);
+  font-size: .72rem;
+}
+.link-button:hover { text-decoration: underline; }

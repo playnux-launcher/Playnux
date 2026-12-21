@@ -1,11 +1,15 @@
 package linux
 
 import (
+	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	gamemodel "github.com/playnux/core/game"
+	"github.com/playnux/core/plugins/api"
 )
 
 func writeFile(t *testing.T, path, content string) {
@@ -129,5 +133,94 @@ func TestLaunchCommandRejectsMissingExecutable(t *testing.T) {
 	provider := NewProvider()
 	if _, _, err := provider.LaunchCommand(nil); err == nil {
 		t.Fatal("expected an error for an invalid game")
+	}
+}
+
+func TestManifestAndEmbeddedPage(t *testing.T) {
+	var manifest pluginapi.Manifest
+	if err := json.Unmarshal(EmbeddedManifestJSON(), &manifest); err != nil {
+		t.Fatalf("embedded manifest JSON: %v", err)
+	}
+	if err := manifest.Validate(); err != nil {
+		t.Fatalf("manifest validation: %v", err)
+	}
+	if manifest.ID != "linux" || manifest.APIVersion != pluginapi.SupportedAPIVersion {
+		t.Fatalf("manifest = %+v", manifest)
+	}
+	if len(manifest.Actions) != 2 || manifest.Screens[0].Page != "pages/local.html" || len(manifest.MenuActions) == 0 {
+		t.Fatalf("manifest actions/screens/menu = %+v", manifest)
+	}
+	page, ok := (&Provider{}).Asset("pages/local.html")
+	if !ok || len(page) == 0 || !strings.Contains(string(page), "Playnux") {
+		t.Fatalf("embedded page missing or unexpected: ok=%v len=%d", ok, len(page))
+	}
+	if _, ok := (&Provider{}).Asset("../plugin.json"); ok {
+		t.Fatal("asset traversal should not be served")
+	}
+}
+
+type fakePluginDataAPI struct{ fields map[string]json.RawMessage }
+
+func (f *fakePluginDataAPI) GetPluginData(context.Context) (pluginapi.PluginData, error) {
+	if f.fields == nil {
+		f.fields = map[string]json.RawMessage{}
+	}
+	return pluginapi.PluginData{Fields: f.fields}, nil
+}
+func (f *fakePluginDataAPI) AddPluginData(_ context.Context, update pluginapi.PluginDataUpdate) (pluginapi.PluginData, error) {
+	if f.fields == nil {
+		f.fields = map[string]json.RawMessage{}
+	}
+	for key, value := range update.Fields {
+		if string(value) == "null" {
+			delete(f.fields, key)
+		} else {
+			f.fields[key] = value
+		}
+	}
+	return pluginapi.PluginData{Fields: f.fields}, nil
+}
+
+type fakeGameLibraryAPI struct{ games int }
+
+func (f *fakeGameLibraryAPI) GetGames(context.Context, gamemodel.GameQuery) (gamemodel.GamePage, error) {
+	return gamemodel.GamePage{}, nil
+}
+func (f *fakeGameLibraryAPI) SyncLibrary(context.Context) (int, error) {
+	f.games++
+	return f.games, nil
+}
+func (f *fakeGameLibraryAPI) RemoveGames(context.Context, []string) (int, error) { return 0, nil }
+
+func TestRunActionDispatchesLocalActions(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "game.desktop"), "[Desktop Entry]\nName=Game A\nExec=/a %U\nCategories=Game;\n")
+	provider := &Provider{desktopDirs: []string{root}}
+	candidates := provider.Candidates()
+	if len(candidates) != 1 {
+		t.Fatalf("candidates = %+v", candidates)
+	}
+	candidateID := candidates[0].GameID
+	if _, err := provider.RunAction(context.Background(), "linux.add-games", json.RawMessage(`{"ids":["`+candidateID+`"]}`)); err == nil {
+		t.Fatal("add-games without API should fail")
+	}
+	dataAPI := &fakePluginDataAPI{}
+	libraryAPI := &fakeGameLibraryAPI{}
+	provider.SetPluginDataAPI(dataAPI)
+	provider.SetGameLibraryAPI(libraryAPI)
+	result, err := provider.RunAction(context.Background(), "linux.list-candidates", json.RawMessage(`{}`))
+	if err != nil || !strings.Contains(string(result), `"id":"`+candidateID+`"`) {
+		t.Fatalf("list-candidates = %s, %v", result, err)
+	}
+	result, err = provider.RunAction(context.Background(), "linux.add-games", json.RawMessage(`{"ids":["`+candidateID+`"]}`))
+	if err != nil || !strings.Contains(string(result), `"games":1`) || libraryAPI.games != 1 {
+		t.Fatalf("add-games = %s, %v, syncs=%d", result, err, libraryAPI.games)
+	}
+	var selected []string
+	if err := json.Unmarshal(dataAPI.fields["selected_game_ids"], &selected); err != nil || len(selected) != 1 || selected[0] != candidateID {
+		t.Fatalf("saved selection = %v, %v", selected, err)
+	}
+	if _, err := provider.RunAction(context.Background(), "linux.unknown", json.RawMessage(`{}`)); err == nil {
+		t.Fatal("unknown action should fail")
 	}
 }

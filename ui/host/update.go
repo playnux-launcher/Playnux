@@ -23,22 +23,8 @@ func (h *Host) InstallUpdate(version string) error {
 	return nil
 }
 
-func (h *Host) RestartAfterUpdate() error {
-	h.mu.Lock()
-	if h.updateBinary == "" || h.app == nil {
-		h.mu.Unlock()
-		return fmt.Errorf("there is no installed update to restart into")
-	}
-	h.restartBinary = h.updateBinary
-	app := h.app
-	h.mu.Unlock()
-	app.Quit()
-	return nil
-}
-
-// Restart relaunches Playnux with the same binary after the app shuts down.
-// Plugin installs only load on the next launch, so the settings screen offers
-// this instead of asking the user to quit and reopen by hand.
+// Restart relaunches Playnux with the installed update when one is pending, or
+// with the same binary otherwise. Plugin installs only load on the next launch.
 func (h *Host) Restart() error {
 	binary, err := os.Executable()
 	if err != nil {
@@ -48,6 +34,9 @@ func (h *Host) Restart() error {
 	if h.app == nil {
 		h.mu.Unlock()
 		return fmt.Errorf("Playnux is not ready to restart")
+	}
+	if h.updateBinary != "" {
+		binary = h.updateBinary
 	}
 	h.restartBinary = binary
 	app := h.app

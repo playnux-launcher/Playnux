@@ -43,22 +43,25 @@ func ValidID(id string) bool { return catalogIDPattern.MatchString(id) }
 func ExtractPackage(artifact []byte, dest string) error { return extractPackage(artifact, dest) }
 
 type CatalogItem struct {
-	ID               string `json:"id"`
-	Name             string `json:"name"`
-	Category         string `json:"category"`
-	Description      string `json:"description,omitempty"`
-	ReadmeURL        string `json:"readme_url,omitempty"`
-	Author           string `json:"author,omitempty"`
-	Repository       string `json:"repository,omitempty"`
-	Homepage         string `json:"homepage,omitempty"`
-	Icon             string `json:"icon,omitempty"`
-	Updated          string `json:"updated,omitempty"`
-	Version          string `json:"version"`
-	Installed        bool   `json:"installed"`
-	InstalledVersion string `json:"installed_version,omitempty"`
-	UpdateAvailable  bool   `json:"update_available"`
-	ReviewStatus     string `json:"review_status,omitempty"`
-	ReviewVersion    string `json:"review_version,omitempty"`
+	ID                       string `json:"id"`
+	Name                     string `json:"name"`
+	Category                 string `json:"category"`
+	Description              string `json:"description,omitempty"`
+	ReadmeURL                string `json:"readme_url,omitempty"`
+	Author                   string `json:"author,omitempty"`
+	Repository               string `json:"repository,omitempty"`
+	Homepage                 string `json:"homepage,omitempty"`
+	Icon                     string `json:"icon,omitempty"`
+	Updated                  string `json:"updated,omitempty"`
+	Version                  string `json:"version"`
+	Installed                bool   `json:"installed"`
+	InstalledVersion         string `json:"installed_version,omitempty"`
+	InstalledAPIVersion      int    `json:"installed_api_version,omitempty"`
+	InstalledAPIMinorVersion int    `json:"installed_api_minor_version,omitempty"`
+	Incompatible             bool   `json:"incompatible,omitempty"`
+	UpdateAvailable          bool   `json:"update_available"`
+	ReviewStatus             string `json:"review_status,omitempty"`
+	ReviewVersion            string `json:"review_version,omitempty"`
 }
 
 type PluginCatalog struct {
@@ -80,6 +83,9 @@ type CatalogService struct {
 	HTTP      *http.Client
 	PluginDir func() (string, error)
 	ThemeDir  func() (string, error)
+	// IsBuiltin identifies plugins compiled into Playnux. Their old on-disk
+	// packages must not appear as installable catalog entries or be replaced.
+	IsBuiltin func(string) bool
 	// Keys optionally overrides the trusted release public keys (tests/rotation).
 	Keys map[string]ed25519.PublicKey
 }
@@ -115,14 +121,20 @@ func (s CatalogService) List(ctx context.Context) (PluginCatalog, error) {
 		themes, _ := pluginhost.ScanInstalled(themesDir)
 		installed = append(installed, themes...)
 	}
-	byID := make(map[string]pluginapi.Manifest, len(installed))
+	byID := make(map[string]pluginhost.InstalledManifest, len(installed))
 	for _, item := range installed {
-		byID[item.Manifest.ID] = item.Manifest
+		if s.IsBuiltin != nil && s.IsBuiltin(item.Manifest.ID) {
+			continue
+		}
+		byID[item.Manifest.ID] = item
 	}
 	registry, fetchErr := s.fetchRegistry(ctx)
 	items := make([]CatalogItem, 0, len(registry.Entries)+len(installed))
 	seen := make(map[string]bool, len(registry.Entries))
 	for _, entry := range registry.Entries {
+		if s.IsBuiltin != nil && s.IsBuiltin(entry.ID) {
+			continue
+		}
 		item := CatalogItem{ID: entry.ID, Name: entry.Name, Category: string(entry.Category), Description: entry.Description,
 			ReadmeURL: entry.ReadmeURL,
 			Author:    entry.Author, Repository: entry.Repository, Homepage: entry.Homepage, Icon: entry.Icon,
@@ -132,18 +144,29 @@ func (s CatalogService) List(ctx context.Context) (PluginCatalog, error) {
 		}
 		if manifest, ok := byID[entry.ID]; ok {
 			item.Installed = true
-			item.InstalledVersion = manifest.Version
-			item.UpdateAvailable = manifest.Version != entry.Version
+			item.InstalledVersion = manifest.Manifest.Version
+			item.InstalledAPIVersion = manifest.Manifest.APIVersion
+			item.InstalledAPIMinorVersion = manifest.Manifest.APIMinorVersion
+			item.Incompatible = !manifest.Compatible
+			if manifest.Manifest.Icon != "" {
+				item.Icon = pluginIconURL(manifest.Manifest)
+			}
+			// Only a newer catalog version is an update. An installed version
+			// that is newer than the catalog must not be downgraded.
+			item.UpdateAvailable = !item.Incompatible && catalog.CompareSemver(entry.Version, manifest.Manifest.Version) > 0
 		}
 		items = append(items, item)
 		seen[entry.ID] = true
 	}
 	for _, manifest := range byID {
-		if seen[manifest.ID] {
+		if seen[manifest.Manifest.ID] {
 			continue
 		}
-		items = append(items, CatalogItem{ID: manifest.ID, Name: manifest.Name, Category: categoryFor(manifest.Kind),
-			Description: manifest.Description, Version: manifest.Version, Installed: true, InstalledVersion: manifest.Version})
+		items = append(items, CatalogItem{ID: manifest.Manifest.ID, Name: manifest.Manifest.Name, Category: categoryFor(manifest.Manifest.Kind),
+			Description: manifest.Manifest.Description, Icon: pluginIconURL(manifest.Manifest), Version: manifest.Manifest.Version, Installed: true,
+			InstalledVersion: manifest.Manifest.Version, InstalledAPIVersion: manifest.Manifest.APIVersion,
+			InstalledAPIMinorVersion: manifest.Manifest.APIMinorVersion,
+			Incompatible:             !manifest.Compatible})
 	}
 	sort.SliceStable(items, func(i, j int) bool {
 		left, right := categoryRank(items[i].Category), categoryRank(items[j].Category)
@@ -157,6 +180,42 @@ func (s CatalogService) List(ctx context.Context) (PluginCatalog, error) {
 		result.Warning = fmt.Sprintf("Catalog unavailable: %v", fetchErr)
 	}
 	return result, nil
+}
+
+func pluginIconURL(manifest pluginapi.Manifest) string {
+	if manifest.Icon == "" {
+		return ""
+	}
+	prefix := "/plugin-page/"
+	if manifest.Kind == pluginapi.KindTheme {
+		prefix = "/theme-view/"
+	}
+	return prefix + manifest.ID + "/" + manifest.Icon
+}
+
+// Installed reports whether a package with this ID is present in the plugin or
+// theme folders, without fetching the catalog.
+func (s CatalogService) Installed(id string) bool {
+	if !catalogIDPattern.MatchString(id) {
+		return false
+	}
+	dirs := []func() (string, error){s.pluginDir}
+	if s.ThemeDir != nil {
+		dirs = append(dirs, s.themeDir)
+	}
+	for _, resolve := range dirs {
+		dir, err := resolve()
+		if err != nil {
+			continue
+		}
+		installed, _ := pluginhost.ScanInstalled(dir)
+		for _, item := range installed {
+			if item.Manifest.ID == id {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Readme uses the installed package documentation when available, otherwise
@@ -233,6 +292,9 @@ func (s CatalogService) Install(ctx context.Context, id string) error {
 	if !catalogIDPattern.MatchString(id) {
 		return fmt.Errorf("invalid plugin id: %q", id)
 	}
+	if s.IsBuiltin != nil && s.IsBuiltin(id) {
+		return fmt.Errorf("plugin %q is built into Playnux and cannot be installed as a package", id)
+	}
 	registry, err := s.fetchRegistry(ctx)
 	if err != nil {
 		return err
@@ -270,7 +332,7 @@ func (s CatalogService) Install(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	return installPackage(dir, artifact, entry.ID, entry.Version, installedEntry, s.themeDir)
+	return installPackage(dir, artifact, entry.ID, entry.Version, installedEntry, s.themeDir, s.IsBuiltin)
 }
 
 func (s CatalogService) InstallPackage(source string) error {
@@ -303,12 +365,15 @@ func (s CatalogService) InstallPackage(source string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create plugins folder: %w", err)
 	}
-	return installPackage(dir, artifact, "", "", nil, s.themeDir)
+	return installPackage(dir, artifact, "", "", nil, s.themeDir, s.IsBuiltin)
 }
 
 func (s CatalogService) Remove(ctx context.Context, id string) error {
 	if !catalogIDPattern.MatchString(id) {
 		return fmt.Errorf("invalid plugin id: %q", id)
+	}
+	if s.IsBuiltin != nil && s.IsBuiltin(id) {
+		return fmt.Errorf("plugin %q is built into Playnux and cannot be removed", id)
 	}
 	dirs := make([]string, 0, 2)
 	if pluginsDir, err := s.pluginDir(); err == nil {
@@ -418,7 +483,7 @@ func (s CatalogService) fetchRegistry(ctx context.Context) (catalog.Registry, er
 	return registry, nil
 }
 
-func installPackage(pluginsDir string, artifact []byte, expectedID, expectedVersion string, entry *catalog.RegistryEntry, resolveThemes func() (string, error)) error {
+func installPackage(pluginsDir string, artifact []byte, expectedID, expectedVersion string, entry *catalog.RegistryEntry, resolveThemes func() (string, error), isBuiltin func(string) bool) error {
 	stage, err := os.MkdirTemp(filepath.Dir(pluginsDir), ".install-package-")
 	if err != nil {
 		return fmt.Errorf("create install staging folder: %w", err)
@@ -427,9 +492,15 @@ func installPackage(pluginsDir string, artifact []byte, expectedID, expectedVers
 	if err := extractPackage(artifact, stage); err != nil {
 		return fmt.Errorf("invalid package: %w", err)
 	}
-	manifest, err := pluginhost.ReadManifestFile(filepath.Join(stage, "plugin.json"))
+	manifest, err := pluginhost.ReadInstalledManifest(filepath.Join(stage, "plugin.json"))
 	if err != nil {
 		return fmt.Errorf("invalid package: %w", err)
+	}
+	if !manifest.Compatible() {
+		return fmt.Errorf("plugin %s requires a newer Playnux version (API %d.%d; this version supports up to %d.%d); update Playnux to install it", manifest.ID, manifest.APIVersion, manifest.APIMinorVersion, pluginapi.SupportedAPIVersion, pluginapi.SupportedAPIMinorVersion)
+	}
+	if isBuiltin != nil && isBuiltin(manifest.ID) {
+		return fmt.Errorf("plugin %q is built into Playnux and cannot be installed as a package", manifest.ID)
 	}
 	if expectedID != "" && manifest.ID != expectedID {
 		return fmt.Errorf("package for %s declares plugin %q", expectedID, manifest.ID)
@@ -498,33 +569,37 @@ func installPackage(pluginsDir string, artifact []byte, expectedID, expectedVers
 // validatePluginPages checks that every page declared in the manifest exists in
 // the package and stays inside its folder.
 func validatePluginPages(stage string, manifest pluginapi.Manifest) error {
-	names := make([]string, 0, len(manifest.Screens)+len(manifest.PropertyTabs))
+	type asset struct{ name, kind string }
+	names := make([]asset, 0, len(manifest.Screens)+len(manifest.PropertyTabs)+1)
+	if manifest.Icon != "" {
+		names = append(names, asset{name: manifest.Icon, kind: "icon"})
+	}
 	for _, screen := range manifest.Screens {
 		if screen.Page != "" {
-			names = append(names, screen.Page)
+			names = append(names, asset{name: screen.Page, kind: "page"})
 		}
 	}
 	for _, tab := range manifest.PropertyTabs {
 		if tab.Page != "" {
-			names = append(names, tab.Page)
+			names = append(names, asset{name: tab.Page, kind: "page"})
 		}
 	}
-	for _, name := range names {
-		filename := filepath.Join(stage, filepath.FromSlash(name))
+	for _, item := range names {
+		filename := filepath.Join(stage, filepath.FromSlash(item.name))
 		relative, err := filepath.Rel(stage, filename)
 		if err != nil || !filepath.IsLocal(relative) {
-			return fmt.Errorf("package for %s has an unsafe page path %q", manifest.ID, name)
+			return fmt.Errorf("package for %s has an unsafe %s path %q", manifest.ID, item.kind, item.name)
 		}
 		info, err := os.Stat(filename)
 		if err != nil || !info.Mode().IsRegular() {
-			return fmt.Errorf("package for %s has no page %s", manifest.ID, name)
+			return fmt.Errorf("package for %s has no %s %s", manifest.ID, item.kind, item.name)
 		}
 	}
 	return nil
 }
 
 func validateThemePackage(stage string, manifest pluginapi.Manifest) error {
-	for _, name := range []string{manifest.Entry, manifest.Style} {
+	for _, name := range []string{manifest.Entry, manifest.Style, manifest.Icon} {
 		if name == "" {
 			continue
 		}

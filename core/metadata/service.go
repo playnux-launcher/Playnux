@@ -63,10 +63,11 @@ type PluginRefresher func(context.Context, string, string, []string, *NameChoice
 // Service fills missing metadata in configured source order. It owns the
 // domain rules; the application supplies persistence and plugin adapters.
 type Service struct {
-	repository Repository
-	artwork    ArtworkDownloader
-	refresh    PluginRefresher
-	lock       sync.Locker
+	repository    Repository
+	artwork       ArtworkDownloader
+	refresh       PluginRefresher
+	lock          sync.Locker
+	isLocalSource func(string) bool
 }
 
 func NewService(repository Repository, artwork ArtworkDownloader, refresh PluginRefresher, lock sync.Locker) *Service {
@@ -74,6 +75,12 @@ func NewService(repository Repository, artwork ArtworkDownloader, refresh Plugin
 		lock = &sync.Mutex{}
 	}
 	return &Service{repository: repository, artwork: artwork, refresh: refresh, lock: lock}
+}
+
+// SetLocalSourcePredicate identifies local providers so historical sync
+// snapshots cannot be mistaken for authoritative store metadata.
+func (s *Service) SetLocalSourcePredicate(predicate func(string) bool) {
+	s.isLocalSource = predicate
 }
 
 // EnrichGame applies policy source-by-source. Each lower-priority source sees
@@ -208,6 +215,9 @@ func (s *Service) clearMetadataFields(ctx context.Context, id string) error {
 }
 
 func (s *Service) fillFromStore(ctx context.Context, current *gamemodel.Game, missing map[string]bool, nameChoice *NameChoice) error {
+	if s.isLocalSource != nil && s.isLocalSource(current.PluginID) {
+		return nil
+	}
 	official, err := s.repository.StoreMetadata(ctx, current.PluginID, current.GameID)
 	if err != nil || official == nil {
 		return err

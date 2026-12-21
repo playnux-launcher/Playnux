@@ -1,6 +1,6 @@
 import * as Host from "../../bindings/github.com/playnux/ui/host/host.js";
 
-import { t } from "../i18n";
+import { language, t } from "../i18n";
 
 interface StepAction {
   label: string;
@@ -329,7 +329,7 @@ function finish(): void {
   window.removeEventListener("resize", position);
   previousFocus?.focus?.();
   previousFocus = null;
-  void Host.CompleteOnboarding().catch(() => undefined);
+  void Host.AddPreferences({ onboarding: { completed: true } }).catch(() => undefined);
 }
 
 function next(): void {
@@ -417,12 +417,14 @@ function showLanguagePrompt(): void {
 
   const choose = async (value: "en" | "pt-BR"): Promise<void> => {
     localStorage.setItem(languageKey, value);
+    const reloadLocally = value === language;
     try {
-      await Host.SetLanguage(value);
+      await Host.AddPreferences({ general: { language: value } });
     } catch {
       // Keep the local choice even if persistence fails.
     }
-    location.reload();
+    // A different language reloads from the preferences:changed event.
+    if (reloadLocally) location.reload();
   };
 
   const english = document.createElement("button");
@@ -447,14 +449,11 @@ function showLanguagePrompt(): void {
 
 export async function setupOnboarding(): Promise<void> {
   let completed = true;
-  try {
-    completed = await Host.GetOnboardingStatus();
-  } catch {
-    return;
-  }
   let languageChosen = "";
   try {
-    languageChosen = (await Host.GetUISettings())?.language ?? "";
+    const preferences = await Host.GetPreferences("");
+    completed = preferences?.onboarding?.completed ?? false;
+    languageChosen = preferences?.general?.language ?? "";
   } catch {
     return;
   }

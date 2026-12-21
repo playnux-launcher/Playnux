@@ -1,6 +1,7 @@
 import { Browser } from "@wailsio/runtime";
 import * as Host from "../../bindings/github.com/playnux/ui/host/host.js";
 import type { GameDataUpdate, GameLaunchUpdate, Manifest } from "../../bindings/github.com/playnux/core/plugins/api/models.js";
+import type { PluginSettingsUpdate } from "../../bindings/github.com/playnux/core/api/system/models.js";
 import type { Game } from "../../bindings/github.com/playnux/core/game/models.js";
 import { language } from "../i18n";
 import { messageOf } from "../shared/feedback";
@@ -53,6 +54,9 @@ export function createPluginFrame(options: PluginFrameOptions): PluginFrame {
     const translations = options.manifest.translations?.[language] ?? {};
     const tokens = collectThemeTokens();
     tokens["--pnx-root-font-size"] = getComputedStyle(document.documentElement).fontSize;
+    const reducedMotion = document.body.classList.contains("no-transitions")
+      || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    tokens["--pnx-effects-enabled"] = reducedMotion ? "0" : "1";
     frame.contentWindow?.postMessage({
       channel: PLUGIN_PAGE_CHANNEL,
       type: "init",
@@ -65,8 +69,13 @@ export function createPluginFrame(options: PluginFrameOptions): PluginFrame {
       language,
       translations,
       tokens,
+      reducedMotion,
     }, "*");
   };
+
+  const reducedMotionQuery = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  const refreshAccessibilityState = (): void => postInit();
+  reducedMotionQuery?.addEventListener("change", refreshAccessibilityState);
 
   const reply = (type: string, requestID: unknown, payload: Record<string, unknown>): void => {
     if (destroyed) return;
@@ -94,7 +103,7 @@ export function createPluginFrame(options: PluginFrameOptions): PluginFrame {
         return;
       }
       try {
-        const result = await Host.RunPluginAction(event.data.actionID, event.data.args ?? {});
+        const result = await Host.Run(event.data.actionID, event.data.args ?? {});
         openResultURL(result);
         reply("action_result", event.data.requestID, { result });
       } catch (error) {
@@ -117,6 +126,7 @@ export function createPluginFrame(options: PluginFrameOptions): PluginFrame {
     refresh: postInit,
     destroy(): void {
       destroyed = true;
+      reducedMotionQuery?.removeEventListener("change", refreshAccessibilityState);
       window.removeEventListener("message", onMessage);
     },
   };
@@ -127,12 +137,10 @@ async function handleRequest(pluginID: string, data: Record<string, unknown>): P
   switch (method) {
     case "getPluginSettings":
       return Host.GetPluginSettings(pluginID);
-    case "savePluginSettings":
-      return Host.SavePluginSettings(pluginID, (data.values ?? {}) as Record<string, string>);
-    case "clearPluginSettings":
-      return Host.ClearPluginSettings(pluginID);
+    case "addPluginSettings":
+      return Host.AddPluginSettings(pluginID, (data.update ?? {}) as PluginSettingsUpdate);
     case "pickGameExecutable":
-      return Host.PickGameExecutable();
+      return Host.PickFile("executable");
     case "pickDirectory":
       return Host.PickDirectory();
     default:

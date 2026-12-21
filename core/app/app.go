@@ -9,6 +9,7 @@ import (
 	"crypto/ed25519"
 	"fmt"
 	"github.com/playnux/core/api/system"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -16,12 +17,12 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/playnux/core/artwork"
 	"github.com/playnux/core/auth"
 	"github.com/playnux/core/database"
-	coreEmulation "github.com/playnux/core/emulation"
 	gameLibrary "github.com/playnux/core/library"
 	"github.com/playnux/core/metadata"
 	"github.com/playnux/core/plugins/api"
@@ -30,6 +31,7 @@ import (
 	"github.com/playnux/core/runner/launcher"
 	coreSettings "github.com/playnux/core/settings"
 	coreSources "github.com/playnux/core/sources"
+	sourcebuiltin "github.com/playnux/core/sources/builtin"
 	"github.com/playnux/core/sources/contracts"
 )
 
@@ -38,17 +40,28 @@ type ApplicationStatus = system.ApplicationStatus
 
 // App is the facade used by the Wails service.
 type App struct {
+	builtinThemeAssets fs.FS
 	artworkDir         string
 	dataDir            string
 	db                 database.Persistence
 	manager            *auth.Manager
 	providers          map[string]store.StoreProvider
+	builtinPlugins     map[string]struct{}
 	plugins            *pluginhost.Registry
 	apps               *applications.Registry
 	launcher           *launcher.Launcher
+	gameplayMu         sync.RWMutex
+	gameplaySink       GameplaySink
+	sessionsMu         sync.Mutex
+	sessions           map[string]*playSession
+	sessionsWG         sync.WaitGroup
+	closing            atomic.Bool
 	metadataMu         sync.Mutex
+	preferencesMu      sync.RWMutex
 	pickOneMu          sync.RWMutex
 	pickOneHandler     func(context.Context, pluginapi.PickMode, []pluginapi.PickOption) (pluginapi.PickOption, error)
+	imageSearchMu      sync.RWMutex
+	imageSearchHandler ImageSearchHandler
 	disabledPlugins    sync.Map
 	gameDataJobs       chan gameDataJob
 	gameDataQueueMu    sync.Mutex
@@ -58,7 +71,6 @@ type App struct {
 	downloadMu         sync.Mutex
 	artwork            *artwork.Manager
 	libraryService     *gameLibrary.Service
-	emulationService   *coreEmulation.Service
 	storeService       *coreSources.Service
 	metadataService    *metadata.Service
 	settingsService    *coreSettings.Service
@@ -67,6 +79,17 @@ type App struct {
 	configured         map[string]bool
 	catalogClient      *http.Client
 	catalogSigningKeys map[string]ed25519.PublicKey
+	catalogWarningMu   sync.Mutex
+	catalogWarning     string
+}
+
+// SetBuiltinThemeAssets supplies the embedded theme package created by the
+// frontend build. It must be set during app bootstrap before theme discovery
+// or asset requests begin.
+func (c *App) SetBuiltinThemeAssets(assets fs.FS) {
+	if c != nil {
+		c.builtinThemeAssets = assets
+	}
 }
 
 // DefaultDBPath returns an explicit development override or
@@ -135,12 +158,31 @@ func newApp(dbPath string, view auth.WebView, sink launcher.Sink, providers []st
 	if err != nil {
 		return nil, err
 	}
+	if err := sourcebuiltin.MigrateLegacyData(context.Background(), db); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 
 	artworkDir := ""
 	if dbPath != ":memory:" && !strings.Contains(dbPath, "mode=memory") {
 		artworkDir = filepath.Join(filepath.Dir(dbPath), "artwork")
 	}
 	byID := make(map[string]store.StoreProvider, len(providers))
+	externalPluginIDs := make(map[string]struct{}, len(plugins))
+	for _, plugin := range plugins {
+		if plugin != nil {
+			externalPluginIDs[plugin.Manifest().ID] = struct{}{}
+		}
+	}
+	builtinPlugins := make(map[string]struct{})
+	for _, provider := range providers {
+		if _, isPlugin := provider.(pluginapi.Plugin); !isPlugin {
+			continue
+		}
+		if _, external := externalPluginIDs[provider.ID()]; !external {
+			builtinPlugins[provider.ID()] = struct{}{}
+		}
+	}
 	apps := applications.NewRegistry()
 	core := &App{
 		artworkDir:        artworkDir,
@@ -148,16 +190,19 @@ func newApp(dbPath string, view auth.WebView, sink launcher.Sink, providers []st
 		db:                db,
 		manager:           auth.NewManager(db, view, providers...),
 		providers:         byID,
+		builtinPlugins:    builtinPlugins,
 		plugins:           registry,
 		apps:              apps,
 		configured:        make(map[string]bool),
 		libraryService:    gameLibrary.New(db, byID),
-		emulationService:  coreEmulation.New(db, byID),
 		gameDataJobs:      make(chan gameDataJob, 2048),
 		queuedGameData:    make(map[string]struct{}),
 		gameDataAttempted: make(map[string]time.Time),
+		sessions:          make(map[string]*playSession),
 	}
 	core.launcher = launcher.New(byID, processChecker{core: core}, sink)
+	core.launcher.SetSessionSink(core)
+	core.launcher.SetFailureHandler(core.launchFailed)
 	core.launcher.SetPluginFailureHandler(func(id string, err error) {
 		name := id
 		if plugin, ok := core.plugins.Get(id); ok {
@@ -175,12 +220,13 @@ func newApp(dbPath string, view auth.WebView, sink launcher.Sink, providers []st
 	storeGuard := storeCallGuard{app: core}
 	core.manager.SetProviderCallGuard(storeGuard)
 	core.storeService = coreSources.New(core.manager, providers, core.db, core.apps, core.libraryService, storeGuard)
-	if err := core.emulationService.Load(context.Background()); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
 	core.artwork = &artwork.Manager{Dir: artworkDir}
 	core.metadataService = metadata.NewService(core.db, core.artwork, core.refreshMetadataSource, &core.downloadMu)
+	core.metadataService.SetLocalSourcePredicate(func(id string) bool {
+		provider := core.providers[id]
+		local, ok := provider.(store.LocalProvider)
+		return ok && local.IsLocal()
+	})
 	core.settingsService = coreSettings.New(core.db)
 	if err := core.libraryService.Load(context.Background()); err != nil {
 		_ = db.Close()
@@ -197,7 +243,9 @@ func (c *App) Close() error {
 	if c == nil {
 		return nil
 	}
+	c.closing.Store(true)
 	c.launcher.Close()
+	c.stopSessions()
 	return c.db.Close()
 }
 

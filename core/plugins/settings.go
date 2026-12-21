@@ -53,7 +53,10 @@ func (s Settings) Read(ctx context.Context, id string, configured bool) (PluginS
 	return result, nil
 }
 
-func (s Settings) Save(ctx context.Context, id string, values map[string]string, retry func(), reload func() error) error {
+// Add merges values and explicitly removes the listed keys. Keys not provided
+// keep their stored value; secret fields with an empty value also keep it
+// unless the key is listed in remove.
+func (s Settings) Add(ctx context.Context, id string, values map[string]string, remove []string, retry func(), reload func() error) error {
 	registered, ok := s.Registry.Get(id)
 	if !ok {
 		return fmt.Errorf("unknown plugin")
@@ -63,6 +66,13 @@ func (s Settings) Save(ctx context.Context, id string, values map[string]string,
 	known := make(map[string]bool, len(fields))
 	for _, field := range fields {
 		known[field.Key] = true
+	}
+	removed := make(map[string]bool, len(remove))
+	for _, key := range remove {
+		if !known[key] {
+			return fmt.Errorf("unknown setting: %s", key)
+		}
+		removed[key] = true
 	}
 	for key := range values {
 		if !known[key] {
@@ -75,6 +85,10 @@ func (s Settings) Save(ctx context.Context, id string, values map[string]string,
 	}
 	saved := make(map[string]string, len(fields))
 	for _, field := range fields {
+		if removed[field.Key] {
+			saved[field.Key] = ""
+			continue
+		}
 		value, provided := values[field.Key]
 		if !provided {
 			value = existing[field.Key]
@@ -86,8 +100,8 @@ func (s Settings) Save(ctx context.Context, id string, values map[string]string,
 		}
 		saved[field.Key] = value
 	}
-	for _, field := range manifest.SettingFields() {
-		if field.Required && saved[field.Key] == "" {
+	for _, field := range fields {
+		if field.Required && !removed[field.Key] && saved[field.Key] == "" {
 			return fmt.Errorf("fill in all required settings")
 		}
 	}
@@ -96,20 +110,6 @@ func (s Settings) Save(ctx context.Context, id string, values map[string]string,
 	}
 	if retry != nil {
 		retry()
-	}
-	if reload != nil {
-		return reload()
-	}
-	return nil
-}
-
-func (s Settings) Clear(ctx context.Context, id string, reload func() error) error {
-	registered, ok := s.Registry.Get(id)
-	if !ok {
-		return fmt.Errorf("unknown plugin")
-	}
-	if err := s.Store.DeleteSession(ctx, SessionKey(registered.Manifest())); err != nil {
-		return err
 	}
 	if reload != nil {
 		return reload()

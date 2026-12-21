@@ -1,0 +1,225 @@
+/* The details view hero: background artwork or trailer, logo, title, the action
+   bar with the game stats, and the two content columns. A
+   theme may rewrite this file, including the hero height and the position of
+   every element, because the view belongs to the theme. */
+.details-hero {
+  /* Give the artwork a taller viewport so cover/banner art loses less top and
+     bottom content when it is cropped to the app window's aspect ratio. */
+  --hero-height: clamp(18.5rem, 42.2vh, 27.7rem);
+  container-type: inline-size;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--bg);
+}
+.hero-media { position: absolute; inset: 0 0 auto; height: var(--hero-height); overflow: hidden; }
+.hero-media img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: .88;
+  transition: opacity .45s ease, transform .8s ease;
+}
+.hero-media img.artwork-fade-layer { opacity: 0; transition: opacity .34s cubic-bezier(.22, .8, .3, 1); }
+.hero-media img.artwork-fade-layer.is-artwork-active { opacity: .88; }
+.hero-media img.artwork-fade-layer.is-artwork-loading { opacity: 0; }
+.hero-media img:is([src=""], .is-loading, :not([src])) { opacity: 0; transition: none; }
+
+.background-trailer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.background-trailer > :is(video, iframe) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.background-trailer.trailer-playing > :is(video, iframe) { opacity: 1; transition: opacity .25s ease; }
+.background-trailer > video { object-fit: cover; }
+
+.hero-shade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--bg) 20%, transparent) 35%, color-mix(in srgb, var(--bg) 85%, transparent) 75%, var(--bg) 100%),
+    linear-gradient(90deg, color-mix(in srgb, var(--bg) 65%, transparent) 0%, color-mix(in srgb, var(--bg) 20%, transparent) 40%, transparent 70%);
+}
+.hero-body {
+  position: relative;
+  z-index: 1;
+  max-width: 78rem;
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 0 42px 46px;
+  transition: opacity .18s ease;
+}
+.details-hero.is-selection-pending .hero-body { opacity: .62; }
+.hero-header {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: .85rem;
+  min-height: calc(var(--hero-height) - 2.25rem);
+  padding-top: 2rem;
+}
+.hero-art { display: flex; align-items: flex-end; width: min(540px, 100%); min-height: 112px; }
+.hero-art img {
+  width: min(420px, 78%);
+  height: clamp(76px, 14.3vh, 130px);
+  object-fit: contain;
+  object-position: left bottom;
+  filter: drop-shadow(0 8px 22px var(--shadow-color));
+  opacity: 1;
+  transition: opacity .18s ease;
+}
+.hero-art img.is-loading { opacity: 0; }
+.hero-art h1 {
+  margin: 0;
+  color: var(--bright);
+  font-size: clamp(1.875rem, calc(4.2vw * var(--ui-text-scale, 1)), 3.25rem);
+  font-weight: 300;
+  letter-spacing: -.035em;
+  line-height: 1.05;
+  text-shadow: var(--text-shadow);
+}
+
+/* The action bar below the artwork, like the Steam one: Play first, the facts
+   right after it, and the square icon buttons on the right. */
+.hero-playbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .85rem 1.25rem;
+  margin-top: 1.35rem;
+  padding: .55rem .7rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--panel-strong) 86%, transparent);
+  backdrop-filter: blur(8px);
+}
+.hero-primary-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+
+.play-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 150px;
+  padding: .7rem 1.5rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--primary-text);
+  font-size: .8125rem;
+  font-weight: 700;
+  letter-spacing: .05em;
+  cursor: pointer;
+  transition: background-color .15s ease, transform .1s ease;
+}
+.play-button:hover { background: color-mix(in srgb, var(--accent) 82%, white); }
+.play-button.is-install {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--bright);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.play-button.is-install:hover { border-color: var(--bright); background: var(--tint); }
+.play-button:disabled, .play-button.is-disabled { background: var(--panel-soft); color: var(--muted); box-shadow: none; cursor: not-allowed; }
+
+.details-stats { display: flex; flex-wrap: wrap; margin: 0 auto; }
+.details-stats:empty { display: none; }
+
+/* Square icon buttons: properties and favorite, the same pair the Steam
+   library keeps at the right end of the play row. */
+.hero-icon-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.hero-icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 2.35rem;
+  height: 2.35rem;
+  padding: 0;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  background: var(--control-bg);
+  color: var(--text);
+  cursor: pointer;
+  transition: background-color .14s ease, color .14s ease, border-color .14s ease;
+}
+.hero-icon-button svg { width: 1.1rem; height: 1.1rem; fill: currentColor; }
+.hero-icon-button:hover,
+.hero-icon-button:focus-visible { border-color: var(--control-border-hover); background: var(--control-bg-hover); color: var(--bright); }
+.hero-icon-button[aria-pressed="true"] { border-color: #fff; background: #fff; color: #111820; }
+.hero-icon-button:disabled { opacity: .5; cursor: not-allowed; }
+.details-stats > div {
+  padding: 0 clamp(.7rem, 1.8vw, 1.3rem);
+  border-left: 1px solid var(--border-soft);
+}
+.details-stats > div:first-child { padding-left: 0; border-left: 0; }
+.details-stats dt {
+  color: var(--muted);
+  font-size: var(--font-2xs);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.details-stats dd { margin: .14rem 0 0; color: var(--bright); font-size: var(--font-sm); }
+
+/* Content: the description column and the details panel column. */
+.details-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(15rem, 21rem);
+  gap: 1rem;
+  align-items: start;
+  margin-top: 1rem;
+}
+.details-main, .details-side { display: grid; gap: 1rem; min-width: 0; }
+.details-panel {
+  min-width: 0;
+  padding: 1rem 1.15rem;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+.details-panel-title {
+  margin: 0 0 .7rem;
+  padding-bottom: .5rem;
+  border-bottom: 1px solid var(--border-soft);
+  color: var(--muted-strong);
+  font-size: var(--font-xs);
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.details-about .game-synopsis { max-width: 60rem; }
+
+.hero-placeholder {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  min-height: 100%;
+  padding: 45px;
+}
+.hero-placeholder h1 { margin: 0 0 8px; color: var(--bright); font-size: 1.75rem; font-weight: 300; }
+.hero-placeholder > div > p { margin: 0; max-width: 420px; color: var(--muted); font-size: .72rem; line-height: 1.6; }
+.hero-placeholder .empty { margin: 0; }
+
+@container (max-width: 900px) {
+  .details-columns { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 1120px) {
+  .hero-body { padding-left: 30px; padding-right: 30px; }
+}
+@media (max-width: 720px) {
+  .hero-body { padding: 0 20px 40px; }
+  .hero-art h1 { font-size: 1.875rem; }
+  .hero-playbar { align-items: flex-start; }
+  .details-stats > div { padding-left: 0; padding-right: .8rem; border-left: 0; }
+}

@@ -1,0 +1,39 @@
+/* Tabs: the Properties dialog and every dialog tab bar share this look. */
+.properties-tabs,
+.dialog-tabs {
+  display: flex;
+  gap: 2px;
+  padding: .4rem .6rem 0;
+  background: var(--system-surface);
+  border-bottom: 1px solid var(--system-border);
+}
+
+.properties-tabs button,
+.dialog-tab {
+  min-height: 1.95rem;
+  padding: .3rem .9rem;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  background: transparent;
+  color: var(--system-muted);
+  font: inherit;
+  font-size: .8rem;
+}
+
+.properties-tabs button:hover,
+.dialog-tab:hover { background: var(--system-surface-soft); color: var(--system-text); }
+
+.properties-tabs button[aria-current="page"],
+.dialog-tab.is-active {
+  border-color: var(--system-border);
+  background: var(--system-surface-raised);
+  color: var(--system-text-strong);
+}
+
+/* Playnite marks a settings page with unsaved changes on its own tab. */
+.properties-tabs button.is-dirty::after {
+  content: "•";
+  margin-left: .35em;
+  color: var(--warning);
+}

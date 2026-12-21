@@ -163,6 +163,28 @@ ORDER BY plugin_id, key;`, entity, entityID)
 	return values, nil
 }
 
+// ForPluginEntity returns only one plugin's values for one entity. It avoids
+// materializing other plugins' namespaces for the public plugin data API.
+func (r *Repo) ForPluginEntity(ctx context.Context, pluginID, entity, entityID string) (map[string]json.RawMessage, error) {
+	rows, err := r.conn.QueryContext(ctx, `
+SELECT key, value FROM plugin_data
+WHERE plugin_id = ? AND entity = ? AND entity_id = ?
+ORDER BY key;`, pluginID, entity, entityID)
+	if err != nil {
+		return nil, fmt.Errorf("list plugin data for %s/%s: %w", pluginID, entity, err)
+	}
+	defer rows.Close()
+	values := make(map[string]json.RawMessage)
+	for rows.Next() {
+		var key, value string
+		if err := rows.Scan(&key, &value); err != nil {
+			return nil, err
+		}
+		values[key] = json.RawMessage(value)
+	}
+	return values, rows.Err()
+}
+
 // Delete removes one plugin value.
 func (r *Repo) Delete(ctx context.Context, pluginID, entity, entityID, key string) error {
 	if entity == EntityGame {

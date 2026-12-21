@@ -101,3 +101,42 @@ func TestRuntimeSkipsDisabledPluginAndReturnsLoadError(t *testing.T) {
 		t.Fatalf("load error = %v, want %v", err, wantErr)
 	}
 }
+
+func TestRuntimeLoadErrorDisablesOnlyFailingPlugin(t *testing.T) {
+	broken := pluginapi.Manifest{ID: "broken", Name: "Broken", Version: "1.0.0", Kind: pluginapi.KindStore, APIVersion: pluginapi.SupportedAPIVersion}
+	healthy := pluginapi.Manifest{ID: "healthy", Name: "Healthy", Version: "1.0.0", Kind: pluginapi.KindMetadata, APIVersion: pluginapi.SupportedAPIVersion}
+	registry := runtimeTestRegistry{
+		&runtimeTestPlugin{manifest: broken, configured: true},
+		&runtimeTestPlugin{manifest: healthy, configured: true},
+	}
+	var failed []string
+	runtime := Runtime{
+		Registry: registry,
+		Callbacks: RuntimeCallbacks{
+			Disabled: func(string) bool { return false },
+			LoadSettings: func(_ context.Context, manifest pluginapi.Manifest) (map[string]string, error) {
+				if manifest.ID == broken.ID {
+					return nil, errors.New("settings unavailable")
+				}
+				return map[string]string{}, nil
+			},
+			WithSettings: func(_ string, _ string, configurable pluginapi.ConfigurablePlugin, values map[string]string) pluginapi.Plugin {
+				return configurable.WithSettings(values)
+			},
+			IsConfigured: func(_ string, _ string, configurable pluginapi.ConfigurablePlugin) bool {
+				return configurable.Configured()
+			},
+			OnLoadError: func(id, _ string, _ error) { failed = append(failed, id) },
+		},
+	}
+	state, err := runtime.Load(context.Background())
+	if err != nil {
+		t.Fatalf("Load returned error with OnLoadError set: %v", err)
+	}
+	if len(failed) != 1 || failed[0] != broken.ID {
+		t.Fatalf("failed plugins = %v", failed)
+	}
+	if state.Configured[broken.ID] || !state.Configured[healthy.ID] {
+		t.Fatalf("configured = %+v", state.Configured)
+	}
+}

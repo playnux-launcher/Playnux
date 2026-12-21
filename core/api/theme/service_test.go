@@ -8,7 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/playnux/core/plugins/api"
 )
@@ -50,6 +52,9 @@ func TestServiceListsThemesAndServesDeclaredAssets(t *testing.T) {
 	if !reflect.DeepEqual(gotIDs, wantIDs) {
 		t.Fatalf("theme order = %v, want %v", gotIDs, wantIDs)
 	}
+	if items[0].Entry != "" {
+		t.Fatalf("builtin Entry = %q, want native rendering with no iframe entry", items[0].Entry)
+	}
 	if !service.ThemeAvailable("theme-a-theme") || service.BigPictureThemeAvailable("theme-a-theme") {
 		t.Fatal("app-only theme surface availability is wrong")
 	}
@@ -65,6 +70,117 @@ func TestServiceListsThemesAndServesDeclaredAssets(t *testing.T) {
 			t.Errorf("GET %s: status %d, body %q", path, response.Code, response.Body.String())
 		}
 	}
+}
+
+func TestBuiltinThemeAssetsUseEmbeddedFallbackWithSandboxHeaders(t *testing.T) {
+	service := &Service{dir: t.TempDir(), builtinAssets: builtinManifestFS()}
+	var served []string
+	fallback := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		served = append(served, r.URL.Path)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("embedded asset"))
+	})
+	handler := service.ServeAssets(fallback)
+
+	for path, contentType := range map[string]string{
+		"/theme-view/theme-playnite-dark/entry.html":       "text/html; charset=utf-8",
+		"/theme-view/theme-playnite-dark/assets/theme.css": "text/css; charset=utf-8",
+		"/theme-view/theme-playnite-dark/assets/theme.js":  "text/javascript; charset=utf-8",
+	} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		if response.Code != http.StatusOK || response.Body.String() != "embedded asset" {
+			t.Errorf("GET %s: status=%d body=%q", path, response.Code, response.Body.String())
+		}
+		if got := response.Header().Get("Content-Type"); got != contentType {
+			t.Errorf("GET %s Content-Type = %q, want %q", path, got, contentType)
+		}
+		if got := response.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Errorf("GET %s X-Content-Type-Options = %q", path, got)
+		}
+		if got := response.Header().Get("Content-Security-Policy"); !strings.Contains(got, "sandbox allow-scripts") || strings.Contains(got, "allow-same-origin") {
+			t.Errorf("GET %s CSP = %q", path, got)
+		}
+		if got := response.Header().Get("Content-Security-Policy");
+				!strings.Contains(got, "img-src 'self' wails: https: data: blob:;") || !strings.Contains(got, "font-src 'self' wails: data:;") {
+			t.Errorf("GET %s CSP blocks local Wails images/fonts in opaque sandbox: %q", path, got)
+		}
+		if got := response.Header().Get("Access-Control-Allow-Origin"); got != "null" {
+			t.Errorf("GET %s Access-Control-Allow-Origin = %q", path, got)
+		}
+	}
+	if len(served) != 3 {
+		t.Fatalf("embedded fallback served %v; want 3 builtin assets", served)
+	}
+
+	for _, path := range []string{
+		"/theme-view/not-playnux-dark/entry.html",
+		"/theme-view/theme-playnite-dark/other.html",
+		"/theme-view/theme-playnite-dark/plugin.json",
+		"/theme-view/theme-playnite-dark/assets/../entry.html",
+		"/theme-view/theme-playnite-dark/assets/../../secret.js",
+	} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		if response.Code != http.StatusNotFound {
+			t.Errorf("GET %s: status=%d, want 404", path, response.Code)
+		}
+	}
+	if len(served) != 3 {
+		t.Fatalf("invalid requests reached embedded fallback: %v", served)
+	}
+}
+
+func TestBuiltinThemeAssetPathIsConfined(t *testing.T) {
+	manifest, ok := (&Service{builtinAssets: builtinManifestFS()}).BuiltinManifest()
+	if !ok {
+		t.Fatal("valid embedded builtin manifest was rejected")
+	}
+	for requestPath, wantOK := range map[string]bool{
+		BuiltinThemeEntry: true,
+		"/theme-view/theme-playnite-dark/assets/theme.css":       true,
+		"/theme-view/other-theme/entry.html":                     false,
+		"/theme-view/theme-playnite-dark/plugin.json":            false,
+		"/theme-view/theme-playnite-dark/other.html":             false,
+		"/theme-view/theme-playnite-dark/assets/../entry.html":   false,
+		"/theme-view/theme-playnite-dark/assets/../../secret.js": false,
+		"/theme-view/theme-playnite-dark/assets\\..\\secret.js":  false,
+		"/theme-view/theme-playnite-dark//entry.html":            false,
+		"/theme-view/theme-playnite-dark/":                       false,
+	} {
+		_, gotOK := builtinThemeAsset(requestPath, manifest)
+		if gotOK != wantOK {
+			t.Errorf("builtinThemeAsset(%q) ok = %t, want %t", requestPath, gotOK, wantOK)
+		}
+	}
+}
+
+func TestBuiltinManifestUsesPackageMetadataWithoutActivatingEntry(t *testing.T) {
+	service := &Service{dir: t.TempDir(), builtinAssets: fstest.MapFS{
+		"plugin.json": &fstest.MapFile{Data: []byte(`{"apiVersion":3,"id":"theme-playnite-dark","name":"Playnux Dark Candidate","version":"0.4.0-test","description":"candidate","kind":"theme","entry":"entry.html","style":"theme.css","surface":"both"}`)},
+	}}
+	manifest, ok := service.BuiltinManifest()
+	if !ok || manifest.Version != "0.4.0-test" {
+		t.Fatalf("BuiltinManifest() = %#v, %t", manifest, ok)
+	}
+	items, err := service.List(context.Background())
+	if err != nil || len(items) == 0 {
+		t.Fatalf("List() = %v, %v", items, err)
+	}
+	if items[0].ID != BuiltinThemeID || items[0].Name != manifest.Name || items[0].Version != manifest.Version || items[0].Entry != BuiltinThemeEntry+"?v=0.4.0-test" || items[0].Stylesheet != "/plugin-theme/theme-playnite-dark.css?v=0.4.0-test" {
+		t.Fatalf("built-in theme = %#v; want manifest-derived package routes", items[0])
+	}
+
+	invalid := &Service{builtinAssets: fstest.MapFS{
+		"plugin.json": &fstest.MapFile{Data: []byte(`{"apiVersion":3,"id":"theme-wrong","name":"Wrong","version":"1.0.0","kind":"theme","entry":"entry.html","style":"theme.css","surface":"both"}`)},
+	}}
+	if _, ok := invalid.BuiltinManifest(); ok {
+		t.Fatal("manifest with a different id was accepted as the embedded builtin")
+	}
+}
+
+func builtinManifestFS() fstest.MapFS {
+	return fstest.MapFS{"plugin.json": &fstest.MapFile{Data: []byte(`{"apiVersion":3,"id":"theme-playnite-dark","name":"Playnux Dark","version":"0.3.0-alpha","description":"built-in theme","kind":"theme","entry":"entry.html","style":"theme.css","surface":"both"}`)}}
 }
 
 func TestStylesheetSymlinkCannotEscapeThemeFolder(t *testing.T) {

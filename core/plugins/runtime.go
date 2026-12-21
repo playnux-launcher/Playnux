@@ -24,6 +24,9 @@ type RuntimeCallbacks struct {
 	IsConfigured   func(id, name string, plugin pluginapi.ConfigurablePlugin) bool
 	InjectGameData func(id, name string, plugin pluginapi.Plugin)
 	InjectArtwork  func(id, name string, plugin pluginapi.Plugin)
+	// OnLoadError, when set, disables only the plugin that failed to load
+	// instead of aborting the whole load. When nil, Load returns the error.
+	OnLoadError func(id, name string, err error)
 }
 
 type Runtime struct {
@@ -50,6 +53,11 @@ func (r Runtime) Load(ctx context.Context) (RuntimeState, error) {
 		}
 		settings, err := r.Callbacks.LoadSettings(ctx, manifest)
 		if err != nil {
+			if r.Callbacks.OnLoadError != nil {
+				r.Callbacks.OnLoadError(manifest.ID, manifest.Name, err)
+				state.Configured[manifest.ID] = false
+				continue
+			}
 			return RuntimeState{}, err
 		}
 		configuredPlugin := pluginapi.Plugin(registered)

@@ -218,7 +218,7 @@ export function createSettingsReports(options: Options) {
       reportVersion = "";
     }
     try {
-      const failure = (await Host.GetPluginFailures())?.find((item) => item.plugin_id === plugin.id);
+      const failure = (await Host.GetNotifications())?.find((item) => item.kind === "plugin_failure" && item.plugin_id === plugin.id);
       if (failure) pluginFailure = failure.message;
     } catch {
       // The report still opens with the saved app notification history.

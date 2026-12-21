@@ -33,6 +33,12 @@ func (db *DB) DeleteGamesByGameIDPrefix(ctx context.Context, source, prefix stri
 	return db.games.DeleteByGameIDPrefix(ctx, source, prefix)
 }
 
+// DeleteGamesOwnedByPlugin removes only the listed games belonging to one
+// plugin, together with that plugin's per-game extension values.
+func (db *DB) DeleteGamesOwnedByPlugin(ctx context.Context, pluginID string, ids []string) (int64, error) {
+	return db.games.DeleteOwned(ctx, pluginID, ids)
+}
+
 // UpdateGameMetadata writes only the fields enriched by metadata providers,
 // preserving installation state, progress, and user flags.
 func (db *DB) UpdateGameMetadata(ctx context.Context, game *gamemodel.Game) error {
@@ -43,20 +49,6 @@ func (db *DB) UpdateGameMetadata(ctx context.Context, game *gamemodel.Game) erro
 // fields. Stable identity fields and unknown keys are rejected.
 func (db *DB) UpdateGameDataFields(ctx context.Context, id string, fields map[string]json.RawMessage) error {
 	return db.games.UpdatePluginFields(ctx, id, fields)
-}
-
-// UpdateGameDetails writes the editable fields from the properties window.
-func (db *DB) UpdateGameDetails(ctx context.Context, game *gamemodel.Game) error {
-	return db.games.UpdateDetails(ctx, game)
-}
-
-// SetGameFavorite updates only the user's favorite flag.
-func (db *DB) SetGameFavorite(ctx context.Context, id string, favorite bool) error {
-	return db.games.SetFavorite(ctx, id, favorite)
-}
-
-func (db *DB) SetGameHidden(ctx context.Context, id string, hidden bool) error {
-	return db.games.SetHidden(ctx, id, hidden)
 }
 
 // SetGameArtwork updates one explicitly selected artwork field.
@@ -87,4 +79,25 @@ func (db *DB) ClearLibrary(ctx context.Context) error {
 		return fmt.Errorf("clear launch options: %w", err)
 	}
 	return tx.Commit()
+}
+
+// QueryGamesPage runs the SQL-filtered, ordered and paginated library page.
+func (db *DB) QueryGamesPage(ctx context.Context, spec gamemodel.GameViewSpec) ([]*gamemodel.Game, int, error) {
+	return db.games.QueryPage(ctx, spec)
+}
+
+// QueryGamesCounts returns visible library counts and sources from SQL.
+func (db *DB) QueryGamesCounts(ctx context.Context, spec gamemodel.GameViewSpec) (gamemodel.GameCounts, []string, error) {
+	return db.games.QueryCounts(ctx, spec)
+}
+
+// QueryGameGroups loads all members of the requested unified groups.
+func (db *DB) QueryGameGroups(ctx context.Context, spec gamemodel.GameViewSpec, keys []string) (map[string][]*gamemodel.Game, error) {
+	return db.games.QueryGroups(ctx, spec, keys)
+}
+
+// QueryGameClassifierCandidates loads the minimal columns needed by provider
+// classifiers so library extras can be excluded before SQL pagination.
+func (db *DB) QueryGameClassifierCandidates(ctx context.Context, pluginIDs []string) ([]*gamemodel.Game, error) {
+	return db.games.ClassifierCandidates(ctx, pluginIDs)
 }

@@ -4,9 +4,9 @@ package theme
 
 const (
 	ThemeBridgeChannel  = "playnux:theme"
-	ThemeBridgeVersion  = 2
+	ThemeBridgeVersion  = 3
 	ThemeFramePrefix    = "/theme-view/"
-	ThemeRuntimePrefix  = "/theme-runtime/v2/"
+	ThemeRuntimePrefix  = "/theme-runtime/v3/"
 )
 
 type MessageType string

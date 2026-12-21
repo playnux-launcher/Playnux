@@ -23,17 +23,18 @@ Playnux was written from scratch. Playnite's source code was consulted as a refe
 
 ## Features
 
-- **Stores:** Steam, Epic Games, and GOG integrations.
-- **More sources:** Linux shortcuts, Flatpak games, and ROMs
-- **Emulators:** detects supported emulators and launches ROMs through them
-- **Compatibility:** ProtonDB reports, anti-cheat status for PC games, and Proton recommendations based on community reports and configurable Proton/Wine runners
-- **Metadata and artwork:** official store data, IGDB, and SteamGridDB
-- **Plugin catalog:** install and remove external plugins from Settings
-- **Local-first:** your library lives in a local SQLite database on your machine
+- **Stores:** Steam, Epic Games, GOG, and Xbox integrations.
+- **Built-in local sources:** the built-in Local games plugin adds Linux and Flatpak shortcuts.
+- **Emulation:** the built-in Emulation plugin detects supported emulators, manages ROM folders and emulator profiles, and launches ROMs through them.
+- **Compatibility:** ProtonDB reports, anti-cheat status for PC games, and Proton recommendations based on community reports and configurable Proton/Wine runners.
+- **Metadata and artwork:** official store data, IGDB, and SteamGridDB.
+- **Themes:** built-in Playnux Dark plus installable library and Big Picture themes.
+- **Plugin catalog:** install and remove external plugins and themes from Settings.
+- **Local-first:** your library lives in a local SQLite database on your machine.
 
 Built with Go and [Wails](https://wails.io/).
 
-## Alpha 0.3.0
+## Alpha 0.4.0
 
 This is an early alpha for Linux x86-64. The core works, but expect rough edges and bugs. Some games require a store client, an emulator, or a configured compatibility runner.
 
@@ -45,17 +46,17 @@ Download the package for your system from [GitHub Releases](https://github.com/p
 
 ```sh
 # Fedora, Nobara, and other DNF-based distributions
-sudo dnf install ./playnux-0.3.0-linux-amd64.rpm
+sudo dnf install ./playnux-0.4.0-alpha-linux-amd64.rpm
 
 # Debian and Ubuntu systems with WebKitGTK 4.1
-sudo apt install ./playnux-0.3.0-linux-amd64.deb
+sudo apt install ./playnux-0.4.0-alpha-linux-amd64.deb
 ```
 
 To install as your user, use the binary archive. It needs the GTK3, WebKitGTK 4.1, and X11 runtime libraries.
 
 ```sh
-tar -xzf playnux-0.3.0-linux-amd64.tar.gz
-cd playnux-0.3.0-linux-amd64
+tar -xzf playnux-0.4.0-alpha-linux-amd64.tar.gz
+cd playnux-0.4.0-alpha-linux-amd64
 sh install.sh
 ```
 

@@ -1,3 +1,4 @@
+import { Events } from "@wailsio/runtime";
 import * as Host from "../../../bindings/github.com/playnux/ui/host/host.js";
 import type { CatalogItem } from "../../../bindings/github.com/playnux/core/api/system/models.js";
 import { t } from "../../i18n";
@@ -48,6 +49,38 @@ export function createPluginCatalogController(options: PluginCatalogControllerOp
   let drainingInstallQueue = false;
   let preservedCatalogScroll: number | null = null;
 
+  // Per-plugin progress/state events patch only the affected card instead of
+  // rebuilding the catalog or installed lists.
+  function applyPluginStateEvent(event: { data?: unknown }): void {
+    const data = (event.data ?? {}) as { id?: string; state?: string; error?: string };
+    const id = data.id;
+    if (!id || !data.state) return;
+    if (data.state === "installing" || data.state === "updating" || data.state === "installed" || data.state === "failed") {
+      const item = catalogItems.find((entry) => entry.id === id);
+      const current = installStates.get(id);
+      const name = current?.name ?? item?.name ?? id;
+      if (data.state === "failed") {
+        installStates.set(id, { name, phase: "failed", error: data.error });
+      } else if (data.state === "installed") {
+        installStates.set(id, { name, phase: "installed" });
+        if (item) {
+          item.installed = true;
+          item.installed_version = item.version || item.installed_version;
+          item.update_available = false;
+        }
+      } else {
+        installStates.set(id, { name, phase: data.state === "updating" ? "updating" : "installing" });
+      }
+      renderInstallQueue();
+      if (item) updateCatalogItem(item);
+      return;
+    }
+    if (data.state === "removed" || data.state === "enabled" || data.state === "disabled") {
+      void refreshPluginStatus();
+    }
+  }
+  Events.On("plugin:state", applyPluginStateEvent);
+
   function catalogScroller(): HTMLElement {
     return catalogList.closest<HTMLElement>(".integrations-content") ?? catalogList;
   }
@@ -65,6 +98,7 @@ export function createPluginCatalogController(options: PluginCatalogControllerOp
       const label = queued.phase === "waiting" ? t("Waiting") : queued.phase === "updating" ? t("Updating") : t("Installing");
       return { label, status: "working", phase: queued.phase };
     }
+    if (item.incompatible) return { label: t("Not compatible with this Playnux version"), status: "failed" };
     if (pluginFailures.has(item.id)) return { label: t("Disabled after error"), status: "failed" };
     if (!item.installed) return undefined;
     if (item.category === "theme") return { label: t("Installed"), status: "ready" };
@@ -122,7 +156,7 @@ export function createPluginCatalogController(options: PluginCatalogControllerOp
     report: options.report,
     enable: (plugin) => {
       void options.runOperation(async () => {
-        await Host.EnablePlugin(plugin.id);
+        await Host.SetPluginEnabled(plugin.id, true);
         await options.reloadPluginPanels();
         await refreshPluginStatus();
       }, installedStatus);
@@ -207,16 +241,19 @@ export function createPluginCatalogController(options: PluginCatalogControllerOp
     try {
       const catalog = await Host.GetPluginCatalog();
       catalogItems = catalog.items ?? [];
-      catalogMessage = catalog.warning
-        ? t("The official catalog could not be loaded. You can still install a plugin package from disk.")
-        : "";
+      catalogMessage = "";
     } catch (error) {
       catalogItems = [];
       catalogMessage = options.error(error);
     }
     try {
-      const failures = await Host.GetPluginFailures();
-      pluginFailures = new Map((failures ?? []).map((failure) => [failure.plugin_id, failure.message]));
+      const notifications = await Host.GetNotifications();
+      pluginFailures = new Map((notifications ?? [])
+        .filter((item) => item.kind === "plugin_failure" && item.plugin_id)
+        .map((item) => [item.plugin_id!, item.message]));
+      if (!catalogMessage && (notifications ?? []).some((item) => item.kind === "catalog")) {
+        catalogMessage = t("The official catalog could not be loaded. You can still install a plugin package from disk.");
+      }
     } catch {
       pluginFailures = new Map();
     }
@@ -232,8 +269,10 @@ export function createPluginCatalogController(options: PluginCatalogControllerOp
 
   async function refreshPluginStatus(): Promise<void> {
     try {
-      const failures = await Host.GetPluginFailures();
-      pluginFailures = new Map((failures ?? []).map((failure) => [failure.plugin_id, failure.message]));
+      const notifications = await Host.GetNotifications();
+      pluginFailures = new Map((notifications ?? [])
+        .filter((item) => item.kind === "plugin_failure" && item.plugin_id)
+        .map((item) => [item.plugin_id!, item.message]));
       for (const item of catalogItems) updateCatalogItem(item);
       for (const plugin of installedPlugins(options.navigationState())) {
         plugin.failure = pluginFailures.get(plugin.id);
@@ -252,6 +291,10 @@ export function createPluginCatalogController(options: PluginCatalogControllerOp
 
   function installPlugin(item: CatalogItem): void {
     const feedback = options.currentPanel() === "installed" ? installedStatus : catalogStatus;
+    if (item.installed && item.incompatible) {
+      feedback.textContent = t("Cannot update {0}: it requires a newer Playnux version.", item.name || item.id);
+      return;
+    }
     if (installingIDs.has(item.id)) {
       feedback.textContent = t("{0} is already in the install queue.", item.name || item.id);
       return;
@@ -283,7 +326,7 @@ export function createPluginCatalogController(options: PluginCatalogControllerOp
           ? t("Updating {0}…", item.name || item.id)
           : t("Installing {0}…", item.name || item.id);
         try {
-          await Host.InstallPlugin(item.id);
+          await Host.InstallPlugin({ origin: "catalog", id: item.id });
           if (state) state.phase = "installed";
           renderInstallQueue();
           readmeStates.delete(item.id);
@@ -332,7 +375,7 @@ export function createPluginCatalogController(options: PluginCatalogControllerOp
   async function installPackage(): Promise<void> {
     let path = "";
     try {
-      path = await Host.PickPluginPackage();
+      path = await Host.PickFile("plugin-package");
     } catch (error) {
       catalogStatus.textContent = options.error(error);
       return;
@@ -340,7 +383,7 @@ export function createPluginCatalogController(options: PluginCatalogControllerOp
     if (!path) return;
     await options.runOperation(async () => {
       catalogStatus.textContent = t("Installing plugin package…");
-      await Host.InstallPluginPackage(path);
+      await Host.InstallPlugin({ origin: "package", path });
       await reloadPlugins();
       options.requireRestart(t("Plugin installed."));
     }, catalogStatus);

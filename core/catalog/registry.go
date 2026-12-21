@@ -207,7 +207,7 @@ func ValidateUpdate(next, previous Registry) error {
 		if !ok {
 			continue
 		}
-		if compareSemver(entry.Version, old.Version) < 0 {
+		if CompareSemver(entry.Version, old.Version) < 0 {
 			return fmt.Errorf("%s: version %s is older than the published %s", entry.ID, entry.Version, old.Version)
 		}
 		if entry.Version == old.Version && (entry.SHA256 != old.SHA256 || entry.DownloadURL != old.DownloadURL || entry.Signature != old.Signature || entry.KeyID != old.KeyID) {
@@ -217,7 +217,9 @@ func ValidateUpdate(next, previous Registry) error {
 	return nil
 }
 
-func compareSemver(left, right string) int {
+// CompareSemver returns -1 when left is older than right, 0 when both
+// versions are equal, and 1 when left is newer. Both values must be SemVer.
+func CompareSemver(left, right string) int {
 	a, apre := semverParts(left)
 	b, bpre := semverParts(right)
 	for index := range a {

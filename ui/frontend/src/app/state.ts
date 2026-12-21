@@ -8,7 +8,7 @@
  * disagreeing about the current selection.
  */
 
-import type { Game } from "../../bindings/github.com/playnux/core/game/models.js";
+import type { Game, GameCounts } from "../../bindings/github.com/playnux/core/game/models.js";
 import type { StoreInfo } from "../../bindings/github.com/playnux/core/api/system/models.js";
 import { DEFAULT_UI_SETTINGS, type UISettingsLike } from "../theme/appearance";
 import { canLaunch, launchBlockReason } from "../shared/format";
@@ -23,10 +23,15 @@ function readViewMode(): ViewMode {
 }
 
 export const state = {
-  /** Every game the Core returned, before the origin and search filters. */
-  allGames: [] as Game[],
   /** What the current view shows. */
   visibleGames: [] as Game[],
+  /** Minimal ID projection used only to detect newly imported games after sync. */
+  knownGameIDs: [] as string[],
+  knownGameIDsInitialized: false,
+  /** Visible-library totals returned by the Core with every query. */
+  counts: { all: 0, installed: 0, favorites: 0, recent: 0 } as GameCounts,
+  /** Source IDs present in the visible library. */
+  sources: [] as string[],
   storeList: [] as StoreInfo[],
   activeFilter: "all",
   searchQuery: "",

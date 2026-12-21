@@ -32,7 +32,7 @@ func LoadDir(dir string, filesystem pluginapi.FileSystem) ([]LoadedPlugin, []Loa
 		item, err := loadPlugin(path, filesystem)
 		if err != nil {
 			failure := LoadFailure{Path: path, PluginID: pluginIDFromPath(path), Name: pluginIDFromPath(path), Err: err}
-			if manifest, manifestErr := ReadManifestFile(filepath.Join(filepath.Dir(path), "plugin.json")); manifestErr == nil {
+			if manifest, manifestErr := ReadInstalledManifest(filepath.Join(filepath.Dir(path), "plugin.json")); manifestErr == nil {
 				failure.PluginID, failure.Name = manifest.ID, manifest.Name
 			}
 			failures = append(failures, failure)

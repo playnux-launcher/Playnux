@@ -57,9 +57,10 @@ export function setupGameProperties(options: Options) {
   async function loadPluginTabs(): Promise<void> {
     if (pluginTabsLoaded) return;
     pluginTabsLoaded = true;
-    const [manifests, failures] = await Promise.all([Host.GetPlugins(), Host.GetPluginFailures()]);
-    const disabled = new Set((failures ?? []).map((failure) => failure.plugin_id));
-    const definitions = (manifests ?? []).filter((manifest) => !disabled.has(manifest.id)).flatMap((manifest) =>
+    const [infos, notifications] = await Promise.all([Host.GetPlugins(""), Host.GetNotifications()]);
+    const disabled = new Set((notifications ?? []).filter((item) => item.kind === "plugin_failure").map((item) => item.plugin_id));
+    const manifests = (infos ?? []).filter((info) => info.kind !== "theme");
+    const definitions = manifests.filter((manifest) => !disabled.has(manifest.id)).flatMap((manifest) =>
       (manifest.propertyTabs ?? [])
         .filter((tab) => tab.page)
         .map((tab) => ({ ...tab, pluginID: manifest.id, translations: manifest.translations, manifest })),

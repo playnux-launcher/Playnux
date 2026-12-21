@@ -67,6 +67,36 @@ body.no-transitions *::after {
   animation: none !important;
   scroll-behavior: auto !important;
 }
+/* The app's "Reduce visual effects" preference also removes expensive
+   decoration from the native library and Big Picture. Keep backgrounds opaque
+   only on surfaces that currently rely on backdrop blur/transparency. */
+html[data-reduced-effects] .hero-primary-actions,
+html[data-reduced-effects] .hero-playbar,
+html[data-reduced-effects] .drawer-actions,
+html[data-reduced-effects] .drawer-backdrop,
+html[data-reduced-effects] .drawer-close,
+html[data-reduced-effects] .big-picture.is-grid .big-top,
+html[data-reduced-effects] .big-picture .big-menu,
+html[data-reduced-effects] .big-picture.is-grid .big-overlay,
+html[data-reduced-effects] .big-picture .big-menu-panel,
+html[data-reduced-effects] dialog::backdrop {
+  background: var(--panel-strong) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+html[data-reduced-effects] *,
+html[data-reduced-effects] *::before,
+html[data-reduced-effects] *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  filter: none !important;
+  box-shadow: none !important;
+}
+/* Preserve keyboard/controller focus even where decorative shadows disappear. */
+html[data-reduced-effects] :focus-visible {
+  outline: 2px solid var(--library-focus, var(--accent)) !important;
+  outline-offset: 2px !important;
+}
 body.no-gpu .hero-media img,
 body.no-gpu .big-bg,
 body.no-gpu .big-logo,

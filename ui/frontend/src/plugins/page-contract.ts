@@ -7,8 +7,7 @@ export type PluginPageRequestMethod =
   | "getGameLaunch"
   | "addGameLaunch"
   | "getPluginSettings"
-  | "savePluginSettings"
-  | "clearPluginSettings"
+  | "addPluginSettings"
   | "pickGameExecutable"
   | "pickDirectory";
 

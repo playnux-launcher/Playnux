@@ -16,6 +16,8 @@ export interface PluginFailureOptions {
   reportPlugin: (pluginID: string) => void;
   /** Adds the failure to the persistent notifications and report history. */
   notify: (name: string, message: string) => void;
+  /** Opens the persistent System error log. */
+  openLogs: () => void;
 }
 
 export interface PluginFailureNotice {
@@ -50,14 +52,19 @@ export function setupPluginFailures(options: PluginFailureOptions): PluginFailur
     report.className = "primary-button";
     report.textContent = t("Report plugin error");
     report.addEventListener("click", () => options.reportPlugin(pluginID));
-    item.append(dismiss, summary, report);
+    const logs = document.createElement("button");
+    logs.type = "button";
+    logs.className = "ghost-button";
+    logs.textContent = t("Open logs");
+    logs.addEventListener("click", options.openLogs);
+    item.append(dismiss, summary, report, logs);
     if (canEnable) {
       const enable = document.createElement("button");
       enable.type = "button";
       enable.className = "ghost-button";
       enable.textContent = t("Enable plugin again");
       enable.addEventListener("click", () => {
-        void HostService.EnablePlugin(pluginID).then(() => {
+        void HostService.SetPluginEnabled(pluginID, true).then(() => {
           announced.delete(pluginID);
           item.remove();
           if (!list.childElementCount) notice.hidden = true;
@@ -72,8 +79,11 @@ export function setupPluginFailures(options: PluginFailureOptions): PluginFailur
 
   async function refresh(): Promise<void> {
     try {
-      const failures = await HostService.GetPluginFailures();
-      for (const failure of failures ?? []) show(failure.plugin_id, failure.name, failure.message, failure.can_enable);
+      const notifications = await HostService.GetNotifications();
+      for (const failure of notifications ?? []) {
+        if (failure.kind !== "plugin_failure" || !failure.plugin_id) continue;
+        show(failure.plugin_id, failure.name ?? failure.plugin_id, failure.message, failure.can_enable);
+      }
     } catch { /* Failure reporting must never interrupt normal app use. */ }
   }
 

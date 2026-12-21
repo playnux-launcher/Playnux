@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 
+	pluginapi "github.com/playnux/core/plugins/api"
+
 	_ "golang.org/x/image/webp"
 )
 
@@ -37,7 +39,7 @@ func (m *Manager) StoreArtwork(data []byte, origin string) (string, error) {
 	config, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || config.Width > 8192 || config.Height > 8192 || config.Width <= 0 || config.Height <= 0 ||
 		int64(config.Width)*int64(config.Height) > maxArtworkPixels {
-		return "", fmt.Errorf("use a PNG, JPG, GIF, or WebP image up to 8192 pixels per side")
+		return "", fmt.Errorf("%w: use a PNG, JPG, GIF, or WebP image up to 8192 pixels per side", pluginapi.ErrArtworkRejected)
 	}
 	if m.Dir == "" {
 		return "data:image/" + format + ";base64," + base64.StdEncoding.EncodeToString(data), nil
@@ -100,9 +102,21 @@ func (m *Manager) ServeArtwork(next http.Handler) http.Handler {
 	})
 }
 
-// DownloadArtwork imports an image from a public HTTP(S) URL into the Core's
-// content-addressed artwork store and returns its local path.
+// DownloadArtwork validates and stores an image from a public HTTP(S) URL or a
+// base64 data URL into the Core's content-addressed artwork store and returns
+// its local path. URL images use the provider origin; uploads use manual.
 func (m *Manager) DownloadArtwork(ctx context.Context, source string) (string, error) {
+	if strings.HasPrefix(source, "data:image/") {
+		header, encoded, ok := strings.Cut(source, ",")
+		if !ok || !strings.HasSuffix(header, ";base64") || len(encoded) > base64.StdEncoding.EncodedLen(maxArtworkBytes) {
+			return "", fmt.Errorf("%w: invalid image or larger than 3 MB", pluginapi.ErrArtworkRejected)
+		}
+		data, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil || len(data) > maxArtworkBytes {
+			return "", fmt.Errorf("%w: invalid image or larger than 3 MB", pluginapi.ErrArtworkRejected)
+		}
+		return m.StoreArtwork(data, "manual")
+	}
 	return m.importArtwork(ctx, source, "provider")
 }
 
@@ -124,8 +138,11 @@ func (m *Manager) importArtwork(ctx context.Context, source, origin string) (str
 		return "", fmt.Errorf("artwork source returned status %d", resp.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxArtworkBytes+1))
-	if err != nil || len(data) > maxArtworkBytes {
-		return "", fmt.Errorf("unreadable image or larger than 3 MB")
+	if err != nil {
+		return "", fmt.Errorf("%w: unreadable image response: %v", pluginapi.ErrArtworkRejected, err)
+	}
+	if len(data) > maxArtworkBytes {
+		return "", fmt.Errorf("%w: image response is larger than 3 MB", pluginapi.ErrArtworkRejected)
 	}
 	return m.StoreArtwork(data, origin)
 }

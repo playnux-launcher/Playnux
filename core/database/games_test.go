@@ -2,8 +2,11 @@ package database
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -105,7 +108,114 @@ func TestListGamesAndGetGame(t *testing.T) {
 	}
 }
 
-func TestSetGameFavoritePersistsOnlyTheFavoriteFlag(t *testing.T) {
+func TestListGamesWithoutLimitAndSearchHidden(t *testing.T) {
+	db, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+
+	games := make([]*gamemodel.Game, 0, 1005)
+	for index := 0; index < 1003; index++ {
+		games = append(games, &gamemodel.Game{
+			GameID:   "bulk-" + strconv.Itoa(index),
+			PluginID: "steam",
+			Source:   "Steam",
+			Name:     fmt.Sprintf("Bulk %04d", index),
+		})
+	}
+	games = append(games,
+		&gamemodel.Game{GameID: "visible-zeta", PluginID: "steam", Source: "Steam", Name: "Zeta Visible"},
+		&gamemodel.Game{GameID: "hidden-zeta", PluginID: "steam", Source: "Steam", Name: "Zeta Hidden", Hidden: true},
+	)
+	if err := db.UpsertGames(ctx, games); err != nil {
+		t.Fatal(err)
+	}
+
+	all, err := db.ListGames(ctx, "all", 0)
+	if err != nil || len(all) != 1004 {
+		t.Fatalf("ListGames(all, 0) = %d games, error = %v", len(all), err)
+	}
+	limited, err := db.ListGames(ctx, "all", 10)
+	if err != nil || len(limited) != 10 {
+		t.Fatalf("ListGames(all, 10) = %d games, error = %v", len(limited), err)
+	}
+
+	visible, err := db.SearchGames(ctx, "Zeta", 0)
+	if err != nil || len(visible) != 1 || visible[0].Name != "Zeta Visible" {
+		t.Fatalf("SearchGames = %+v, error = %v", visible, err)
+	}
+	hidden, err := db.SearchGamesIn(ctx, "Zeta", true, 0)
+	if err != nil || len(hidden) != 1 || hidden[0].Name != "Zeta Hidden" {
+		t.Fatalf("SearchGamesIn hidden = %+v, error = %v", hidden, err)
+	}
+}
+
+func TestStoreMetadataNamedIDs(t *testing.T) {
+	db, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+
+	if err := db.UpsertStoreGames(ctx, []*gamemodel.Game{
+		{GameID: "named", PluginID: "steam", Source: "Steam", Name: "Named"},
+		{GameID: "unnamed", PluginID: "steam", Source: "Steam", Description: "only description"},
+		{GameID: "other", PluginID: "gog", Source: "GOG", Name: "Other"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ids, err := db.StoreMetadataNamedIDs(ctx, "steam")
+	if err != nil || len(ids) != 1 || !ids["named"] {
+		t.Fatalf("StoreMetadataNamedIDs = %v, error = %v", ids, err)
+	}
+}
+
+func TestUpsertPreservesLocallyEditedGameName(t *testing.T) {
+	db, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+
+	game := &gamemodel.Game{
+		GameID:   "rom:/roms/mario-kart-8-deluxe.nsp[0100152000022000][v0]",
+		PluginID: "emulation", Source: "Emulation",
+		Name:        "Mario Kart 8 Deluxe [0100152000022000][v0]",
+		SortingName: "Mario Kart 8 Deluxe [0100152000022000][v0]",
+	}
+	if err := db.UpsertGames(ctx, []*gamemodel.Game{game}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpdateGameDataFields(ctx, game.ID, map[string]json.RawMessage{
+		"name":         json.RawMessage(`"Mario Kart 8 Deluxe"`),
+		"sorting_name": json.RawMessage(`"Mario Kart 8 Deluxe"`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// A local provider rescan reports its filename-derived title again. The
+	// persisted user edit must remain authoritative for this existing game.
+	if err := db.UpsertGames(ctx, []*gamemodel.Game{{
+		GameID: game.GameID, PluginID: game.PluginID, Source: game.Source,
+		Name:        "Mario Kart 8 Deluxe [0100152000022000][v0]",
+		SortingName: "Mario Kart 8 Deluxe [0100152000022000][v0]",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.GetGame(ctx, game.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Name != "Mario Kart 8 Deluxe" || got.SortingName != "Mario Kart 8 Deluxe" {
+		t.Fatalf("rescan restored filename title: name=%q sorting_name=%q", got.Name, got.SortingName)
+	}
+}
+
+func TestUpdateGameDataFieldsFavoriteOnly(t *testing.T) {
 	db, err := Open(filepath.Join(t.TempDir(), "playnux.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -117,7 +227,7 @@ func TestSetGameFavoritePersistsOnlyTheFavoriteFlag(t *testing.T) {
 	if err := db.UpsertGames(ctx, []*gamemodel.Game{game}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.SetGameFavorite(ctx, game.ID, true); err != nil {
+	if err := db.UpdateGameDataFields(ctx, game.ID, map[string]json.RawMessage{"favorite": json.RawMessage(`true`)}); err != nil {
 		t.Fatal(err)
 	}
 	updated, err := db.GetGame(ctx, game.ID)
@@ -127,7 +237,7 @@ func TestSetGameFavoritePersistsOnlyTheFavoriteFlag(t *testing.T) {
 	if !updated.Favorite || updated.Description != game.Description || updated.Playtime != game.Playtime {
 		t.Fatalf("favorite update changed unexpected fields: %+v", updated)
 	}
-	if err := db.SetGameFavorite(ctx, game.ID, false); err != nil {
+	if err := db.UpdateGameDataFields(ctx, game.ID, map[string]json.RawMessage{"favorite": json.RawMessage(`false`)}); err != nil {
 		t.Fatal(err)
 	}
 	updated, err = db.GetGame(ctx, game.ID)
@@ -137,7 +247,7 @@ func TestSetGameFavoritePersistsOnlyTheFavoriteFlag(t *testing.T) {
 	if updated.Favorite {
 		t.Fatalf("favorite = %t, want false", updated.Favorite)
 	}
-	if err := db.SetGameFavorite(ctx, "missing", true); !errors.Is(err, ErrGameNotFound) {
+	if err := db.UpdateGameDataFields(ctx, "missing", map[string]json.RawMessage{"favorite": json.RawMessage(`true`)}); !errors.Is(err, ErrGameNotFound) {
 		t.Fatalf("missing game error = %v, want ErrGameNotFound", err)
 	}
 }

@@ -1,26 +1,30 @@
 import * as Host from "../../../bindings/github.com/playnux/ui/host/host.js";
 import type { Game } from "../../../bindings/github.com/playnux/core/game/models.js";
-import type { LibrarySettings, MetadataSettings, StoreInfo, Theme } from "../../../bindings/github.com/playnux/core/api/system/models.js";
+import type { MetadataPolicy, PreferencesPatch, StoreInfo, Theme } from "../../../bindings/github.com/playnux/core/api/system/models.js";
 import type { Manifest } from "../../../bindings/github.com/playnux/core/plugins/api/models.js";
 
-import { applyFontScale, DEFAULT_UI_SETTINGS, MAX_FONT_SCALE, MIN_FONT_SCALE, type UISettingsLike } from "../../theme/appearance";
+import { applyFontScale, DEFAULT_UI_SETTINGS, MAX_FONT_SCALE, MIN_FONT_SCALE } from "../../theme/appearance";
 import { createBackgroundDownloads } from "../background-downloads";
 import { libraryPlugins } from "../../plugins";
 import { button, byId, facts } from "../../components/ui";
 import { setSettingState, type SettingsProperty } from "../../plugins/settings";
 import { createPluginPanel } from "../../plugins/plugin-settings";
-import { language, setLanguage, translateStatic, t } from "../../i18n";
+import { language, translateStatic, t } from "../../i18n";
 import { storeLabel } from "../../shared/format";
+import { uiFromPreferences } from "../../shared/preferences";
 import { createSettingsNav, type NavigationState } from "./nav";
 import { createSettingsReports } from "./reports";
 import { createPluginCatalogController } from "./plugin-catalog-controller";
+import { storeInfosFromPlugins } from "./store-list";
 import { installedPlugins } from "./plugins";
 
 type Panel = string;
 
 interface Options {
   stores: () => StoreInfo[];
-  games: () => Game[];
+  setStores: (stores: StoreInfo[]) => void;
+  /** Fetch only the ID/name projection when a library-wide operation needs it. */
+  listGames: () => Promise<Game[]>;
   filteredGames: () => Game[];
   selected: () => Game | null;
   addGame: () => void;
@@ -29,13 +33,14 @@ interface Options {
   error: (error: unknown) => string;
   recordGameError: (game: string, action: string, message: string) => void;
   report: (message: string, error?: boolean) => void;
-  applyAppearance: (settings: UISettingsLike) => void;
+  downloadProgress: (progress: import("../background-downloads").DownloadProgress) => void;
 }
 
 // Filled in from the registered manifests: no plugin ID is hardcoded in the
 // frontend.
 let metadataSources: Record<string, string> = { store: t("Official game store") };
 let defaultPriority: string[] = ["store"];
+let builtinPlugins = new Set<string>();
 
 export function setupSettings(options: Options) {
   const dialog = byId<HTMLDialogElement>("integrations-dialog");
@@ -57,9 +62,6 @@ export function setupSettings(options: Options) {
   let appearanceRequest = 0;
   let savedFontScale = DEFAULT_UI_SETTINGS.font_scale;
   let savedGPU = DEFAULT_UI_SETTINGS.gpu_acceleration;
-  // Kept so saving appearance never overrides the view the toolbar button
-  // already persists.
-  let savedView = DEFAULT_UI_SETTINGS.view_mode;
   let fontPreview = false;
   const railRoot = byId("settings-rail");
   const installedList = byId("plugin-installed");
@@ -88,7 +90,7 @@ export function setupSettings(options: Options) {
   let pluginManifests: Manifest[] = [];
   /** A plugin was installed or removed and only loads on the next launch. */
   let restartPending = false;
-  const downloads = createBackgroundDownloads(options.error);
+  const downloads = createBackgroundDownloads(options.error, options.downloadProgress);
   const reports = createSettingsReports(options);
 
   function requireRestart(message: string): void {
@@ -132,6 +134,7 @@ export function setupSettings(options: Options) {
       store: activeStore,
       stores: options.stores(),
       manifests: pluginManifests,
+      builtinPlugins,
       catalog: pluginCatalog.items(),
       loadedPlugins: new Set(pluginManifests.map((manifest) => manifest.id)),
       providerPanels: new Set(providerStates.keys()),
@@ -196,10 +199,10 @@ export function setupSettings(options: Options) {
   async function renderLibrarySettings(): Promise<void> {
     const statusLine = byId("library-status");
     try {
-      const settings: LibrarySettings = await Host.GetLibrarySettings();
-      byId<HTMLInputElement>("library-unify").checked = settings.unify;
+      const preferences = await Host.GetPreferences("");
+      byId<HTMLInputElement>("library-unify").checked = preferences.library.unify;
       const known = new Set(options.stores().map((store) => store.id));
-      libraryPriority = (settings.priority ?? []).filter((id) => known.has(id));
+      libraryPriority = (preferences.library.priority ?? []).filter((id) => known.has(id));
       for (const id of known) {
         if (!libraryPriority.includes(id)) libraryPriority.push(id);
       }
@@ -215,7 +218,9 @@ export function setupSettings(options: Options) {
     const list = byId("library-hidden-games");
     const statusLine = byId("library-hidden-status");
     try {
-      const games = ((await Host.HiddenGames()) ?? []).filter((game): game is Game => game !== null);
+      const page = await Host.GetGames({ filters: { hidden: true }, fields: ["id", "name", "source"] });
+      const games = ((page?.items ?? []) as unknown as (Game | null)[])
+        .filter((game): game is Game => game !== null && typeof game === "object");
       byId("library-hidden-empty").hidden = games.length > 0;
       list.replaceChildren(...games.map((game) => {
         const row = document.createElement("li");
@@ -224,7 +229,7 @@ export function setupSettings(options: Options) {
         const restore = button(t("Restore"), () => void (async () => {
           restore.disabled = true;
           try {
-            await Host.SetGameHidden(game.id, false);
+            await Host.AddGameData(game.id, { game: { hidden: false } });
             await options.reload(false);
             await renderHiddenGames();
           } catch (error) {
@@ -245,9 +250,11 @@ export function setupSettings(options: Options) {
     const statusLine = byId("library-status");
     statusLine.textContent = t("Saving…");
     try {
-      await Host.SaveLibrarySettings({
-        unify: byId<HTMLInputElement>("library-unify").checked,
-        priority: libraryPriority,
+      await Host.AddPreferences({
+        library: {
+          unify: byId<HTMLInputElement>("library-unify").checked,
+          priority: libraryPriority,
+        },
       });
       await options.reload(false);
       statusLine.textContent = t("Preferences saved.");
@@ -302,12 +309,12 @@ export function setupSettings(options: Options) {
     }));
   }
 
-  function renderPolicy(settings: MetadataSettings): void {
-    automatic.checked = settings.policy.automatic;
-    const saved = (settings.policy.sources ?? []).filter((id) => defaultPriority.includes(id));
+  function renderPolicy(policy: MetadataPolicy): void {
+    automatic.checked = policy.automatic;
+    const saved = (policy.sources ?? []).filter((id) => defaultPriority.includes(id));
     activeSources = new Set(saved);
     sourceOrder = [...saved, ...defaultPriority.filter((source) => !activeSources.has(source))];
-    const mode = settings.policy.mode === "replace" ? "replace" : "missing";
+    const mode = policy.mode === "replace" ? "replace" : "missing";
     policyForm.querySelector<HTMLInputElement>(`input[name="metadata-mode"][value="${mode}"]`)!.checked = true;
     renderSourceOrder();
   }
@@ -354,8 +361,10 @@ export function setupSettings(options: Options) {
     appearanceSave.disabled = true;
     appearanceStatus.textContent = t("Loading…");
     try {
-      const [settings, themes] = await Promise.all([Host.GetUISettings(), Host.GetThemes()]);
+      const [preferences, themeInfos] = await Promise.all([Host.GetPreferences(""), Host.GetPlugins("theme")]);
+      const themes = (themeInfos ?? []).map((info) => info.theme).filter(Boolean) as Theme[];
       if (request !== appearanceRequest) return;
+      const settings = uiFromPreferences(preferences);
       savedFontScale = applyFontScale(settings.font_scale);
       savedGPU = settings.gpu_acceleration;
       fontPreview = false;
@@ -363,7 +372,6 @@ export function setupSettings(options: Options) {
       appearanceLanguage.value = language;
       renderThemeOptions(themes ?? [], settings.theme);
       renderBigPictureThemeOptions(themes ?? [], settings.big_picture_theme ?? "");
-      savedView = settings.view_mode;
       byId<HTMLInputElement>("appearance-transitions").checked = !settings.transitions;
       byId<HTMLInputElement>("appearance-gpu").checked = settings.gpu_acceleration;
       byId<HTMLInputElement>("appearance-bg-trailer").checked = settings.background_trailer;
@@ -467,6 +475,7 @@ export function setupSettings(options: Options) {
         translateStatic(storeConfig);
         plugin?.setup?.(storeConfig, {
           store: selected,
+          manifest,
           status,
           run: (task, feedback) => operation(task, dialog, feedback),
           reload: options.reload,
@@ -491,7 +500,12 @@ export function setupSettings(options: Options) {
       async (store) => {
         try {
           if (installedOnly || !store.connected) {
-            await Host.ImportInstalledGames(store.id);
+            const manifest = pluginManifests.find((item) => item.id === store.id);
+            const action = manifest?.actions?.find((item) => item.type === "import_installed");
+            if (!action) {
+              throw new Error(`${storeLabel(store)}: ${options.error(new Error(t("This plugin does not declare an installed games import action.")))}`);
+            }
+            await Host.Run(action.id, {});
           } else {
             await Host.SyncStore(store.id);
           }
@@ -542,7 +556,12 @@ export function setupSettings(options: Options) {
     const activePanel = currentPanel;
     const activeScrollTop = content.scrollTop;
     try {
-      const manifests = (await Host.GetPlugins()) ?? [];
+      const infos = (await Host.GetPlugins("")) ?? [];
+      options.setStores(storeInfosFromPlugins(infos));
+      builtinPlugins = new Set(infos
+        .filter((info) => Boolean((info as unknown as { builtin?: boolean }).builtin))
+        .map((info) => info.id));
+      const manifests = infos.filter((info) => info.kind !== "theme") as unknown as Manifest[];
       pluginManifests = manifests;
       // Stores have dedicated panels (login, folders, emulators), but a store
       // that declares settingsSchema also gets the generic form.
@@ -610,26 +629,27 @@ export function setupSettings(options: Options) {
     if (modal) metadataDialog.showModal();
     void operation(async () => {
       await loadPluginPanels();
-      renderPolicy(await Host.GetMetadataSettings());
+      const preferences = await Host.GetPreferences("");
+      renderPolicy(preferences.metadata);
       metadataStatus.textContent = "";
     }, target, metadataStatus);
   }
 
-  async function savePolicy(): Promise<MetadataSettings["policy"]> {
+  async function savePolicy(): Promise<MetadataPolicy> {
     const sources = sourceOrder.filter((source) => activeSources.has(source));
     const mode = policyForm.querySelector<HTMLInputElement>('input[name="metadata-mode"]:checked')?.value ?? "missing";
-    await Host.SaveMetadataPolicy(automatic.checked, sources, mode);
-    return { automatic: automatic.checked, sources, mode };
+    const policy: MetadataPolicy = { automatic: automatic.checked, sources, mode };
+    await Host.AddPreferences({ metadata: policy });
+    return policy;
   }
 
-  function enqueueMetadata(ids: string[], policy: MetadataSettings["policy"]): void {
-    const names = new Map(options.games().map((game) => [game.id, game.name]));
+  function enqueueMetadata(ids: string[], policy: MetadataPolicy, names = new Map<string, string>()): void {
     downloads.enqueue(
       t("Metadata"),
       [...new Set(ids)],
       async (id) => {
         try {
-          return await Host.DownloadGameMetadata(id, policy.sources, policy.mode);
+          return await Host.SyncGameMetadata(id, policy);
         } catch (error) {
           options.recordGameError(names.get(id) || t("Library game"), t("Metadata"), options.error(error));
           throw error;
@@ -674,30 +694,28 @@ export function setupSettings(options: Options) {
   appearanceForm.addEventListener("submit", (event) => {
     event.preventDefault();
     void operation(async () => {
-      const settings: UISettingsLike = {
-        language,
-        theme: byId<HTMLSelectElement>("appearance-theme").value,
-        big_picture_theme: byId<HTMLSelectElement>("appearance-big-picture-theme").value,
-        font_scale: appearanceScale.valueAsNumber,
-        view_mode: savedView,
-        transitions: !byId<HTMLInputElement>("appearance-transitions").checked,
-        gpu_acceleration: byId<HTMLInputElement>("appearance-gpu").checked,
-        background_trailer: byId<HTMLInputElement>("appearance-bg-trailer").checked,
-        big_picture_trailer: byId<HTMLInputElement>("appearance-bp-trailer").checked,
+      const patch: PreferencesPatch = {
+        appearance: {
+          theme: byId<HTMLSelectElement>("appearance-theme").value,
+          big_picture_theme: byId<HTMLSelectElement>("appearance-big-picture-theme").value,
+          font_scale: appearanceScale.valueAsNumber,
+          transitions: !byId<HTMLInputElement>("appearance-transitions").checked,
+          gpu_acceleration: byId<HTMLInputElement>("appearance-gpu").checked,
+          background_trailer: byId<HTMLInputElement>("appearance-bg-trailer").checked,
+          big_picture_trailer: byId<HTMLInputElement>("appearance-bp-trailer").checked,
+        },
       };
-      appearanceStatus.textContent = t("Saving…");
-      await Host.SaveUISettings(settings);
       if (appearanceLanguage.value !== language) {
-        await Host.SetLanguage(appearanceLanguage.value);
-        setLanguage(appearanceLanguage.value);
-        location.reload();
-        return;
+        patch.general = { language: appearanceLanguage.value };
       }
-      const changedGPU = savedGPU !== settings.gpu_acceleration;
-      savedGPU = settings.gpu_acceleration;
-      savedFontScale = settings.font_scale;
+      appearanceStatus.textContent = t("Saving…");
+      const preferences = await Host.AddPreferences(patch);
+      const saved = uiFromPreferences(preferences);
+      const changedGPU = savedGPU !== saved.gpu_acceleration;
+      savedGPU = saved.gpu_acceleration;
+      savedFontScale = saved.font_scale;
       fontPreview = false;
-      options.applyAppearance(settings);
+      if (patch.general) return;
       appearanceStatus.textContent = changedGPU
         ? t("Appearance saved. Restart Playnux to apply the GPU setting.")
         : t("Appearance saved.");
@@ -729,17 +747,18 @@ export function setupSettings(options: Options) {
   policyForm.addEventListener("submit", (event) => {
     event.preventDefault();
     const scope = policyForm.querySelector<HTMLInputElement>('input[name="scope"]:checked')?.value;
-    const games = scope === "selected" ? (metadataGame ? [metadataGame] : [])
-      : scope === "filtered" ? options.filteredGames() : options.games();
-    if (!games.length) {
-      metadataStatus.textContent = t("No game selected.");
-      return;
-    }
     void operation(async () => {
+      const games = scope === "selected" ? (metadataGame ? [metadataGame] : [])
+        : scope === "filtered" ? options.filteredGames() : await options.listGames();
+      if (!games.length) {
+        metadataStatus.textContent = t("No game selected.");
+        return;
+      }
       const policy = await savePolicy();
       if (metadataDialog.open) metadataDialog.close();
       metadataStatus.textContent = t("Downloads queued.");
-      enqueueMetadata(games.map((game) => game.id), policy);
+      enqueueMetadata(games.map((game) => game.id), policy,
+        new Map(games.map((game) => [game.id, game.name])));
     }, policyForm, metadataStatus);
   });
 
@@ -769,8 +788,13 @@ export function setupSettings(options: Options) {
     },
     downloadNew(ids: string[]) {
       if (!ids.length) return;
-      void Host.GetMetadataSettings().then(({ policy }) => {
-        if (policy.automatic) enqueueMetadata(ids, policy);
+      void Host.GetPreferences("").then(({ metadata }) => {
+        if (!metadata.automatic) return;
+        return options.listGames().then((games) => {
+          const wanted = new Set(ids);
+          const added = games.filter((game) => wanted.has(game.id));
+          enqueueMetadata(ids, metadata, new Map(added.map((game) => [game.id, game.name])));
+        });
       }).catch((error) => options.report(options.error(error), true));
     },
   };

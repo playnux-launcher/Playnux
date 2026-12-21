@@ -208,7 +208,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
 /** createInput starts the merged gamepad/keyboard poller. */
 export function createInput(options: InputOptions = {}): InputHandle {
   const keys = options.keys ?? DEFAULT_KEYS;
-  const held = new Set<InputAction>();
+  const heldKeys = new Map<string, InputAction>();
   let previous = new Set<InputAction>();
   let repeatAction: InputAction | null = null;
   let repeatAt = 0;
@@ -220,14 +220,40 @@ export function createInput(options: InputOptions = {}): InputHandle {
     if (event.repeat || isTypingTarget(event.target)) return;
     const action = keys[event.key];
     if (!action) return;
-    held.add(action);
+    const keyID = event.code || event.key;
+    if (heldKeys.has(keyID)) return;
+    const alreadyHeld = [...heldKeys.values()].includes(action);
+    heldKeys.set(keyID, action);
+    if (alreadyHeld || (options.isActive && !options.isActive())) return;
+
+    // Keyboard taps can begin and end between gamepad poll ticks. Emit their
+    // first edge from keydown, then consume that edge in the next poll.
+    const padHasAction = actionsOf(snapshot).includes(action);
+    if (!padHasAction) {
+      options.onAction?.(action);
+      previous.add(action);
+      if (options.onRepeat && REPEATABLE.includes(action)) {
+        repeatAction = action;
+        repeatAt = performance.now() + repeatDelay;
+      }
+    }
   };
   const onKeyUp = (event: KeyboardEvent): void => {
-    const action = keys[event.key];
-    if (action) held.delete(action);
+    const keyID = event.code || event.key;
+    const action = heldKeys.get(keyID) ?? keys[event.key];
+    heldKeys.delete(keyID);
+    if (action && [...heldKeys.values()].includes(action)) return;
+    if (action && !actionsOf(snapshot).includes(action)) previous.delete(action);
+    if (action === repeatAction && !actionsOf(snapshot).includes(action)) repeatAction = null;
   };
   // A window that loses focus would otherwise keep the last key held forever.
-  const onBlur = (): void => held.clear();
+  const onBlur = (): void => {
+    for (const action of heldKeys.values()) {
+      if (!actionsOf(snapshot).includes(action)) previous.delete(action);
+    }
+    heldKeys.clear();
+    repeatAction = null;
+  };
 
   if (options.keyboard !== false) {
     document.addEventListener("keydown", onKeyDown);
@@ -239,7 +265,7 @@ export function createInput(options: InputOptions = {}): InputHandle {
     const pad = options.gamepad === false ? { ...EMPTY_PAD } : readPad(options.bindings);
     snapshot = pad;
     const current = new Set(actionsOf(pad));
-    for (const action of held) current.add(action);
+    for (const action of heldKeys.values()) current.add(action);
     const active = options.isActive ? options.isActive() : true;
     const now = performance.now();
 

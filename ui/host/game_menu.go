@@ -17,7 +17,17 @@ func (h *Host) SetInterfaceLanguage(language string) {
 	app := h.app
 	h.mu.RUnlock()
 	if app != nil {
-		manifests := h.core.Plugins()
+		infos, err := h.core.GetPlugins(h.appContext(), "")
+		if err != nil {
+			return
+		}
+		manifests := make([]pluginapi.Manifest, 0, len(infos))
+		for _, info := range infos {
+			if info.Kind == pluginapi.KindTheme {
+				continue
+			}
+			manifests = append(manifests, info.Manifest)
+		}
 		application.InvokeSync(func() { registerGameMenu(app, language, manifests) })
 	}
 }
