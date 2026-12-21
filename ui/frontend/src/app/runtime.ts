@@ -14,8 +14,10 @@ import type { Game } from "../../bindings/github.com/playnux/core/game/models.js
 import type { PropertiesTab } from "../system/game-properties";
 
 export interface AppRuntime {
-  /** Sends the current snapshot to an external theme frame, when one is shown. */
+  /** Sends state (surface, busy, preferences) to an external theme frame. */
   publishTheme: () => void;
+  /** Tells an external theme that the visible library changed and must be queried again. */
+  libraryChanged: () => void;
   bigPictureOpen: () => boolean;
   /** Pushes a new library snapshot to Big Picture while it is open. */
   setBigPictureGames: (games: Game[]) => void;
@@ -30,6 +32,7 @@ export interface AppRuntime {
 
 export const runtime: AppRuntime = {
   publishTheme: () => undefined,
+  libraryChanged: () => undefined,
   bigPictureOpen: () => false,
   setBigPictureGames: () => undefined,
   closeBigPicture: () => undefined,

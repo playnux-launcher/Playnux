@@ -1,0 +1,56 @@
+/* Pills and dots. A color comes from a state token, never from the screen. */
+.source-badge {
+  display: inline-flex;
+  padding: .2rem .45rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-soft);
+  color: var(--muted-strong);
+  font-size: var(--font-2xs);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+
+.runtime-badge {
+  display: inline-block;
+  margin-top: .3rem;
+  padding: .12rem .45rem;
+  border: 1px solid var(--success-border);
+  border-radius: var(--radius-sm);
+  background: var(--success-soft);
+  color: var(--success-text);
+  font-size: var(--font-xs);
+}
+
+.game-badge {
+  position: absolute;
+  top: .45rem;
+  right: .45rem;
+  max-width: calc(100% - .9rem);
+  overflow: hidden;
+  padding: .12rem .3rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  color: var(--text);
+  font-size: var(--font-2xs);
+  letter-spacing: .06em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* Compatibility badges: the state token decides the color. */
+.badge-danger { border-color: var(--danger-border); background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
+.badge-warning { border-color: var(--warning-border); background: color-mix(in srgb, var(--warning) 12%, transparent); color: var(--warning); }
+.badge-caution { border-color: var(--border); background: var(--panel-soft); color: var(--text); }
+.badge-safe { border-color: var(--success-border); background: color-mix(in srgb, var(--success) 12%, transparent); color: var(--success); }
+
+/* One dot size per role: source, installed, list row. */
+.source-dot { width: .25rem; height: .25rem; flex: none; border-radius: var(--radius-pill); background: var(--muted-strong); }
+.source-dot.manual { background: var(--warning); }
+.store-chip.is-connected .store-dot { background: var(--status-active); }
+.installed-pip { width: .25rem; height: .25rem; flex: none; margin-left: auto; border-radius: var(--radius-pill); background: var(--status-active); }
+.game-card.is-uninstalled .installed-pip { background: var(--muted); }
+.details-row-pip { width: .3rem; height: .3rem; flex: none; margin-left: auto; border-radius: var(--radius-pill); background: var(--status-active); }

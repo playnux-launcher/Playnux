@@ -1,8 +1,9 @@
 export type ArtworkRole = "icon" | "cover" | "cover-hd" | "banner" | "banner-hd" | "big-banner" | "logo" | "logo-hd" | "carousel" | "carousel-hd";
 
 type ArtworkFit = "width" | "height";
-type ArtworkRequest = { id: string; source: string; thumbnail: string; role: ArtworkRole; pixels: number; onFailure?: () => void };
+type ArtworkRequest = { id: string; source: string; thumbnail: string; role: ArtworkRole; fit: ArtworkFit; pixels: number; onFailure?: () => void };
 const artworkRequests = new WeakMap<HTMLImageElement, ArtworkRequest>();
+const artworkTimers = new WeakMap<HTMLImageElement, ReturnType<typeof setTimeout>>();
 const observedImages = new WeakSet<HTMLImageElement>();
 let artworkRequestId = 0;
 let dimensionObserver: ResizeObserver | null = null;
@@ -27,12 +28,20 @@ export function artworkThumbnailURL(raw: string | null | undefined, role: Artwor
   return optimizedArtworkURL(source, fit, pixels);
 }
 
-function artworkPixels(role: ArtworkRole, bounds: DOMRect | undefined, ratio: number): number {
+function pixelsForFit(fit: ArtworkFit, bounds: DOMRect | undefined, ratio: number): number {
   if (!bounds) return 0;
-  const dimension = artworkRoleFit[role] === "width" ? bounds.width : bounds.height;
+  const dimension = fit === "width" ? bounds.width : bounds.height;
   return Number.isFinite(dimension) && dimension > 0
     ? Math.min(8192, Math.max(1, Math.round(dimension * Math.max(1, ratio))))
     : 0;
+}
+
+function artworkPixels(role: ArtworkRole, bounds: DOMRect | undefined, ratio: number): number {
+  const pixels = pixelsForFit(artworkRoleFit[role], bounds, ratio);
+  // The *-hd roles are for artwork displayed prominently in a large selected
+  // card or hero. Ask the Core cache for extra pixels so interpolation does
+  // not soften the image on high-density screens or during a size transition.
+  return role.endsWith("-hd") ? Math.min(8192, Math.round(pixels * 1.5)) : pixels;
 }
 
 const artworkRoleFit: Record<ArtworkRole, ArtworkFit> = {
@@ -86,6 +95,11 @@ export function loadArtworkImage(
       request.onFailure?.();
     }, true);
   }
+  const pendingTimer = artworkTimers.get(image);
+  if (pendingTimer !== undefined) {
+    clearTimeout(pendingTimer);
+    artworkTimers.delete(image);
+  }
   if (!source) {
     delete image.dataset.pnArtworkRequest;
     delete image.dataset.coverSrc;
@@ -94,42 +108,139 @@ export function loadArtworkImage(
     image.removeAttribute("src");
     return;
   }
-  const thumbnail = artworkThumbnailURL(source, role, image);
+  const optimizable = /^(https:\/\/|\/artwork\/)/i.test(source);
+  const ratio = window.devicePixelRatio || 1;
+  const bounds = image.getBoundingClientRect();
+  const roleFit = artworkRoleFit[role];
+  const initialPixels = pixelsForFit(roleFit, bounds, ratio);
+  let fit = roleFit;
+  let pixels = initialPixels;
+  let thumbnail = artworkThumbnailURL(source, role, image);
+  // Auto-width logos can have a known rendered height while width is zero.
+  // Keep the height-fitted request: once the image resolves its intrinsic
+  // width, switching to a width-fitted URL would replace the image again for
+  // the same rendered size and cause visible shrinking/growing flicker.
+  if (!initialPixels && roleFit === "width" && optimizable) {
+    const heightPixels = pixelsForFit("height", bounds, ratio);
+    if (heightPixels) {
+      fit = "height";
+      pixels = heightPixels;
+      thumbnail = optimizedArtworkURL(source, "height", heightPixels);
+    }
+  }
   const id = String(++artworkRequestId);
   image.dataset.pnArtworkRequest = id;
-  const initialPixels = artworkPixels(role, image.getBoundingClientRect(), window.devicePixelRatio || 1);
-  artworkRequests.set(image, { id, source, thumbnail, role, pixels: initialPixels, onFailure });
-  const waitForSize = initialPixels === 0 && /^(https:\/\/|\/artwork\/)/i.test(source);
+  artworkRequests.set(image, { id, source, thumbnail, role, fit, pixels, onFailure });
   if (document.documentElement.hasAttribute("data-deep-sleep")) {
     image.dataset.coverSrc = thumbnail;
     image.removeAttribute("src");
-  } else if (waitForSize) image.removeAttribute("src");
-  else image.src = thumbnail;
-  dimensionObserver ??= new ResizeObserver((entries) => {
+  } else image.src = thumbnail;
+  if (dimensionObserver === null) dimensionObserver = new ResizeObserver((entries) => {
     for (const entry of entries) {
       if (!(entry.target instanceof HTMLImageElement)) continue;
-      const target = entry.target;
-      const request = artworkRequests.get(target);
-      if (!request || target.dataset.pnArtworkRequest !== request.id || document.documentElement.hasAttribute("data-deep-sleep")) continue;
-      if (!target.isConnected) {
-        dimensionObserver?.unobserve(target);
-        continue;
-      }
-      const bounds = target.getBoundingClientRect();
-      const pixels = artworkPixels(request.role, bounds, window.devicePixelRatio || 1);
-      if (!pixels || pixels === request.pixels) continue;
-      request.pixels = pixels;
-      const optimized = optimizedArtworkURL(request.source, artworkRoleFit[request.role], pixels);
-      if (optimized === request.thumbnail) continue;
-      request.thumbnail = optimized;
-      target.src = optimized;
+      scheduleArtworkSize(entry.target);
     }
   });
-  if (/^(https:\/\/|\/artwork\/)/i.test(source)) dimensionObserver.observe(image);
+  if (optimizable) dimensionObserver.observe(image);
+}
+
+function resizeArtwork(target: HTMLImageElement): void {
+  const request = artworkRequests.get(target);
+  if (!request || target.dataset.pnArtworkRequest !== request.id || document.documentElement.hasAttribute("data-deep-sleep")) return;
+  if (!target.isConnected) {
+    dimensionObserver?.unobserve(target);
+    return;
+  }
+  const pixels = pixelsForFit(request.fit, target.getBoundingClientRect(), window.devicePixelRatio || 1);
+  if (!pixels) return;
+  const threshold = Math.max(8, Math.round(request.pixels * 0.12));
+  if (Math.abs(pixels - request.pixels) < threshold) return;
+  const optimized = optimizedArtworkURL(request.source, request.fit, pixels);
+  if (optimized === request.thumbnail) return;
+  request.pixels = pixels;
+  request.thumbnail = optimized;
+  target.src = optimized;
+}
+
+function scheduleArtworkSize(target: HTMLImageElement): void {
+  const existing = artworkTimers.get(target);
+  if (existing !== undefined) clearTimeout(existing);
+  // Browser layouts can animate a card's width, firing ResizeObserver every
+  // frame. Wait for the size to settle so the loader requests one thumbnail.
+  const delay = typeof window.requestAnimationFrame === "function" ? 120 : 0;
+  if (!delay) {
+    artworkTimers.delete(target);
+    resizeArtwork(target);
+    return;
+  }
+  const timer = setTimeout(() => {
+    artworkTimers.delete(target);
+    resizeArtwork(target);
+  }, delay);
+  artworkTimers.set(target, timer);
 }
 
 export function setArtworkImage(image: HTMLImageElement, raw: string | null | undefined, role: ArtworkRole): void {
   loadArtworkImage(image, raw, role);
+}
+
+/** Keep the current image visible until its replacement has loaded and decoded. */
+export function createArtworkCrossfade(
+  first: HTMLImageElement,
+  second: HTMLImageElement,
+  role: ArtworkRole,
+  onVisible?: (image: HTMLImageElement) => void,
+): { set: (raw: string | null | undefined) => void; clear: () => void } {
+  let visible = first.classList.contains("is-artwork-active") ? first : second.classList.contains("is-artwork-active") ? second : null;
+  let sequence = 0;
+
+  function clear(): void {
+    sequence++;
+    visible = null;
+    for (const image of [first, second]) {
+      image.classList.remove("is-artwork-active", "is-artwork-loading");
+      setArtworkImage(image, "", role);
+    }
+  }
+
+  function set(raw: string | null | undefined): void {
+    const source = remoteImage(raw);
+    const request = ++sequence;
+    if (!source) {
+      clear();
+      return;
+    }
+    if (visible?.dataset.coverSrc === source && visible.complete && visible.naturalWidth > 0) {
+      onVisible?.(visible);
+      return;
+    }
+
+    const incoming = visible === first ? second : first;
+    const previous = visible;
+    incoming.classList.remove("is-artwork-active");
+    incoming.classList.add("is-artwork-loading");
+    let finished = false;
+    const finish = () => {
+      if (finished || request !== sequence || !incoming.isConnected || !incoming.complete || !incoming.naturalWidth) return;
+      finished = true;
+      incoming.classList.remove("is-artwork-loading");
+      incoming.classList.add("is-artwork-active");
+      previous?.classList.remove("is-artwork-active");
+      visible = incoming;
+      onVisible?.(incoming);
+    };
+    const fail = () => {
+      if (request !== sequence) return;
+      incoming.classList.remove("is-artwork-loading", "is-artwork-active");
+      setArtworkImage(incoming, "", role);
+    };
+    incoming.addEventListener("load", finish, { once: true });
+    incoming.addEventListener("error", fail, { once: true });
+    setArtworkImage(incoming, source, role);
+    if (incoming.complete && incoming.naturalWidth > 0) queueMicrotask(finish);
+  }
+
+  return { set, clear };
 }
 
 export function sampleBackdrop(image: HTMLImageElement, container: HTMLElement): void {

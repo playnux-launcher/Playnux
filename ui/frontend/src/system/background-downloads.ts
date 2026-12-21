@@ -1,9 +1,18 @@
-import { t } from "../i18n";
-export function createBackgroundDownloads(errorMessage: (error: unknown) => string) {
-  const panel = document.querySelector<HTMLElement>("#background-downloads")!;
-  const bar = panel.querySelector<HTMLProgressElement>("progress")!;
-  const status = panel.querySelector<HTMLElement>("[role=status]")!;
-  const dismiss = panel.querySelector<HTMLButtonElement>("button")!;
+export interface DownloadProgress {
+  active: boolean;
+  label: string;
+  item: string;
+  total: number;
+  finished: number;
+  failures: number;
+  error?: string;
+}
+
+/** System owns queue execution; themes receive only the display snapshot. */
+export function createBackgroundDownloads(
+  errorMessage: (error: unknown) => string,
+  onProgress: (progress: DownloadProgress) => void = () => undefined,
+) {
   let queue = Promise.resolve();
   let batches = 0;
   let total = 0;
@@ -13,24 +22,17 @@ export function createBackgroundDownloads(errorMessage: (error: unknown) => stri
   let active = "";
   let activeItem = "";
 
-  function render(): void {
-    const running = batches > 0;
-    bar.max = Math.max(total, 1);
-    bar.value = finished;
-    bar.hidden = total === 0;
-    dismiss.hidden = running;
-    const progressText = t("{0} · {1} of {2}", active || "Downloads", Math.min(finished + (activeItem ? 1 : 0), total), total);
-    const text = running ? activeItem ? `${progressText} · ${activeItem}` : progressText
-      : failures ? t("Downloads finished · {0} of {1} · {2} failed", finished, total, failures)
-        : t("Downloads finished · {0} of {1}", finished, total);
-    status.textContent = text;
-    panel.title = latestError ? `${text}. ${latestError}` : text;
-    panel.classList.toggle("has-errors", failures > 0);
-    panel.classList.toggle("is-complete", !running);
-    panel.hidden = false;
+  function publish(): void {
+    onProgress({
+      active: batches > 0,
+      label: active,
+      item: activeItem,
+      total,
+      finished,
+      failures,
+      ...(latestError ? { error: latestError } : {}),
+    });
   }
-
-  dismiss.addEventListener("click", () => { panel.hidden = true; });
 
   return {
     enqueue<T, Result>(
@@ -44,16 +46,18 @@ export function createBackgroundDownloads(errorMessage: (error: unknown) => stri
       if (batches === 0) {
         finished = total = failures = 0;
         latestError = "";
+        active = label;
       }
       batches++;
       total += items.length;
-      render();
+      publish();
       queue = queue.then(async () => {
         const results: Result[] = [];
         active = label;
+        publish();
         for (const item of items) {
           activeItem = itemName(item);
-          render();
+          publish();
           try {
             results.push(await download(item));
           } catch (error) {
@@ -62,7 +66,7 @@ export function createBackgroundDownloads(errorMessage: (error: unknown) => stri
           }
           finished++;
           activeItem = "";
-          if (finished < total) render();
+          publish();
         }
         try {
           if (results.length) await apply(results);
@@ -71,9 +75,8 @@ export function createBackgroundDownloads(errorMessage: (error: unknown) => stri
           latestError = errorMessage(error);
         }
         batches--;
-        active = "";
         activeItem = "";
-        render();
+        publish();
       });
     },
   };

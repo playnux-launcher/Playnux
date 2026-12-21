@@ -2,6 +2,7 @@ import { DEFAULT_UI_SETTINGS, type UISettingsLike } from "../src/theme/appearanc
 
 const params = new URLSearchParams(location.search);
 const steamPreview = ["steam", "steam-like", "steam-theme"].includes(params.get("theme") ?? "");
+const playnuxDarkCandidate = params.get("theme") === "theme-playnite-dark";
 const empty = params.has("empty");
 const savedLanguage = localStorage.getItem("playnux:language") || "en";
 // The SDK's theme templates are served straight from the checkout, so a query
@@ -26,6 +27,28 @@ let settings: UISettingsLike = {
 };
 let librarySettings = { unify: true, priority: ["steam", "gog", "linux"] };
 let metadataPolicy = { automatic: true, sources: ["store"], mode: "missing" };
+let onboardingCompleted = true;
+const themePreferences: Record<string, Record<string, any>> = {};
+
+function currentPreferences(themeID = ""): Record<string, any> {
+  return {
+    general: { language: settings.language },
+    appearance: {
+      theme: settings.theme,
+      big_picture_theme: settings.big_picture_theme,
+      view_mode: settings.view_mode,
+      font_scale: settings.font_scale,
+      gpu_acceleration: settings.gpu_acceleration,
+      transitions: settings.transitions,
+      background_trailer: settings.background_trailer,
+      big_picture_trailer: settings.big_picture_trailer,
+    },
+    library: { unify: librarySettings.unify, priority: librarySettings.priority },
+    metadata: metadataPolicy,
+    onboarding: { completed: onboardingCompleted },
+    ...(themeID ? { theme: { id: themeID, values: themePreferences[themeID] ?? {} } } : {}),
+  };
+}
 
 function artwork(hue: number, cover: boolean): string {
   const canvas = document.createElement("canvas");
@@ -143,8 +166,17 @@ const plugins = [
   { id: "steam", name: "Steam", kind: "store", capabilities: ["library", "launch", "install", "uninstall"] },
   { id: "gog", name: "GOG", kind: "store", capabilities: ["library", "launch", "install", "uninstall"] },
   { id: "epic", name: "Epic Games", kind: "store", capabilities: ["library", "launch", "install", "uninstall"] },
-  { id: "emulation", name: "Emulation", kind: "store", capabilities: ["library", "launch"] },
-  { id: "linux", name: "Linux", kind: "store", capabilities: ["library", "launch"] },
+  {
+    id: "emulation", name: "Emulation", kind: "store", capabilities: ["library", "launch"],
+    actions: [
+      { id: "emulation.state", type: "emulation_state" },
+      { id: "emulation.add-folder", type: "emulation_add_folder" },
+      { id: "emulation.remove-folder", type: "emulation_remove_folder" },
+      { id: "emulation.save-emulator", type: "emulation_save_emulator" },
+      { id: "emulation.remove-emulator", type: "emulation_remove_emulator" },
+    ],
+  },
+  { id: "linux", name: "Linux", kind: "store", capabilities: ["library", "launch"], actions: [{ id: "linux.list-candidates", type: "list_candidates" }] },
   { id: "xbox", name: "Xbox", kind: "store", capabilities: ["library", "launch"] },
 ];
 
@@ -269,7 +301,10 @@ const catalog = entries.map(([id, name, category, description]) => ({
   update_available: id === "steam",
 }));
 const themes = [
-  { id: "theme-playnite-dark", name: "Playnux Dark", surface: "both", builtin: true },
+  {
+    id: "theme-playnite-dark", name: "Playnux Dark", surface: "both", builtin: true,
+    ...(playnuxDarkCandidate ? { entry: `/theme-view/theme-playnite-dark/entry.html?preview-candidate=1${params.get("big-picture") === "theme-playnite-dark" ? "&surface=big-picture" : ""}` } : {}),
+  },
   ...exampleThemes.map((theme) => ({
     id: theme.id, name: theme.name, surface: theme.surface, builtin: false,
     entry: `/__playnux-preview/frontend/${theme.folder}/index.html`,
@@ -300,29 +335,121 @@ function changePlugin(id: string, installed: boolean): void {
 
 export async function call(method: string, ...args: unknown[]): Promise<unknown> {
   switch (method) {
-    case "GetUISettings": return settings;
-    case "SaveUISettings": settings = { ...settings, ...args[0] as UISettingsLike }; return settings;
-    case "CheckForUpdates": return { available: false, current: "Preview" };
-    case "GetThemes": return [...themes];
-    case "GetOnboardingStatus": return true;
-    case "GetPluginCatalog": return { items: catalog.map((item) => ({ ...item })) };
-    case "GetPlugins": return plugins.map((plugin) => ({ ...plugin, capabilities: [...plugin.capabilities] }));
-    case "GetStores": return stores;
-    case "GetGames": return (await library).filter((game) => {
-      switch (args[0]) {
-        case "installed": return game.is_installed;
-        case "favorites": return game.favorite;
-        case "recent": return game.play_count > 0;
-        default: return true;
+    case "GetPreferences": {
+      const id = String(args[0] ?? "");
+      return currentPreferences(id);
+    }
+    case "AddPreferences": {
+      const patch = (args[0] ?? {}) as Record<string, any>;
+      if (patch.general?.language !== undefined) settings = { ...settings, language: patch.general.language };
+      if (patch.appearance) {
+        const next: Partial<UISettingsLike> = {};
+        for (const key of ["theme", "big_picture_theme", "view_mode", "font_scale", "gpu_acceleration", "transitions", "background_trailer", "big_picture_trailer"] as const) {
+          if (patch.appearance[key] !== undefined) (next as Record<string, unknown>)[key] = patch.appearance[key];
+        }
+        settings = { ...settings, ...next };
       }
-    });
-    case "SearchGames": return (await library).filter((game) => game.name.toLowerCase().includes(String(args[0]).toLowerCase()));
-    case "GetGame": return (await library).find((game) => game.id === args[0]) ?? null;
-    case "SetGameFavorite": {
+      if (patch.library) {
+        librarySettings = {
+          unify: patch.library.unify ?? librarySettings.unify,
+          priority: patch.library.priority ?? librarySettings.priority,
+        };
+      }
+      if (patch.metadata) {
+        metadataPolicy = {
+          automatic: patch.metadata.automatic ?? metadataPolicy.automatic,
+          sources: patch.metadata.sources ?? metadataPolicy.sources,
+          mode: patch.metadata.mode ?? metadataPolicy.mode,
+        };
+      }
+      if (patch.onboarding?.completed !== undefined) onboardingCompleted = patch.onboarding.completed;
+      if (patch.theme) {
+        const id = String(patch.theme.id);
+        const values = { ...(themePreferences[id] ?? {}) };
+        for (const [key, value] of Object.entries((patch.theme.values ?? {}) as Record<string, unknown>)) {
+          if (value === null) delete values[key];
+          else values[key] = value;
+        }
+        themePreferences[id] = values;
+      }
+      return currentPreferences(patch.theme ? String(patch.theme.id) : "");
+    }
+    case "CheckForUpdates": return { available: false, current: "Preview" };
+    case "GetPluginCatalog": return { items: catalog.map((item) => ({ ...item })) };
+    case "GetPlugins": {
+      const kind = typeof args[0] === "string" ? args[0] : "";
+      const storeInfos = stores.map((store) => ({
+        id: store.id, name: store.name, connected: store.connected, local: false,
+        supports_installed_import: true, clients: [], api_key_saved: false,
+      }));
+      const pluginInfos = plugins.filter((plugin) => !kind || plugin.kind === kind).map((plugin) => ({
+        ...plugin, apiVersion: 3, version: "1.0.0",
+        capabilities: [...plugin.capabilities], installed: true, loaded: true, enabled: true, configured: true,
+        ...(plugin.kind === "store" ? { store: storeInfos.find((store) => store.id === plugin.id) ?? null } : {}),
+      }));
+      if (kind && kind !== "theme") return pluginInfos;
+      const themeInfos = themes.map((theme) => ({
+        apiVersion: 3, id: theme.id, name: theme.name, version: theme.version ?? "",
+        description: theme.description ?? "", kind: "theme", installed: !theme.builtin, loaded: !theme.builtin,
+        enabled: true, configured: true, builtin: theme.builtin, theme,
+      }));
+      return [...pluginInfos, ...themeInfos];
+    }
+    case "GetNotifications": return [];
+    case "GetPluginStatus": return { id: String(args[0] ?? ""), installed: true, loaded: true, enabled: true, configured: true };
+    case "SetPluginEnabled": return;
+    case "AddPluginSettings": return;
+    case "GetGames": {
+      const query = (args[0] ?? {}) as { search?: string; filters?: Record<string, any>; fields?: string[]; limit?: number; offset?: number };
+      const filters = query.filters ?? {};
+      const all = await library;
+      const entries = all.map((game) => game as Record<string, any>);
+      const hiddenView = filters.hidden === true;
+      const normal = entries.filter((game) => !game.hidden);
+      const counts = {
+        all: normal.length,
+        installed: normal.filter((game) => game.is_installed).length,
+        favorites: normal.filter((game) => game.favorite).length,
+        recent: normal.filter((game) => (game.play_count ?? 0) > 0).length,
+      };
+      const sources = [...new Set(normal.map((game) => String(game.plugin_id ?? "")))].filter(Boolean).sort();
+      const matched = entries.filter((game) => {
+        if (Boolean(game.hidden) !== hiddenView) return false;
+        if (query.search && !String(game.name ?? "").toLowerCase().includes(query.search.toLowerCase())) return false;
+        if (filters.installed !== undefined && game.is_installed !== filters.installed) return false;
+        if (filters.favorite !== undefined && game.favorite !== filters.favorite) return false;
+        if (filters.recent !== undefined && ((game.play_count ?? 0) > 0) !== filters.recent) return false;
+        if (Array.isArray(filters.source) && filters.source.length && !filters.source.includes(game.plugin_id)) return false;
+        return true;
+      });
+      const offset = Math.max(0, query.offset ?? 0);
+      const limit = Math.max(0, query.limit ?? 0);
+      const slice = limit > 0 ? matched.slice(offset, offset + limit) : matched.slice(offset);
+      const fields = query.fields?.length ? new Set(query.fields) : null;
+      const aliases: Record<string, string> = { cover: "cover_image", background: "background_image", logo: "logo_image", installed: "is_installed" };
+      const items = slice.map((game) => {
+        if (!fields) return { ...game };
+        const projected: Record<string, unknown> = { id: game.id };
+        for (const [key, value] of Object.entries(game)) {
+          if (fields.has(key) || [...fields].some((field) => aliases[field] === key)) projected[key] = value;
+        }
+        return projected;
+      });
+      return { items, total: matched.length, limit, offset, counts, sources };
+    }
+    case "AddGameData": {
       const game = (await library).find((entry) => entry.id === args[0]);
       if (!game) throw new Error("Game not found in the preview library.");
-      game.favorite = Boolean(args[1]);
-      return game;
+      const update = (args[1] ?? {}) as { game?: Record<string, unknown> };
+      const target = game as Record<string, unknown>;
+      for (const [key, value] of Object.entries(update.game ?? {})) {
+        if (value === null) delete target[key];
+        else target[key] = value;
+      }
+      if (typeof update.game?.name === "string") target.sorting_name = update.game.name;
+      if (typeof update.game?.release_date === "string") target.release_year = Number(update.game.release_date.slice(0, 4)) || 0;
+      if (update.game?.release_date === null) target.release_year = 0;
+      return { game: { ...target }, plugins: {} };
     }
     case "GetGameData": {
       const id = String(args[0]);
@@ -332,7 +459,7 @@ export async function call(method: string, ...args: unknown[]): Promise<unknown>
       // The delayed response lets the theme demonstrate stale-response handling.
       await wait(index === 4 ? 1400 : 280);
       if (index === 2) throw new Error("The game-data request failed in the preview.");
-      return gameDataPayload(index);
+      return { ...gameDataPayload(index), game: { ...game } };
     }
     case "LaunchGame": {
       const game = (await library).find((entry) => entry.id === args[0]);
@@ -355,29 +482,27 @@ export async function call(method: string, ...args: unknown[]): Promise<unknown>
       game.is_installed = false;
       return;
     }
-    case "GetLibrarySettings": return librarySettings;
-    case "SaveLibrarySettings": librarySettings = args[0] as typeof librarySettings; return;
-    case "GetMetadataSettings": return { policy: metadataPolicy, sources: [] };
-    case "SaveMetadataPolicy":
-      metadataPolicy = { automatic: Boolean(args[0]), sources: args[1] as string[], mode: String(args[2]) };
-      return;
-    case "DownloadGameMetadata": return (await library).find((game) => game.id === args[0]) ?? null;
-    case "GetTrailerSources":
-    case "LocalApps":
-    case "GetRomFolders":
-    case "GetEmulators":
-    case "GetEmulationFolderProfiles": return [];
-    case "InstallPlugin":
+    case "SyncGameMetadata": return (await library).find((game) => game.id === args[0]) ?? null;
+    case "DownloadArtwork": return "/artwork/manual-preview.png";
+    case "GetMetadataStatus": return { configured: true, sources: ["igdb"] };
+    case "GetTrailerSources": return [];
+    case "Run": {
+      const action = String(args[0] ?? "");
+      if (action.endsWith("list-candidates")) return [];
+      if (action.endsWith("state")) return { catalog: [], folders: [], folder_profiles: {} };
+      return null;
+    }
+    case "InstallPlugin": {
+      const request = (args[0] ?? {}) as { origin?: string; id?: string; path?: string };
       await wait(1400);
-      changePlugin(String(args[0]), true);
+      changePlugin(String(request.id ?? request.path ?? ""), true);
       return;
+    }
     case "RemovePlugin":
       await wait(700);
       changePlugin(String(args[0]), false);
       return;
-    case "SetInterfaceLanguage":
-    case "SetLanguage":
-    case "CompleteOnboarding": return;
+    case "SetInterfaceLanguage": return;
     default: throw new Error("This action is unavailable in the browser preview.");
   }
 }

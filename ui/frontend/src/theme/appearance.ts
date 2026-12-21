@@ -1,3 +1,5 @@
+import { resolveSelectedTheme, selectedThemeEntry } from "./theme-selection.js";
+
 export interface UISettingsLike {
   language: string;
   theme: string;
@@ -45,9 +47,12 @@ export function setThemes(themes: ThemeInfo[]): void {
   knownThemes = themes;
 }
 
+export function themeFrontendSelection(settings: UISettingsLike, bigPicture: boolean) {
+  return resolveSelectedTheme(knownThemes, settings.theme, settings.big_picture_theme, bigPicture);
+}
+
 export function themeFrontendURL(settings: UISettingsLike, bigPicture: boolean): string | undefined {
-  const selected = bigPicture ? settings.big_picture_theme || settings.theme : settings.theme;
-  return knownThemes.find((theme) => theme.id === selected && !theme.builtin)?.entry;
+  return selectedThemeEntry(knownThemes, settings.theme, settings.big_picture_theme, bigPicture);
 }
 
 function isBigPictureSurface(surface: string | undefined): boolean {
@@ -182,5 +187,23 @@ export function applyUISettings(settings: UISettingsLike | null | undefined): UI
   value.font_scale = applyFontScale(value.font_scale);
   body.classList.toggle("no-transitions", !value.transitions);
   body.classList.toggle("no-gpu", !value.gpu_acceleration);
+  setReducedEffects(value.transitions);
   return value;
+}
+
+/** Apply the same expensive-effect policy for the app preference and OS
+ * accessibility preference. `no-transitions` remains an app-only class; the
+ * data attribute also disables blur/translucent surfaces. */
+function setReducedEffects(transitionsEnabled: boolean): void {
+  const osRequestsReduction = typeof window.matchMedia === "function"
+    && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  document.documentElement.toggleAttribute("data-reduced-effects", !transitionsEnabled || osRequestsReduction);
+}
+
+if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  reducedMotion.addEventListener("change", () => {
+    const transitionsEnabled = !document.body.classList.contains("no-transitions");
+    setReducedEffects(transitionsEnabled);
+  });
 }

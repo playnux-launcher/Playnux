@@ -1,75 +1,62 @@
 import "./styles/index.css";
-import { Events } from "@wailsio/runtime";
+import { Events, Window } from "@wailsio/runtime";
 import * as HostService from "../bindings/github.com/playnux/ui/host/host.js";
 import type { Game } from "../bindings/github.com/playnux/core/game/models.js";
 import type { Manifest } from "../bindings/github.com/playnux/core/plugins/api/models.js";
-import "./components/game-card";
+import type { Preferences } from "../bindings/github.com/playnux/core/api/system/models.js";
 import { byId } from "./components/ui";
+import { hideBrowserContextMenu } from "./shared/browser-context-menu";
 import { pickOne, type PickMode, type PickOption } from "./components/pick-one";
 import {
   applyThemeStylesheets,
   applyUISettings,
   setThemes,
   themeFrontendURL,
+  themeFrontendSelection,
   type ThemeInfo,
 } from "./theme/appearance";
 import { createThemeFrontend } from "./theme/frontend";
 import { toGameDataUpdate, toThemeGameData } from "./theme/game-data";
 import { toGameLaunchUpdate, toThemeGameLaunch } from "./theme/game-launch";
-import { createBigPicture } from "./library/big-picture";
 import { playQuasar, type QuasarTransition } from "./library/quasar-transition";
 import { setupSettings } from "./system/settings";
+import type { DownloadProgress } from "./system/background-downloads";
 import { installDeepSleep } from "./system/deep-sleep";
 import { setupGameProperties } from "./system/game-properties";
 import { setupNotifications } from "./system/notifications";
 import { replayOnboarding, setupOnboarding } from "./system/onboarding";
-import { configureDetailsSidebar, configureGridCards } from "./library/library-layout";
 import { createManualAdd } from "./library/manual-add";
-import { setupLibraryEvents } from "./library/library-events";
-import { setupSystemMenu } from "./library/system-menu";
 import { setupPluginFailures } from "./system/plugin-failures";
 import { openPluginPage } from "./plugins/plugin-page";
-import { actionMessage } from "./plugins/action-result";
 import { setupDebugHUD } from "./system/debug-hud";
 import { messageOf, showToast } from "./shared/feedback";
+import { gameFromData } from "./shared/game-data";
+import { uiFromPreferences } from "./shared/preferences";
+import { authorizeThemeGamePage, isVisibleThemeGameData, projectThemeGameActions } from "./theme/game-actions";
 import { language, translateStatic, t } from "./i18n";
 import { setupUpdates } from "./system/updates";
 import { configureRuntime } from "./app/runtime";
-import { pluginCapabilities, pluginSupports, state, themeCapabilities, themeOperation } from "./app/state";
-import {
-  bigPictureRoot,
-  bigPictureTransition,
-  detailsView,
-  empty,
-  gameGrid,
-  sidebarToggle,
-  skeleton,
-} from "./app/elements";
-import {
-  openDrawer,
-  refreshBackgroundTrailers,
-  reloadAll,
-  renderDetails,
-  renderDrawer,
-  renderLibrary,
-  renderView,
-  releaseLibraryArtwork,
-  selectDetails,
-  setViewMode,
-  hideGame,
-  updateCounts,
-  updateFilterButtons,
-  updateSectionTitle,
-} from "./library/screen";
+import { pluginCapabilities, state, themeCapabilities, themeOperation } from "./app/state";
+
+hideBrowserContextMenu();
+
 import { installGame, launchGame, uninstallGame } from "./library/lifecycle";
 
-let pluginManifests: Manifest[] = [];
+
+// A failed built-in iframe is removed and replaced with the System-owned
+// recovery pane until the user retries or chooses another theme in Settings.
+let builtinThemeRecoveryActive = false;
+let builtinEntryProblemReported = false;
+const bigPictureTransition = byId<HTMLElement>("big-picture-transition");
 
 document.documentElement.lang = language;
 translateStatic(document.body);
 setupDebugHUD();
 
 // Notifications own their own dialog and list; the library only records errors.
+let themeNotificationCount = 0;
+let themeDownloadProgress: DownloadProgress = { active: false, label: "", item: "", total: 0, finished: 0, failures: 0 };
+let themeFrontendRef: ReturnType<typeof createThemeFrontend> | undefined;
 const recordGameError = setupNotifications(
   byId<HTMLDialogElement>("notifications-dialog"),
   byId<HTMLButtonElement>("notifications-open"),
@@ -77,10 +64,15 @@ const recordGameError = setupNotifications(
   byId("notifications-list"),
   byId<HTMLButtonElement>("notifications-clear"),
   byId<HTMLButtonElement>("notifications-close"),
+  (count) => {
+    themeNotificationCount = count;
+    themeFrontendRef?.publish();
+  },
 );
 
 const pluginFailures = setupPluginFailures({
   reportPlugin: (pluginID) => settingsDialog.reportPlugin(pluginID),
+  openLogs: () => byId<HTMLButtonElement>("notifications-open").click(),
   notify: (name, message) => {
     recordGameError(name, t("Plugin disabled"), message);
     void settingsDialog.refreshPluginStatus();
@@ -95,17 +87,25 @@ function bigPictureMotionEnabled(): boolean {
   return state.ui.transitions && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
+function activeThemeEntry(bigPicture: boolean): string | undefined {
+  const active = bigPicture
+    ? state.ui.big_picture_theme || state.ui.theme
+    : state.ui.theme;
+  if (builtinThemeRecoveryActive && active === "theme-playnite-dark") return undefined;
+  return themeFrontendURL(state.ui, bigPicture);
+}
+
 // showBigPictureCover resolves after the fade-in, not when the class changes.
 // The fullscreen call and the theme swap then happen behind an opaque layer.
 function showBigPictureCover(intro = false): Promise<void> {
   bigPictureCoverUsers++;
   if (!bigPictureMotionEnabled()) return Promise.resolve();
   bigPictureTransition.classList.add("is-visible");
-  // Entering the native screen plays the quasar intro from the design: the
-  // camera dives while the library is still visible, and the white flash is the
-  // cut. The swap happens at the flash peak, so no screen shows half-applied.
+  // The Dark package uses the Quasar intro when entering its Big Picture view.
+  // Keep this keyed to that package id; a theme load failure uses System recovery.
   const bigPictureTheme = state.ui.big_picture_theme || state.ui.theme;
-  if (intro && bigPictureTheme === "theme-playnite-dark" && !themeFrontendURL(state.ui, true)) {
+  if (intro && bigPictureTheme === "theme-playnite-dark" && !builtinThemeRecoveryActive
+    && themeFrontendSelection(state.ui, true).status === "entry") {
     activeQuasar?.dispose();
     activeQuasar = playQuasar(bigPictureTransition);
     bigPictureTransition.classList.add("is-quasar");
@@ -132,43 +132,50 @@ function hideBigPictureCover(): void {
   });
 }
 
-const bigPicture = createBigPicture({
-  root: bigPictureRoot,
-  nativeFullscreen: import.meta.env.MODE !== "dev-view",
-  motionEnabled: bigPictureMotionEnabled,
-  trailersEnabled: () => state.ui.big_picture_trailer,
-  onEnter: syncThemeFrontend,
-  useExternalView: () => Boolean(themeFrontendURL(state.ui, true)),
-  beforeClose: showBigPictureCover,
-  afterClose: hideBigPictureCover,
-  onExit: () => {
+let bigPictureActive = false;
+let previousWindowState: "fullscreen" | "maximized" | "windowed" | null = null;
+let fullscreenChanging = false;
+const bigPicture = {
+  isOpen: () => bigPictureActive,
+  setGames: (_games: Game[]) => undefined,
+  async prepareOpen(): Promise<void> {
+    if (import.meta.env.MODE === "dev-view" || previousWindowState || fullscreenChanging) return;
+    fullscreenChanging = true;
+    try {
+      if (await Window.IsFullscreen()) previousWindowState = "fullscreen";
+      else if (await Window.IsMaximised()) { previousWindowState = "maximized"; await Window.Fullscreen(); }
+      else { previousWindowState = "windowed"; await Window.Fullscreen(); }
+    } finally { fullscreenChanging = false; }
+  },
+  async cancelPreparedOpen(): Promise<void> {
+    const previous = previousWindowState;
+    if (!previous || import.meta.env.MODE === "dev-view") return;
+    previousWindowState = null;
+    fullscreenChanging = true;
+    try { if (previous !== "fullscreen") await Window.UnFullscreen(); }
+    finally { fullscreenChanging = false; }
+  },
+  async open(_games: Game[], _selectedID = ""): Promise<void> {
+    bigPictureActive = true;
     syncThemeFrontend();
-    refreshBackgroundTrailers();
   },
-  onError: (error) => showToast(t("Could not restore the window. {0}", messageOf(error)), true),
-  onProperties: (game) => properties.open(game, "general"),
-  onSettings: () => settingsDialog.open("appearance"),
-  // The library notifications live in the host dialog; the controller still
-  // closes it with B through the Big Picture action stream.
-  onNotifications: () => byId("notifications-open").click(),
-  onInstall: (game) => {
-    void installGame(game);
+  close(): void {
+    if (!bigPictureActive) return;
+    void (async () => {
+      await showBigPictureCover();
+      bigPictureActive = false;
+      syncThemeFrontend();
+      await bigPicture.cancelPreparedOpen();
+      hideBigPictureCover();
+    })();
   },
-  onUninstall: (game) => {
-    void uninstallGame(game);
-  },
-  canInstall: (game) => pluginSupports(game, "install"),
-  canUninstall: (game) => pluginSupports(game, "uninstall"),
-  onLaunch: (game) => {
-    void launchGame(game, "big");
-  },
-});
+};
 
 // The Add game dialog owns its own state; the library only hears about the
 // result and reloads.
 const manualAdd = createManualAdd({
-  reloadLibrary: (discoverNew) => reloadAll(false, discoverNew),
-  selectGame: selectDetails,
+  reloadLibrary: (discoverNew) => refreshLibrarySnapshot(discoverNew),
+  selectGame: async (game) => { state.detailsGame = game; themeFrontend.libraryChanged(); },
   openStores: () => settingsDialog.open("stores", "linux"),
   closeSettings: () => {
     if (settingsDialog.isOpen()) settingsDialog.close();
@@ -176,17 +183,19 @@ const manualAdd = createManualAdd({
 });
 
 const themeFrontend = createThemeFrontend(byId("theme-frontend"), {
-  games: () => state.allGames,
   capabilities: themeCapabilities,
   operation: themeOperation,
   busy: () => state.launching || state.installing || Boolean(state.uninstallingGameID),
-  reducedMotion: () => !state.ui.transitions
+  reducedEffects: () => !state.ui.transitions
     || window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  notificationCount: () => themeNotificationCount,
+  downloadProgress: () => themeDownloadProgress,
   launch: (game) => launchGame(game, bigPicture.isOpen() ? "big" : "details"),
   install: installGame,
   uninstall: uninstallGame,
   favorite: async (game, favorite) => {
-    const updated = await HostService.SetGameFavorite(game.id, favorite);
+    const data = await HostService.AddGameData(game.id, { game: { favorite } });
+    const updated = gameFromData(data, game);
     if (updated) applyUpdatedGame(updated);
   },
   properties: (game) => properties.open(game, "general"),
@@ -196,9 +205,76 @@ const themeFrontend = createThemeFrontend(byId("theme-frontend"), {
   gameLaunch: async (gameID) => toThemeGameLaunch(await HostService.GetGameLaunch(gameID)),
   addGameLaunch: async (gameID, update) =>
     toThemeGameLaunch(await HostService.AddGameLaunch(gameID, toGameLaunchUpdate(update))),
-  runPluginAction: (actionID, args) => HostService.RunPluginAction(actionID, args),
+  run: (actionID, args) => HostService.Run(actionID, args),
+  openPluginPage: async (pluginID, screenID, gameID) => {
+    const data = await HostService.GetGameData(gameID);
+    if (!isVisibleThemeGameData(data as { game?: Record<string, unknown> | null }, gameID)) {
+      throw new Error(t("Game is unavailable."));
+    }
+    const infos = await HostService.GetPlugins("");
+    const manifest = authorizeThemeGamePage(infos ?? [], pluginID, screenID);
+    if (!manifest) throw new Error(t("This plugin page is not available for this game."));
+    const resolvedGame = gameFromData(data);
+    if (!resolvedGame) throw new Error(t("Game is unavailable."));
+    await openPluginPage(manifest, screenID, resolvedGame);
+  },
+  gameActions: async (gameID) => {
+    if (!gameID) return [];
+    // Resolve visibility and existence before inspecting manifests. The theme
+    // never receives actions for a hidden game, even if it asks directly.
+    const data = await HostService.GetGameData(gameID);
+    if (!isVisibleThemeGameData(data as { game?: Record<string, unknown> | null }, gameID)) return [];
+
+    return projectThemeGameActions((await HostService.GetPlugins("")) ?? [], language);
+  },
+  appMenuActions: async () => {
+    const infos = (await HostService.GetPlugins("")) ?? [];
+    const result: { pluginId: string; screenId: string; label: string }[] = [];
+    for (const info of infos) {
+      if (!info.installed || !info.enabled || !info.loaded || info.kind === "theme") continue;
+      const declaredScreens = new Set((info.screens ?? []).filter((screen) => screen.page && screen.id).map((screen) => screen.id));
+      for (const item of info.menuActions ?? []) {
+        if (item.location !== "app" || !item.screenId || item.actionId) continue;
+        if (!declaredScreens.has(item.screenId)) continue;
+        const label = info.translations?.[language]?.[item.label ?? ""]
+          ?? info.translations?.[language.split("-")[0]]?.[item.label ?? ""]
+          ?? info.translations?.en?.[item.label ?? ""]
+          ?? item.label
+          ?? item.screenId;
+        result.push({ pluginId: info.id, screenId: item.screenId, label: String(label).trim() || item.screenId });
+        if (result.length >= 64) return result;
+      }
+    }
+    return result;
+  },
+  openAppPluginPage: async (pluginID, screenID) => {
+    const info = ((await HostService.GetPlugins("")) ?? []).find((item) => item.id === pluginID);
+    if (!info?.installed || !info.enabled || !info.loaded || info.kind === "theme") {
+      throw new Error(t("This plugin page is not available."));
+    }
+    const screen = (info.screens ?? []).find((item) => item.id === screenID && item.page);
+    const declaredInAppMenu = (info.menuActions ?? []).some((item) =>
+      item.location === "app" && item.screenId === screenID && !item.actionId);
+    if (!screen || !declaredInAppMenu) throw new Error(t("This plugin page is not available."));
+    await openPluginPage(info as unknown as Parameters<typeof openPluginPage>[0], screenID);
+  },
+  gamesQuery: async (query) => {
+    const page = await HostService.GetGames(query);
+    return {
+      items: (page?.items ?? []) as Record<string, unknown>[],
+      total: page?.total ?? 0,
+      limit: page?.limit ?? 0,
+      offset: page?.offset ?? 0,
+      counts: page?.counts ?? { all: 0, installed: 0, favorites: 0, recent: 0 },
+      sources: page?.sources ?? [],
+    };
+  },
   addGame: manualAdd.open,
   settings: () => settingsDialog.open("appearance"),
+  syncAll: () => settingsDialog.syncAll(),
+  metadata: () => settingsDialog.openMetadata(),
+  plugins: () => settingsDialog.open("plugins"),
+  updates: () => openUpdates(),
   store: () => settingsDialog.open("catalog"),
   installed: () => settingsDialog.open("installed"),
   notifications: () => byId("notifications-open").click(),
@@ -207,42 +283,65 @@ const themeFrontend = createThemeFrontend(byId("theme-frontend"), {
     if (dialog.open) dialog.close();
   },
   bigPicture: (open) => open ? openBigPicture() : bigPicture.close(),
-  themeFailed: (themeID, surface) => {
-    recordGameError(themeID, "Theme", "The theme did not initialize; Playnux reverted to the default interface.");
-    pluginFailures.show(themeID, themeID, t("Theme failed to load. Playnux restored the default interface."));
-    void HostService.GetUISettings().then(async (current) => {
-      const updated = { ...current };
-      if (surface === "big-picture") updated.big_picture_theme = "theme-playnite-dark";
-      else updated.theme = "theme-playnite-dark";
-      await HostService.SaveUISettings(updated);
-      state.ui = applyUISettings(updated);
-      syncThemeFrontend();
-    }).catch((error) => showToast(messageOf(error), true));
+  themeFailed: (themeID, surface, detail) => {
+    recordGameError(themeID, t("Theme load error"), detail);
+    const failureMessage = t("Theme failed to load. Retry the theme or open Settings to choose another one.");
+    if (themeID === "theme-playnite-dark") {
+      builtinThemeRecoveryActive = true;
+      themeFrontend.show(undefined, surface);
+      byId<HTMLElement>("theme-recovery-details").textContent = detail;
+      byId<HTMLElement>("theme-recovery").hidden = false;
+      showToast(failureMessage, true);
+      return;
+    }
+    pluginFailures.show(themeID, themeID, `${failureMessage}\n\n${detail}`);
+    void HostService.AddPreferences({ appearance: surface === "big-picture"
+      ? { big_picture_theme: "theme-playnite-dark" }
+      : { theme: "theme-playnite-dark" } })
+      .catch((error) => showToast(messageOf(error), true));
+  },
+  themeRuntimeError: (themeID, surface, detail) => {
+    recordGameError(themeID, t("Theme runtime error"), `${detail}\nSurface: ${surface}`);
+    showToast(t("A theme script error was recorded. Open logs for details."), true);
   },
 });
+themeFrontendRef = themeFrontend;
+
+// Accessibility preferences can change while Playnux is open. Update the
+// native surface policy and republish the state so active theme frames switch
+// effects without waiting for a library refresh.
+if (typeof window.matchMedia === "function") {
+  window.matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", () => {
+    applyUISettings(state.ui);
+    themeFrontend.publish();
+  });
+}
 
 function syncThemeFrontend(): void {
   const big = bigPicture.isOpen();
   document.documentElement.style.setProperty("--ui-app-scale", big ? "1" : "1.2");
-  const entry = themeFrontendURL(state.ui, big);
-  themeFrontend.show(entry, big ? "big-picture" : "library");
-  const nativeShell = document.querySelector<HTMLElement>(".shell");
-  const wasHidden = nativeShell?.style.display === "none";
-  if (nativeShell) {
-    nativeShell.inert = Boolean(entry) || big;
-    nativeShell.style.visibility = entry || big ? "hidden" : "";
-    nativeShell.style.display = entry || big ? "none" : "";
+  const active = big ? state.ui.big_picture_theme || state.ui.theme : state.ui.theme;
+  const selection = themeFrontendSelection(state.ui, big);
+  const entry = activeThemeEntry(big);
+  const missingBuiltinEntry = active === "theme-playnite-dark" && selection.status !== "entry";
+  if (missingBuiltinEntry && !builtinEntryProblemReported) {
+    builtinEntryProblemReported = true;
+    const message = t("The built-in theme package is missing a valid entry. Retry the theme or open Settings to choose another one.");
+    recordGameError("Playnux Dark", "Theme", message);
+    showToast(message, true);
+  } else if (!missingBuiltinEntry) {
+    builtinEntryProblemReported = false;
   }
-  if (entry || big) releaseLibraryArtwork();
-  else if (wasHidden) renderView();
-  bigPictureRoot.inert = Boolean(entry);
+  const recovering = active === "theme-playnite-dark" && (builtinThemeRecoveryActive || missingBuiltinEntry);
+  byId<HTMLElement>("theme-recovery").hidden = !recovering;
+  themeFrontend.show(recovering ? undefined : entry, big ? "big-picture" : "library");
 }
 
 // ── Big Picture entry ───────────────────────────────────────────────────────
 
 async function openBigPicture(): Promise<void> {
   if (openingBigPicture || bigPicture.isOpen()) return;
-  if (state.visibleGames.length === 0 && !themeFrontendURL(state.ui, true)) {
+  if (state.counts.all === 0) {
     showToast(t("There are no games in this view to open in Big Picture."), true);
     return;
   }
@@ -251,7 +350,7 @@ async function openBigPicture(): Promise<void> {
   try {
     // Enter fullscreen and create the theme frame behind the host cover. Wait
     // for the theme's ready message before revealing it, so a slow package does
-    // not show an empty frame. The native Big Picture resolves immediately.
+    // not show an empty frame before the active theme is ready.
     await bigPicture.prepareOpen();
     await showBigPictureCover(true);
     // Enter on the game the user picked in the library, whichever pane holds
@@ -259,7 +358,6 @@ async function openBigPicture(): Promise<void> {
     await bigPicture.open(state.visibleGames, state.detailsGame?.id || state.selectedGame?.id || "");
     await themeFrontend.whenReady();
     await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-    refreshBackgroundTrailers();
   } catch (error) {
     if (!bigPicture.isOpen()) await bigPicture.cancelPreparedOpen();
     showToast(t("Could not enter full screen. {0}", messageOf(error)), true);
@@ -271,59 +369,57 @@ async function openBigPicture(): Promise<void> {
 
 // ── Events ──────────────────────────────────────────────────────────────────
 
-function setupEventListeners(): void {
-  configureDetailsSidebar(detailsView, sidebarToggle, () => setViewMode("details"));
-  configureGridCards(gameGrid);
-  // Both setups run before the Settings dialog exists, so they receive a getter
-  // instead of the controller itself.
-  setupSystemMenu({
-    settings: () => settingsDialog,
-    manualAdd,
-    openBigPicture,
-  });
-  setupLibraryEvents({
-    settings: () => settingsDialog,
-    manualAdd,
-    openBigPicture,
-    bigPictureOpen: () => bigPicture.isOpen(),
-  });
-  manualAdd.setup();
-}
+function setupEventListeners(): void { manualAdd.setup(); }
 
-function setupSkeleton(): void {
-  const cards: HTMLElement[] = [];
-  for (let index = 0; index < 12; index++) {
-    const card = document.createElement("div");
-    card.className = "skeleton-card";
-    cards.push(card);
+async function refreshLibrarySnapshot(_discoverNew = false): Promise<void> {
+  try {
+    const page = await HostService.GetGames({ limit: 0 });
+    state.visibleGames = (page?.items ?? []).filter((game): game is Game => Boolean(game));
+    state.counts = page?.counts ?? state.counts;
+    state.sources = page?.sources ?? [];
+    themeFrontend.libraryChanged();
+  } catch (error) {
+    showToast(messageOf(error), true);
   }
-  skeleton.replaceChildren(...cards);
 }
 
 // ── Startup ─────────────────────────────────────────────────────────────────
 
 installDeepSleep();
-setupSkeleton();
 setupEventListeners();
-updateFilterButtons();
-updateSectionTitle();
-updateCounts();
-empty.hidden = true;
-renderView();
 
 function applyDownloadedGames(games: Game[]): void {
   const byID = new Map(games.map((game) => [game.id, game]));
-  state.allGames = state.allGames.map((game) => byID.get(game.id) ?? game);
-  themeFrontend.publish();
+  const queryChanged = games.some((updated) => {
+    const previous = state.visibleGames.find((item) => item.id === updated.id)
+      ?? (state.detailsGame?.id === updated.id ? state.detailsGame : null)
+      ?? (state.selectedGame?.id === updated.id ? state.selectedGame : null);
+    return previous ? gameAffectsLibraryQuery(previous, updated) : Boolean(state.searchQuery.trim());
+  });
   state.visibleGames = state.visibleGames.map((game) => byID.get(game.id) ?? game);
-  renderLibrary();
+  if (state.detailsGame) state.detailsGame = byID.get(state.detailsGame.id) ?? state.detailsGame;
+  if (state.selectedGame) state.selectedGame = byID.get(state.selectedGame.id) ?? state.selectedGame;
+  themeFrontend.updateGames(games);
+  if (queryChanged) themeFrontend.libraryChanged();
+}
+
+function gameAffectsLibraryQuery(previous: Game, updated: Game): boolean {
+  return previous.name !== updated.name
+    || previous.is_installed !== updated.is_installed
+    || previous.favorite !== updated.favorite
+    || previous.hidden !== updated.hidden
+    || previous.source !== updated.source
+    || previous.plugin_id !== updated.plugin_id
+    || previous.playtime !== updated.playtime
+    || previous.last_activity !== updated.last_activity;
 }
 
 // refreshThemes reloads the theme packages and applies the current one, so a
 // theme installed while the app is open works without a restart.
 async function refreshThemes(): Promise<void> {
   try {
-    setThemes(((await HostService.GetThemes()) ?? []) as ThemeInfo[]);
+    const infos = (await HostService.GetPlugins("theme")) ?? [];
+    setThemes(infos.map((info) => info.theme).filter(Boolean) as ThemeInfo[]);
   } catch {
     setThemes([]);
   }
@@ -331,25 +427,56 @@ async function refreshThemes(): Promise<void> {
   syncThemeFrontend();
 }
 
+// applyPreferences is the single path that applies language and appearance
+// changes pushed by the Host after AddPreferences.
+function applyPreferences(preferences: Preferences): void {
+  const next = uiFromPreferences(preferences);
+  const savedLanguage = preferences.general?.language ?? "";
+  if (savedLanguage && savedLanguage !== language) {
+    localStorage.setItem("playnux:language", savedLanguage);
+    location.reload();
+    return;
+  }
+  const previous = state.ui;
+  const themeChanged = next.theme !== previous.theme || next.big_picture_theme !== previous.big_picture_theme;
+  const appearanceChanged = themeChanged
+    || next.view_mode !== previous.view_mode
+    || next.font_scale !== previous.font_scale
+    || next.gpu_acceleration !== previous.gpu_acceleration
+    || next.transitions !== previous.transitions
+    || next.background_trailer !== previous.background_trailer
+    || next.big_picture_trailer !== previous.big_picture_trailer;
+  if (!appearanceChanged) return;
+  if (bigPicture.isOpen() && themeChanged) bigPicture.close();
+  state.ui = applyUISettings(next);
+  if (next.view_mode !== previous.view_mode) {
+    state.ui.view_mode = next.view_mode;
+  }
+  if (themeChanged) void refreshThemes();
+  else {
+    applyThemeStylesheets(state.ui);
+    syncThemeFrontend();
+  }
+}
+
 const settingsDialog = setupSettings({
   stores: () => state.storeList,
-  games: () => state.allGames,
+  setStores: (stores) => { state.storeList = stores; },
+  listGames: async () => {
+    const page = await HostService.GetGames({ fields: ["id", "name"] });
+    return (page?.items ?? []) as Game[];
+  },
   filteredGames: () => state.visibleGames,
   selected: () => state.selectedGame || state.detailsGame,
   addGame: manualAdd.open,
-  reload: (discoverNew = false) => reloadAll(false, discoverNew),
+  reload: (discoverNew = false) => refreshLibrarySnapshot(discoverNew),
   applyDownloads: applyDownloadedGames,
   recordGameError,
   error: messageOf,
   report: showToast,
-  applyAppearance: (settings) => {
-    if (bigPicture.isOpen() && (settings.theme !== state.ui.theme ||
-        settings.big_picture_theme !== state.ui.big_picture_theme)) {
-      bigPicture.close();
-    }
-    state.ui = applyUISettings(settings);
-    void refreshThemes();
-    refreshBackgroundTrailers();
+  downloadProgress: (progress) => {
+    themeDownloadProgress = progress;
+    themeFrontend.publish();
   },
 });
 
@@ -357,18 +484,15 @@ void pluginFailures.refresh();
 window.setInterval(() => void pluginFailures.refresh(), 3000);
 
 function applyUpdatedGame(updated: Game): void {
-  state.allGames = state.allGames.map((item) => item.id === updated.id ? updated : item);
-  themeFrontend.publish();
+  const previous = state.visibleGames.find((item) => item.id === updated.id)
+    ?? (state.detailsGame?.id === updated.id ? state.detailsGame : null)
+    ?? (state.selectedGame?.id === updated.id ? state.selectedGame : null);
+  const queryChanged = !previous || gameAffectsLibraryQuery(previous, updated);
+  themeFrontend.updateGames([updated]);
   state.visibleGames = state.visibleGames.map((item) => item.id === updated.id ? updated : item);
-  if (state.detailsGame?.id === updated.id) {
-    state.detailsGame = updated;
-    renderDetails();
-  }
-  if (state.selectedGame?.id === updated.id) {
-    state.selectedGame = updated;
-    renderDrawer(updated);
-  }
-  renderLibrary();
+  if (state.detailsGame?.id === updated.id) { state.detailsGame = updated; }
+  if (state.selectedGame?.id === updated.id) { state.selectedGame = updated; }
+  if (queryChanged) themeFrontend.libraryChanged();
 }
 
 byId("appearance-replay-tutorial").addEventListener("click", () => {
@@ -387,6 +511,7 @@ const properties = setupGameProperties({
 // dialog through this registry instead of importing this file.
 configureRuntime({
   publishTheme: () => themeFrontend.publish(),
+  libraryChanged: () => themeFrontend.libraryChanged(),
   bigPictureOpen: () => bigPicture.isOpen(),
   setBigPictureGames: (games) => bigPicture.setGames(games),
   closeBigPicture: () => bigPicture.close(),
@@ -396,32 +521,55 @@ configureRuntime({
   recordGameError,
 });
 
-byId("details-launch-options").addEventListener("click", () => {
-  if (state.detailsGame) properties.open(state.detailsGame, "general");
-});
-byId("details-favorite").addEventListener("click", () => {
-  const game = state.detailsGame;
-  if (!game) return;
-  const button = byId<HTMLButtonElement>("details-favorite");
-  button.disabled = true;
-  void HostService.SetGameFavorite(game.id, !game.favorite)
-    .then((updated) => {
-      if (updated) applyUpdatedGame(updated);
-    })
-    .catch((error: unknown) => showToast(messageOf(error), true))
-    .finally(() => {
-      button.disabled = false;
-    });
-});
-byId("drawer-launch-options").addEventListener("click", () => {
-  if (state.selectedGame) properties.open(state.selectedGame, "general");
-});
-
 Events.On("gameplay:launch-error", (event) => {
   const result = event.data as { game?: string; message?: string } | null;
   if (!result?.game || !result.message) return;
   recordGameError(result.game, t("Game process"), result.message);
   showToast(t("{0} failed. See Notifications.", result.game), true);
+});
+
+// GTK's native game context menu sends these events back through Wails. Keep
+// the menu actions routed through the same System APIs as the visible UI.
+Events.On("library:game-menu", (event) => {
+  const data = event.data as { id?: string; action?: string } | null;
+  const game = state.visibleGames.find((item) => item.id === data?.id);
+  if (!game) return;
+  switch (data?.action) {
+    case "play": void launchGame(game); break;
+    case "details": properties.open(game, "general"); break;
+    case "hide":
+      void HostService.AddGameData(game.id, { game: { hidden: true } })
+        .then(() => refreshLibrarySnapshot())
+        .catch((error) => showToast(messageOf(error), true));
+      break;
+    case "metadata": settingsDialog.openMetadata(game); break;
+    case "cover":
+    case "icon": properties.open(game, "artwork"); break;
+    case "launch": properties.open(game, "launch"); break;
+  }
+});
+
+Events.On("library:plugin-menu", (event) => {
+  const data = event.data as { id?: string; plugin_id?: string; action_id?: string; screen_id?: string } | null;
+  if (!data?.id || !data.plugin_id) return;
+  const game = state.visibleGames.find((item) => item.id === data.id);
+  if (!game) return;
+  void HostService.GetPlugins("").then(async (infos) => {
+    const info = (infos ?? []).find((item) => item.id === data.plugin_id);
+    if (!info?.enabled || !info.loaded || info.kind === "theme") throw new Error(t("This plugin is unavailable."));
+    const manifest = info as Manifest;
+    if (data.screen_id) {
+      const declared = manifest.menuActions?.some((item) => item.location === "game" && item.screenId === data.screen_id);
+      if (!declared) throw new Error(t("This plugin action is unavailable."));
+      await openPluginPage(manifest, data.screen_id, game);
+      return;
+    }
+    if (data.action_id) {
+      const declared = manifest.menuActions?.some((item) => item.location === "game" && item.actionId === data.action_id);
+      if (!declared) throw new Error(t("This plugin action is unavailable."));
+      await HostService.Run(data.action_id, { game_id: game.id, game_name: game.name });
+    }
+  }).catch((error) => showToast(messageOf(error), true));
 });
 
 Events.On("playnux:pick-one-request", (event) => {
@@ -435,49 +583,39 @@ Events.On("playnux:pick-one-request", (event) => {
     });
 });
 
-Events.On("gameplay:wake", () => {
-  // Local playtime is finalized by the process monitor before this event.
-  void reloadAll(false);
+Events.On("preferences:changed", (event) => {
+  const preferences = event.data as Preferences | null;
+  if (preferences) applyPreferences(preferences);
 });
 
-Events.On("library:game-menu", (event) => {
-  const data = event.data as { id?: string; action?: string } | undefined;
-  const game = state.visibleGames.find((item) => item.id === data?.id);
-  if (!game) return;
-  switch (data?.action) {
-    case "play": void launchGame(game); break;
-    case "details":
-      if (state.viewMode === "details") void selectDetails(game);
-      else void openDrawer(game);
-      break;
-    case "hide": void hideGame(game); break;
-    case "metadata": properties.open(game, "general"); break;
-    case "cover": properties.open(game, "artwork"); break;
-    case "icon": properties.open(game, "artwork"); break;
-    case "launch": properties.open(game, "launch"); break;
-  }
+Events.On("gameplay:session-updated", (event) => {
+  const data = event.data as { game_id?: string; playtime?: number; play_count?: number; last_activity?: string } | null;
+  if (!data?.game_id) return;
+  const update = (game: Game): Game => ({
+    ...game,
+    playtime: data.playtime ?? game.playtime,
+    play_count: data.play_count ?? game.play_count,
+    last_activity: data.last_activity ?? game.last_activity,
+  });
+  const currentGame = state.visibleGames.find((game) => game.id === data.game_id)
+    ?? (state.detailsGame?.id === data.game_id ? state.detailsGame : null)
+    ?? (state.selectedGame?.id === data.game_id ? state.selectedGame : null);
+  if (currentGame) applyUpdatedGame(update(currentGame));
+  else themeFrontend.libraryChanged();
 });
 
-Events.On("library:plugin-menu", (event) => {
-  const data = event.data as { id?: string; plugin_id?: string; action_id?: string; screen_id?: string } | undefined;
-  if (!data) return;
-  const game = state.visibleGames.find((item) => item.id === data?.id);
-  const manifest = pluginManifests.find((item) => item.id === data?.plugin_id);
-  if (!game || !manifest) return;
-  if (data.screen_id) {
-    void openPluginPage(manifest, data.screen_id, game).catch((error) => showToast(messageOf(error), true));
-  } else if (data.action_id) {
-    void HostService.RunPluginAction(data.action_id, { game_id: game.id, game_name: game.name })
-      .then((result) => { const message = actionMessage(result, ""); if (message) showToast(message); })
-      .catch((error) => showToast(messageOf(error), true));
-  }
+Events.On("gameplay:session-stopped", (event) => {
+  const data = event.data as { game_id?: string } | null;
+  if (!data?.game_id) return;
+  // Local playtime is finalized by the Core before this event.
+  void refreshLibrarySnapshot();
 });
 
 async function start(): Promise<void> {
   // Capabilities of loaded plugins decide whether Install/Uninstall appears.
   try {
-    const manifests: Manifest[] = (await HostService.GetPlugins()) ?? [];
-    pluginManifests = manifests;
+    const infos = (await HostService.GetPlugins("")) ?? [];
+    const manifests = infos.filter((info) => info.kind !== "theme") as Manifest[];
     pluginCapabilities.clear();
     for (const manifest of manifests) {
       pluginCapabilities.set(manifest.id, new Set(manifest.capabilities ?? []));
@@ -489,28 +627,23 @@ async function start(): Promise<void> {
   // already imported library. The theme list decides which stylesheet loads.
   await refreshThemes();
   try {
-    state.ui = applyUISettings(await HostService.GetUISettings());
+    const preferences = await HostService.GetPreferences("");
+    state.ui = applyUISettings(uiFromPreferences(preferences));
     applyThemeStylesheets(state.ui);
     syncThemeFrontend();
-    const storedLanguage = state.ui.language ?? "";
+    const storedLanguage = preferences?.general?.language ?? "";
     if (storedLanguage && storedLanguage !== language) {
-      if (sessionStorage.getItem("playnux:language-synced") !== storedLanguage) {
-        localStorage.setItem("playnux:language", storedLanguage);
-        sessionStorage.setItem("playnux:language-synced", storedLanguage);
-        location.reload();
-        return;
-      }
+      localStorage.setItem("playnux:language", storedLanguage);
+      location.reload();
+      return;
     }
     if (storedLanguage) void HostService.SetInterfaceLanguage(storedLanguage).catch(() => undefined);
-    if (state.ui.view_mode === "grid" || state.ui.view_mode === "details") {
-      setViewMode(state.ui.view_mode, false);
-    }
   } catch {
     applyUISettings(state.ui);
     applyThemeStylesheets(state.ui);
     syncThemeFrontend();
   }
-  await reloadAll(false);
+  await refreshLibrarySnapshot();
   if (import.meta.env.MODE === "dev-view") {
     const screen = new URLSearchParams(location.search).get("screen");
     if (!sessionStorage.getItem("playnux:preview-notifications-v2")) {
@@ -528,25 +661,6 @@ async function start(): Promise<void> {
         recordGameError(game, t(action), t(message), now - (samples.length - index) * 3_600_000);
       }
     }
-    const community = byId("details-community");
-    const previewPanels = [
-      ["Activity", "Last session · Yesterday", "Played for 48 minutes"],
-      ["Achievements", "8 / 26 unlocked", "Latest unlock · First steps"],
-      ["News", "Community update", "Sample news item for the preview"],
-      ["HowLongToBeat", "Main story · 12 h", "Main + extras · 18 h"],
-    ];
-    for (const [heading, summary, description] of previewPanels) {
-      const panel = document.createElement("section");
-      const title = document.createElement("h2");
-      const primary = document.createElement("strong");
-      const secondary = document.createElement("p");
-      title.textContent = t(heading);
-      primary.textContent = t(summary);
-      secondary.textContent = t(description);
-      panel.append(title, primary, secondary);
-      community.append(panel);
-    }
-    community.hidden = false;
     switch (screen) {
       case "plugins": settingsDialog.open("catalog"); break;
       case "settings": settingsDialog.open("appearance"); break;
@@ -554,7 +668,7 @@ async function start(): Promise<void> {
       case "downloads": settingsDialog.open("downloads"); break;
       case "library": settingsDialog.open("library"); break;
       case "properties": if (state.visibleGames[0]) properties.open(state.visibleGames[0], "general"); break;
-      case "grid": setViewMode("grid", false); break;
+      case "grid": break;
       case "big-picture": await openBigPicture(); break;
       case "notifications": byId("notifications-open").click(); break;
     }
@@ -564,9 +678,12 @@ async function start(): Promise<void> {
 }
 
 void start();
-const openUpdates = setupUpdates(showToast);
-byId("menu-updates").addEventListener("click", () => {
-  const trigger = byId("system-menu-trigger");
-  if (trigger.getAttribute("aria-expanded") === "true") trigger.click();
-  openUpdates();
+byId("theme-recovery-settings").addEventListener("click", () => settingsDialog.open("appearance"));
+byId("theme-recovery-logs").addEventListener("click", () => byId<HTMLButtonElement>("notifications-open").click());
+byId("theme-recovery-retry").addEventListener("click", () => {
+  builtinThemeRecoveryActive = false;
+  builtinEntryProblemReported = false;
+  byId<HTMLElement>("theme-recovery").hidden = true;
+  void refreshThemes();
 });
+const openUpdates = setupUpdates(showToast);

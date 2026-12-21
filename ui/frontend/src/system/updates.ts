@@ -59,7 +59,7 @@ export function setupUpdates(report: (message: string, error?: boolean) => void)
     busy = true;
     render();
     if (!installed) status.textContent = t("Downloading and verifying the update…");
-    const action = installed ? Host.RestartAfterUpdate() : Host.InstallUpdate(result.latest);
+    const action = installed ? Host.Restart() : Host.InstallUpdate(result.latest);
     void action.then(() => {
       installed = true;
       status.textContent = t("Update installed. Restart Playnux to finish.");

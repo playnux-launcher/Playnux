@@ -1,5 +1,6 @@
 import * as Host from "../../bindings/github.com/playnux/ui/host/host.js";
 import type { StoreInfo } from "../../bindings/github.com/playnux/core/api/system/models.js";
+import type { Manifest } from "../../bindings/github.com/playnux/core/plugins/api/models.js";
 
 import type { SettingState } from "../components/ui";
 
@@ -15,6 +16,7 @@ export interface SettingsOperations {
 
 export interface SettingsContext extends SettingsOperations {
   store: StoreInfo;
+  manifest?: Manifest;
   reload: (discoverNew?: boolean) => Promise<void>;
   sync: () => void;
 }

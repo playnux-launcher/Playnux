@@ -5,14 +5,20 @@ import (
 
 	"github.com/playnux/core/plugins/api"
 	pluginhost "github.com/playnux/core/plugins/host"
+	builtinemulation "github.com/playnux/core/sources/builtin/emulation"
 	local "github.com/playnux/core/sources/builtin/linux"
 	"github.com/playnux/core/sources/contracts"
 )
 
-// defaultProviders builds the only built-in provider: the system's local games.
-// Stores and metadata are external plugins loaded from ~/.local/share/playnux/plugins.
+// defaultProviders builds the built-in plugins compiled with the Core: local
+// system games and emulation. Stores and metadata are external plugins loaded
+// from ~/.local/share/playnux/plugins.
 func defaultProviders() []store.StoreProvider {
-	return []store.StoreProvider{local.NewProvider()}
+	return []store.StoreProvider{local.NewProvider(), builtinemulation.NewProvider()}
+}
+
+func builtinPluginID(id string) bool {
+	return id == "linux" || id == "emulation"
 }
 
 // loadExternalPlugins opens the installed .so files and separates the ones that
@@ -30,6 +36,10 @@ func loadExternalPlugins() ([]store.StoreProvider, []pluginapi.Plugin, []pluginh
 	providers := make([]store.StoreProvider, 0, len(loaded))
 	plugins := make([]pluginapi.Plugin, 0, len(loaded))
 	for _, item := range loaded {
+		if builtinPluginID(item.Plugin.Manifest().ID) {
+			log.Printf("external plugin %s ignored: built into Playnux", item.Plugin.Manifest().ID)
+			continue
+		}
 		plugins = append(plugins, item.Plugin)
 		if item.Provider != nil {
 			providers = append(providers, item.Provider)

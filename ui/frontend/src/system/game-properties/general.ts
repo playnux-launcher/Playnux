@@ -2,6 +2,7 @@ import * as Host from "../../../bindings/github.com/playnux/ui/host/host.js";
 import type { Game } from "../../../bindings/github.com/playnux/core/game/models.js";
 import { t } from "../../i18n";
 import { byId } from "../../components/ui";
+import { gameFromData } from "../../shared/game-data";
 import type { PropertiesTab } from "./dirty-state";
 
 export interface GeneralPropertiesOptions {
@@ -105,15 +106,21 @@ export function createGeneralPropertiesController(options: GeneralPropertiesOpti
     const generation = gameGeneration;
     options.setBusy(true);
     status.textContent = t("Saving…");
-    void Host.SaveGameDetails(target.id, {
-      name: name.value, description: description.value, release_date: release.value, version: version.value,
-      playtime_seconds: playtime.value === initialPlaytimeValue
-        ? null : Math.round(Math.max(0, Number(playtime.value) || 0) * 3600),
-      last_activity: lastPlayed.value === initialLastPlayedValue ? null : lastPlayed.value,
+    const changes: Record<string, unknown> = {
+      name: name.value, description: description.value, release_date: release.value || null, version: version.value,
       genres: lines(genres.value), developers: lines(developers.value), publishers: lines(publishers.value),
       platforms: lines(platforms.value), tags: lines(tags.value), categories: lines(categories.value), features: lines(features.value),
       critic_score: scoreValue(critic), community_score: scoreValue(community), user_score: scoreValue(userScore), trailer_url: trailer.value,
-    }).then((updated) => {
+    };
+    if (playtime.value !== initialPlaytimeValue) {
+      changes.playtime = Math.round(Math.max(0, Number(playtime.value) || 0) * 3600);
+    }
+    if (lastPlayed.value !== initialLastPlayedValue) {
+      const parsed = lastPlayed.value ? new Date(lastPlayed.value) : null;
+      changes.last_activity = parsed && !Number.isNaN(parsed.getTime()) ? parsed.toISOString() : null;
+    }
+    void Host.AddGameData(target.id, { game: changes }).then((data) => {
+      const updated = gameFromData(data, target);
       if (!updated || generation !== gameGeneration || !options.isCurrent(target)) return;
       options.setBusy(false);
       options.onGameUpdated(updated);
@@ -129,18 +136,33 @@ export function createGeneralPropertiesController(options: GeneralPropertiesOpti
     const target = options.getGame();
     if (!target || options.isBusy()) return;
     const generation = gameGeneration;
+    const mode = metadataMode.value;
     options.setBusy(true);
     metadataFetch.disabled = true;
     status.textContent = t("Fetching metadata…");
-    void Host.GetMetadataSettings().then(async (settings) => {
-      const updated = await Host.DownloadGameMetadata(target.id, settings.policy.sources, metadataMode.value);
+    void (async () => {
+      // Metadata providers search using the persisted game name. Commit the
+      // edited name first so this action searches for the value on screen.
+      const draftName = name.value.trim();
+      if (draftName && draftName !== target.name) {
+        const saved = await Host.AddGameData(target.id, { game: { name: draftName } });
+        // Keep the dialog's game snapshot stable until the metadata request
+        // completes; onGameUpdated can rerender this controller.
+        gameFromData(saved, target);
+      }
+      const preferences = await Host.GetPreferences("");
+      const updated = await Host.SyncGameMetadata(target.id, {
+        automatic: preferences.metadata?.automatic ?? true,
+        sources: preferences.metadata?.sources ?? [],
+        mode,
+      });
       if (generation !== gameGeneration || !options.isCurrent(target) || !updated) return;
       options.setBusy(false);
       metadataFetch.disabled = false;
       options.onGameUpdated(updated);
       render();
       status.textContent = t("Metadata updated from providers.");
-    }).catch((error) => {
+    })().catch((error) => {
       const rawMessage = String(error ?? "");
       const notFound = rawMessage.toLowerCase().includes("game not found in metadata provider");
       const message = notFound ? t("No matching game was found in the selected providers.") : options.error(error);

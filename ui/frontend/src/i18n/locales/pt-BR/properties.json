@@ -133,5 +133,7 @@
   "There is not enough recent evidence to recommend an exact build.": "Não há evidência recente suficiente para recomendar uma versão exata.",
   "Versions mentioned in reports: {0}.": "Versões mencionadas nos relatos: {0}.",
   "Open GE-Proton release…": "Abrir versão do GE-Proton…",
-  "Download Proton branch on Steam…": "Baixar a linha do Proton na Steam…"
+  "Download Proton branch on Steam…": "Baixar a linha do Proton na Steam…",
+  "No plugin provides artwork search.": "Nenhum plugin oferece busca de artes.",
+  "No plugin provides image search.": "Nenhum plugin oferece busca de imagens."
 }

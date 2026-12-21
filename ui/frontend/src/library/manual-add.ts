@@ -1,24 +1,29 @@
 /**
- * The "Add game" dialog: a picked executable or a local app discovered by the
- * Core.
+ * The "Add game" dialog: a picked executable added manually to the library.
  *
- * Both paths ask the Core to create the game; this module only collects the
- * choice and reports the result. It owns its own busy flag, discovered app list,
- * and selection, so the library screen does not carry dialog state.
+ * System shortcuts and Flatpak discovery live in the built-in Local Games
+ * plugin page. This module only collects the manual executable details and
+ * reports the result.
  */
 
 import * as HostService from "../../bindings/github.com/playnux/ui/host/host.js";
 import type { Game } from "../../bindings/github.com/playnux/core/game/models.js";
 import {
   LaunchMode,
-  type LocalApp,
   type ManualGameInput,
 } from "../../bindings/github.com/playnux/core/api/system/models.js";
 import { byId } from "../components/ui";
 import { t } from "../i18n";
-import { initials } from "../shared/format";
-import { remoteImage } from "../shared/artwork-images";
 import { messageOf, showToast } from "../shared/feedback";
+import { run as runPluginAction } from "../plugins/actions";
+
+interface LocalCandidate {
+  id: string;
+  name: string;
+  executable?: string;
+  source?: string;
+  added?: boolean;
+}
 
 export interface ManualAddOptions {
   /** Reloads the whole library after the Core imports games. */
@@ -53,19 +58,21 @@ export function createManualAdd(options: ManualAddOptions): ManualAddController 
   const cancelButton = byId<HTMLButtonElement>("manual-cancel");
   const submitButton = byId<HTMLButtonElement>("manual-submit");
   const errorLine = byId<HTMLElement>("manual-error");
-  const appsSearch = byId<HTMLInputElement>("apps-search");
-  const appsRefresh = byId<HTMLButtonElement>("apps-refresh");
-  const appsList = byId<HTMLElement>("apps-list");
-  const appsAdd = byId<HTMLButtonElement>("apps-add");
+  const scanButton = byId<HTMLButtonElement>("manual-scan");
+  const scanResults = byId<HTMLElement>("manual-scan-results");
+  const scanStatus = byId<HTMLElement>("manual-scan-status");
+  const scanList = byId<HTMLElement>("manual-scan-list");
+  const addSelectedButton = byId<HTMLButtonElement>("manual-add-selected");
   let busy = false;
-  let appsLoading = false;
-  let localApps: LocalApp[] = [];
-  let selectedApps = new Set<string>();
+  let candidates: LocalCandidate[] = [];
+  const selectedCandidates = new Set<string>();
 
   function setBusy(value: boolean): void {
     busy = value;
     submitButton.disabled = value;
     pickButton.disabled = value;
+    scanButton.disabled = value;
+    addSelectedButton.disabled = value || selectedCandidates.size === 0;
     pathInput.disabled = value;
     nameInput.disabled = value;
     launchMode.disabled = value;
@@ -86,123 +93,102 @@ export function createManualAdd(options: ManualAddOptions): ManualAddController 
     return base.replace(/\.(sh|x86_64|x86|AppImage|exe)$/i, "").replace(/[_.]+/g, " ").trim();
   }
 
-  function renderApps(): void {
-    const query = appsSearch.value.trim().toLowerCase();
-    const visible = localApps.filter((app) => !query || app.name.toLowerCase().includes(query));
-    if (!visible.length) {
-      const empty = document.createElement("p");
-      empty.className = "apps-empty";
-      empty.textContent = appsLoading ? t("Finding apps…") : t("No game apps found.");
-      appsList.replaceChildren(empty);
-      appsAdd.disabled = true;
-      return;
-    }
-    const rows: HTMLElement[] = [];
-    for (const app of visible) {
-      const row = document.createElement("label");
-      row.className = "app-row";
-      const checkbox = document.createElement("input");
-      checkbox.type = "checkbox";
-      checkbox.checked = selectedApps.has(app.id);
-      checkbox.disabled = app.added;
-      checkbox.addEventListener("change", () => {
-        if (checkbox.checked) selectedApps.add(app.id);
-        else selectedApps.delete(app.id);
-        appsAdd.disabled = selectedApps.size === 0;
-      });
-      const icon = document.createElement("span");
-      icon.className = "app-icon";
-      if (remoteImage(app.icon)) {
-        const image = document.createElement("img");
-        image.src = app.icon;
-        image.alt = "";
-        image.loading = "lazy";
-        image.addEventListener("error", () => image.remove());
-        icon.append(image);
-      } else {
-        icon.textContent = initials(app.name);
-      }
-      const copy = document.createElement("span");
-      copy.className = "app-copy";
-      const name = document.createElement("strong");
-      name.textContent = app.name;
-      const meta = document.createElement("span");
-      const sourceLabel = app.added ? t("{0} · Already in the library", app.source) : app.source;
-      meta.textContent = app.executable ? `${sourceLabel} · ${app.executable}` : sourceLabel;
-      copy.append(name, meta);
-      row.append(checkbox, icon, copy);
-      rows.push(row);
-    }
-    appsList.replaceChildren(...rows);
-    appsAdd.disabled = selectedApps.size === 0;
-  }
-
-  async function loadLocalApps(): Promise<void> {
-    if (appsLoading) return;
-    appsLoading = true;
-    appsAdd.disabled = true;
-    renderApps();
-    try {
-      localApps = (await HostService.ListGameCandidates()) ?? [];
-      for (const app of localApps) {
-        if (app.added) selectedApps.delete(app.id);
-      }
-      appsRefresh.disabled = false;
-    } catch (error) {
-      localApps = [];
-      setError(messageOf(error));
-    } finally {
-      appsLoading = false;
-      renderApps();
-    }
-  }
-
-  async function addSelectedApps(): Promise<void> {
-    const ids = [...selectedApps];
-    if (!ids.length || busy) return;
-    busy = true;
-    appsAdd.disabled = true;
-    setError("");
-    try {
-      const added = await HostService.AddGame({ candidate_ids: ids });
-      selectedApps.clear();
-      await options.reloadLibrary(true);
-      await loadLocalApps();
-      dialog.close();
-      options.closeSettings();
-      showToast(t("{0} apps added to the library.", added?.length ?? ids.length));
-    } catch (error) {
-      setError(messageOf(error));
-    } finally {
-      busy = false;
-      appsAdd.disabled = selectedApps.size === 0;
-    }
-  }
-
   function open(): void {
     form.reset();
     launchMode.value = "automatic";
     customLaunch.hidden = true;
     setError("");
-    selectedApps = new Set();
-    appsSearch.value = "";
-    renderApps();
+    scanResults.hidden = true;
+    scanList.replaceChildren();
+    scanStatus.textContent = "";
+    candidates = [];
+    selectedCandidates.clear();
+    addSelectedButton.disabled = true;
     if (!dialog.open) {
       dialog.showModal();
     }
-    void loadLocalApps();
     pathInput.focus();
+  }
+
+  function renderCandidates(): void {
+    scanList.replaceChildren(...candidates.map((candidate) => {
+      const label = document.createElement("label");
+      label.className = "manual-scan-row";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = selectedCandidates.has(candidate.id);
+      checkbox.disabled = Boolean(candidate.added);
+      checkbox.addEventListener("change", () => {
+        if (checkbox.checked) selectedCandidates.add(candidate.id);
+        else selectedCandidates.delete(candidate.id);
+        addSelectedButton.disabled = busy || selectedCandidates.size === 0;
+      });
+      const copy = document.createElement("span");
+      copy.className = "manual-scan-copy";
+      const name = document.createElement("strong");
+      name.textContent = candidate.name;
+      const detail = document.createElement("small");
+      detail.textContent = [candidate.added ? t("Already in the library") : candidate.source, candidate.executable]
+        .filter(Boolean).join(" · ");
+      copy.append(name, detail);
+      label.append(checkbox, copy);
+      return label;
+    }));
+    addSelectedButton.disabled = busy || selectedCandidates.size === 0;
+  }
+
+  async function scanInstalledApps(): Promise<void> {
+    scanResults.hidden = false;
+    scanButton.disabled = true;
+    scanStatus.textContent = t("Searching this PC for installed apps…");
+    scanList.replaceChildren();
+    try {
+      candidates = await runPluginAction<LocalCandidate[]>("linux.list-candidates");
+      selectedCandidates.clear();
+      renderCandidates();
+      scanStatus.textContent = candidates.length
+        ? t("Select installed apps to add.")
+        : t("No installed apps were found.");
+    } catch (error) {
+      scanStatus.textContent = messageOf(error, t("Could not search this PC for installed apps."));
+    } finally {
+      scanButton.disabled = busy;
+    }
+  }
+
+  async function addSelectedApps(): Promise<void> {
+    if (busy || selectedCandidates.size === 0) return;
+    setBusy(true);
+    scanStatus.textContent = t("Adding selected apps…");
+    try {
+      const result = await runPluginAction<{ games?: number }>("linux.add-games", {
+        candidate_ids: [...selectedCandidates],
+      });
+      const count = result?.games ?? selectedCandidates.size;
+      selectedCandidates.clear();
+      await options.reloadLibrary(true);
+      scanStatus.textContent = t("{0} apps added to the library.", count);
+      showToast(t("{0} apps added to the library.", count));
+      candidates = await runPluginAction<LocalCandidate[]>("linux.list-candidates");
+      renderCandidates();
+    } catch (error) {
+      scanStatus.textContent = messageOf(error, t("Could not add the selected apps."));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function pickExecutable(): Promise<void> {
     try {
-      const path = await HostService.PickGameExecutable();
+      const path = await HostService.PickFile("executable");
       if (path) {
         pathInput.value = path;
         if (!nameInput.value.trim()) {
           nameInput.value = suggestName(path);
         }
-        if (!commandInput.value.trim()) commandInput.value = path;
+        if (!commandInput.value.trim()) {
+          commandInput.value = path;
+        }
       }
     } catch (error) {
       const message = messageOf(error);
@@ -260,6 +246,8 @@ export function createManualAdd(options: ManualAddOptions): ManualAddController 
 
   function setup(): void {
     cancelButton.addEventListener("click", () => dialog.close());
+    scanButton.addEventListener("click", () => void scanInstalledApps());
+    addSelectedButton.addEventListener("click", () => void addSelectedApps());
     pickButton.addEventListener("click", () => void pickExecutable());
     pickWorkingDirectoryButton.addEventListener("click", () => void pickWorkingDirectory());
     launchMode.addEventListener("change", () => {
@@ -267,27 +255,6 @@ export function createManualAdd(options: ManualAddOptions): ManualAddController 
       customLaunch.hidden = !isCustom;
       if (isCustom && !commandInput.value.trim()) commandInput.value = pathInput.value.trim();
     });
-    appsRefresh.addEventListener("click", () => {
-      appsRefresh.disabled = true;
-      void loadLocalApps();
-    });
-    appsSearch.addEventListener("input", renderApps);
-    appsAdd.addEventListener("click", () => void addSelectedApps());
-    dialog.querySelector("#apps-cancel")?.addEventListener("click", () => dialog.close());
-    // The dialog has two tabs: a picked executable and the local app list.
-    for (const tab of dialog.querySelectorAll<HTMLButtonElement>("[data-manual-tab]")) {
-      tab.addEventListener("click", () => {
-        const target = tab.dataset.manualTab;
-        for (const other of dialog.querySelectorAll<HTMLButtonElement>("[data-manual-tab]")) {
-          const active = other.dataset.manualTab === target;
-          other.classList.toggle("is-active", active);
-          other.setAttribute("aria-selected", String(active));
-        }
-        for (const panel of dialog.querySelectorAll<HTMLElement>("[data-manual-panel]")) {
-          panel.hidden = panel.dataset.manualPanel !== target;
-        }
-      });
-    }
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       void addManualGame();

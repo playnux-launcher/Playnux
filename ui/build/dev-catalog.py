@@ -50,10 +50,35 @@ def catalog_entry(manifest, archive, readme_name=""):
     return entry
 
 
+def install_local_package(archive, manifest, plugins_dir, themes_dir):
+    """Unpack a local dev package into the isolated profile for first boot."""
+    if not plugins_dir or not themes_dir:
+        return
+    target_root = themes_dir if (manifest.get("kind") or manifest.get("category")) == "theme" else plugins_dir
+    target = os.path.join(target_root, manifest["id"])
+    shutil.rmtree(target, ignore_errors=True)
+    os.makedirs(target, exist_ok=True)
+    with zipfile.ZipFile(archive, "r") as bundle:
+        for member in bundle.infolist():
+            name = member.filename
+            normalized = os.path.normpath(name)
+            if os.path.isabs(name) or normalized == ".." or normalized.startswith(".." + os.sep):
+                raise ValueError(f"unsafe package path: {name}")
+            destination = os.path.join(target, normalized)
+            if member.is_dir():
+                os.makedirs(destination, exist_ok=True)
+                continue
+            os.makedirs(os.path.dirname(destination), exist_ok=True)
+            with bundle.open(member) as source, open(destination, "wb") as output:
+                shutil.copyfileobj(source, output)
+
+
 def main():
-    if len(sys.argv) != 3:
-        raise SystemExit("usage: dev-catalog.py <packages-dir> <catalog-dir>")
+    if len(sys.argv) not in (3, 5, 6):
+        raise SystemExit("usage: dev-catalog.py <packages-dir> <catalog-dir> [<plugins-dir> <themes-dir> [--install-local]]")
     packages_dir, catalog_dir = sys.argv[1], sys.argv[2]
+    plugins_dir, themes_dir = (sys.argv[3], sys.argv[4]) if len(sys.argv) >= 5 and sys.argv[3] != "--install-local" else (None, None)
+    install_local = "--install-local" in sys.argv[1:]
     os.makedirs(catalog_dir, exist_ok=True)
 
     entries = []
@@ -78,6 +103,11 @@ def main():
                     out.write(bundle.read("README.md"))
         archive = os.path.join(catalog_dir, name)
         shutil.copy2(path, archive)
+        # Dev store should let users install from local zips. Pre-install only
+        # themes (assets). Go plugins can crash the app when ABI does not match.
+        kind = manifest.get("kind") or manifest.get("category")
+        if install_local or kind == "theme":
+            install_local_package(archive, manifest, plugins_dir, themes_dir)
         seen_ids.add(manifest["id"])
         entries.append(catalog_entry(manifest, archive, readme_name))
 
@@ -94,6 +124,9 @@ def main():
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as bundle:
             for item_path, file_name in package_files(path):
                 bundle.write(item_path, file_name)
+        kind = manifest.get("kind") or manifest.get("category")
+        if install_local or kind == "theme":
+            install_local_package(archive, manifest, plugins_dir, themes_dir)
         readme_name = ""
         readme_path = os.path.join(path, "README.md")
         if os.path.isfile(readme_path):

@@ -14,7 +14,6 @@ import { canLaunch, launchBlockReason } from "../shared/format";
 import { messageOf, showToast } from "../shared/feedback";
 import { pluginSupports, state } from "../app/state";
 import { runtime } from "../app/runtime";
-import { refreshBackgroundTrailers, renderDetails, setDrawerPlayButton, closeDrawer } from "./screen";
 
 /**
  * Shows Uninstall only for an installed game whose source declared the command,
@@ -35,8 +34,6 @@ export async function installGame(game: Game): Promise<void> {
   state.installing = true;
   state.installingGameID = game.id;
   runtime.publishTheme();
-  if (state.detailsGame?.id === game.id) renderDetails();
-  if (state.selectedGame?.id === game.id) setDrawerPlayButton(game);
   try {
     await HostService.InstallGame(game.id);
     showToast(t("Installer for {0} finished. Sync the store to refresh the library.", game.name));
@@ -48,8 +45,6 @@ export async function installGame(game: Game): Promise<void> {
     state.installing = false;
     state.installingGameID = "";
     runtime.publishTheme();
-    if (state.detailsGame?.id === game.id) renderDetails();
-    if (state.selectedGame?.id === game.id) setDrawerPlayButton(state.selectedGame);
   }
 }
 
@@ -64,8 +59,6 @@ export async function uninstallGame(game: Game): Promise<void> {
   }
   state.uninstallingGameID = game.id;
   runtime.publishTheme();
-  if (state.detailsGame?.id === game.id) renderDetails();
-  if (state.selectedGame?.id === game.id) setDrawerPlayButton(game);
   try {
     await HostService.UninstallGame(game.id);
     showToast(t("{0} uninstall command finished. Sync the store to refresh the library.", game.name));
@@ -76,8 +69,6 @@ export async function uninstallGame(game: Game): Promise<void> {
   } finally {
     state.uninstallingGameID = "";
     runtime.publishTheme();
-    if (state.detailsGame?.id === game.id) renderDetails();
-    if (state.selectedGame?.id === game.id) setDrawerPlayButton(state.selectedGame);
   }
 }
 
@@ -96,19 +87,9 @@ export async function launchGame(game: Game, origin: "details" | "drawer" | "big
   state.launching = true;
   state.launchingGameID = game.id;
   runtime.publishTheme();
-  refreshBackgroundTrailers();
-  if (state.detailsGame?.id === game.id) {
-    renderDetails();
-  }
-  if (state.selectedGame?.id === game.id) {
-    setDrawerPlayButton(game);
-  }
   try {
     await HostService.LaunchGame(game.id);
     showToast(t("Launching {0}… Deep Sleep begins once the game opens.", game.name));
-    if (origin === "drawer") {
-      closeDrawer();
-    }
     if (origin === "big") {
       runtime.closeBigPicture();
     }
@@ -120,12 +101,5 @@ export async function launchGame(game: Game, origin: "details" | "drawer" | "big
     state.launching = false;
     state.launchingGameID = "";
     runtime.publishTheme();
-    refreshBackgroundTrailers();
-    if (state.detailsGame?.id === game.id) {
-      renderDetails();
-    }
-    if (state.selectedGame?.id === game.id) {
-      setDrawerPlayButton(state.selectedGame);
-    }
   }
 }
