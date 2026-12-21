@@ -14,7 +14,7 @@ import (
 	"github.com/playnux/core/sources/contracts"
 )
 
-func (c *App) TrailerSources(ctx context.Context, id string, highQuality bool) ([]string, error) {
+func (c *App) GetTrailerSources(ctx context.Context, id string, highQuality bool) ([]string, error) {
 	game, err := c.GetGame(ctx, id)
 	if err != nil {
 		return nil, err
@@ -55,9 +55,10 @@ func processInfo(process gameproc.Process) store.ProcessInfo {
 	return store.ProcessInfo{PID: process.PID, Cmdline: process.Cmdline, Env: process.Env, Cwd: process.Cwd}
 }
 
-func (c *App) LaunchGame(ctx context.Context, game *gamemodel.Game) error {
-	if game == nil {
-		return fmt.Errorf("game is required")
+func (c *App) LaunchGame(ctx context.Context, gameID string) error {
+	game, err := c.GetGame(ctx, gameID)
+	if err != nil {
+		return err
 	}
 	if failure, disabled := c.pluginDisabled(game.PluginID); disabled {
 		return fmt.Errorf("plugin %s is disabled: %s", game.PluginID, failure.Message)

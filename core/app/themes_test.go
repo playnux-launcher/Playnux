@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/playnux/core/api/system"
 	"github.com/playnux/core/catalog"
 	"github.com/playnux/core/plugins/api"
 )
@@ -62,14 +63,14 @@ func TestPluginCatalogInstallsTheme(t *testing.T) {
 	core.catalogClient = server.Client()
 	ctx := context.Background()
 
-	list, err := core.PluginCatalog(ctx)
+	list, err := core.GetPluginCatalog(ctx)
 	if err != nil {
 		t.Fatalf("PluginCatalog: %v", err)
 	}
 	if len(list.Items) != 1 || list.Items[0].Category != "theme" || list.Items[0].Installed {
 		t.Fatalf("catalog = %+v", list)
 	}
-	if err := core.InstallPlugin(ctx, manifest.ID); err != nil {
+	if err := core.InstallPlugin(ctx, PluginInstallRequest{Origin: system.PluginOriginCatalog, ID: manifest.ID}); err != nil {
 		t.Fatalf("InstallPlugin: %v", err)
 	}
 	themes, err := core.Themes(ctx)

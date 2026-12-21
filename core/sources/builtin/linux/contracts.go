@@ -6,9 +6,12 @@ import (
 )
 
 var (
-	_ store.StoreProvider     = (*Provider)(nil)
-	_ pluginapi.Plugin        = (*Provider)(nil)
-	_ store.LocalProvider     = (*Provider)(nil)
-	_ store.LocalLibrary      = (*Provider)(nil)
-	_ store.LibraryClassifier = (*Provider)(nil)
+	_ store.StoreProvider              = (*Provider)(nil)
+	_ pluginapi.Plugin                 = (*Provider)(nil)
+	_ pluginapi.ActionHandler          = (*Provider)(nil)
+	_ pluginapi.AssetProvider          = (*Provider)(nil)
+	_ pluginapi.PluginDataAPIConsumer  = (*Provider)(nil)
+	_ pluginapi.GameLibraryAPIConsumer = (*Provider)(nil)
+	_ store.LocalProvider              = (*Provider)(nil)
+	_ store.LibraryClassifier          = (*Provider)(nil)
 )

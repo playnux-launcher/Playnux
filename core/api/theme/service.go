@@ -1,8 +1,12 @@
 package theme
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path"
@@ -17,10 +21,12 @@ import (
 
 const (
 	BuiltinThemeID      = "theme-playnite-dark"
+	BuiltinThemeEntry   = ThemeFramePrefix + BuiltinThemeID + "/entry.html"
 	PluginThemePrefix   = "theme-"
 	themeAssetPrefix    = "/plugin-theme/"
 	themeFrontendPrefix = ThemeFramePrefix
 	themeDirName        = "themes"
+	themeFrontendCSP    = "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-inline' wails:; style-src 'self' 'unsafe-inline' wails:; img-src 'self' wails: https: data: blob:; font-src 'self' wails: data:; media-src 'self' http://127.0.0.1:* https: blob:; frame-src http://127.0.0.1:*; form-action 'none'; base-uri 'none'"
 )
 
 // Theme is the information required by the system UI to present an installed
@@ -39,10 +45,43 @@ type Theme struct {
 // Service discovers installed theme packages, validates theme IDs, and serves
 // only their declared stylesheet/frontend assets.
 type Service struct {
-	dir string // optional fixed root used by isolated tests
+	dir           string // optional fixed root used by isolated tests
+	builtinAssets fs.FS
 }
 
-func NewService() *Service { return &Service{} }
+func NewService(builtinAssets ...fs.FS) *Service {
+	service := &Service{}
+	if len(builtinAssets) > 0 {
+		service.builtinAssets = builtinAssets[0]
+	}
+	return service
+}
+
+// BuiltinManifest reads the embedded package manifest using the same schema
+// validation as installed plugins. It remains internal to the host; the iframe
+// cannot fetch plugin.json through the theme asset route.
+func (s *Service) BuiltinManifest() (pluginapi.Manifest, bool) {
+	if s == nil || s.builtinAssets == nil {
+		return pluginapi.Manifest{}, false
+	}
+	file, err := s.builtinAssets.Open("plugin.json")
+	if err != nil {
+		return pluginapi.Manifest{}, false
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, (1<<20)+1))
+	if err != nil || len(data) > 1<<20 {
+		return pluginapi.Manifest{}, false
+	}
+	var manifest pluginapi.Manifest
+	if err := json.NewDecoder(bytes.NewReader(data)).Decode(&manifest); err != nil || manifest.Validate() != nil {
+		return pluginapi.Manifest{}, false
+	}
+	if manifest.ID != BuiltinThemeID || manifest.Kind != pluginapi.KindTheme {
+		return pluginapi.Manifest{}, false
+	}
+	return manifest, true
+}
 
 func (s *Service) ThemesDir() (string, error) {
 	if s != nil && s.dir != "" {
@@ -95,16 +134,21 @@ func NormalizeBigPictureTheme(raw string) string {
 	return ""
 }
 
-// List returns the builtin theme first, then installed themes ordered by name.
+// List returns the embedded theme package first, then installed themes ordered by name.
 func (s *Service) List(context.Context) ([]Theme, error) {
-	result := []Theme{{ID: BuiltinThemeID, Name: "Playnux Dark", Surface: string(pluginapi.SurfaceBoth), Builtin: true}}
+	builtin := Theme{ID: BuiltinThemeID, Name: "Playnux Dark", Surface: string(pluginapi.SurfaceBoth), Builtin: true}
+	if manifest, ok := s.BuiltinManifest(); ok {
+		builtin = ThemeFromManifest(manifest)
+		builtin.Builtin = true
+	}
+	result := []Theme{builtin}
 	dir, err := s.ThemesDir()
 	if err != nil {
 		return nil, err
 	}
 	installed, _ := pluginhost.ScanInstalled(dir)
 	for _, item := range installed {
-		if item.Manifest.Kind != pluginapi.KindTheme {
+		if item.Manifest.Kind != pluginapi.KindTheme || !item.Compatible {
 			continue
 		}
 		result = append(result, ThemeFromManifest(item.Manifest))
@@ -164,6 +208,23 @@ func (s *Service) BigPictureThemeAvailable(theme string) bool {
 func (s *Service) ServeAssets(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if strings.HasPrefix(request.URL.Path, themeFrontendPrefix) {
+			relative := strings.TrimPrefix(request.URL.Path, themeFrontendPrefix)
+			id, _, _ := strings.Cut(relative, "/")
+			if id == BuiltinThemeID {
+				manifest, validManifest := s.BuiltinManifest()
+				if !validManifest {
+					http.NotFound(writer, request)
+					return
+				}
+				name, ok := builtinThemeAsset(request.URL.Path, manifest)
+				if !ok {
+					http.NotFound(writer, request)
+					return
+				}
+				setThemeFrontendHeaders(writer, themeFrontendContentType(name))
+				next.ServeHTTP(writer, request)
+				return
+			}
 			s.serveFrontend(writer, request)
 			return
 		}
@@ -173,6 +234,39 @@ func (s *Service) ServeAssets(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(writer, request)
 	})
+}
+
+// builtinThemeAsset recognizes only files in Playnux Dark's fixed embedded
+// directory. The final handler serves them from the frontend's embedded dist;
+// this API only applies the same validation and sandbox headers as packages.
+func builtinThemeAsset(requestPath string, manifest pluginapi.Manifest) (string, bool) {
+	relative := strings.TrimPrefix(requestPath, themeFrontendPrefix)
+	id, name, ok := strings.Cut(relative, "/")
+	if !ok || id != manifest.ID || name == "" || strings.Contains(name, "\\") || path.Clean(name) != name || !filepath.IsLocal(name) || name == "plugin.json" {
+		return "", false
+	}
+	contentType := themeFrontendContentType(name)
+	if contentType == "" || (filepath.Ext(name) == ".html" && name != manifest.Entry) {
+		return "", false
+	}
+	return name, true
+}
+
+func themeFrontendContentType(name string) string {
+	return map[string]string{
+		".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+		".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+		".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
+		".svg": "image/svg+xml", ".avif": "image/avif", ".gif": "image/gif",
+		".woff": "font/woff", ".woff2": "font/woff2", ".json": "application/json",
+	}[filepath.Ext(name)]
+}
+
+func setThemeFrontendHeaders(w http.ResponseWriter, contentType string) {
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Access-Control-Allow-Origin", "null")
+	w.Header().Set("Content-Security-Policy", themeFrontendCSP)
 }
 
 func (s *Service) serveFrontend(w http.ResponseWriter, r *http.Request) {
@@ -186,13 +280,7 @@ func (s *Service) serveFrontend(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	contentType := map[string]string{
-		".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-		".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
-		".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
-		".svg": "image/svg+xml", ".avif": "image/avif", ".gif": "image/gif",
-		".woff": "font/woff", ".woff2": "font/woff2", ".json": "application/json",
-	}[filepath.Ext(name)]
+	contentType := themeFrontendContentType(name)
 	if contentType == "" || (manifest.Entry == "" && !strings.HasPrefix(contentType, "image/")) || (filepath.Ext(name) == ".html" && name != manifest.Entry) || name == "plugin.json" {
 		http.NotFound(w, r)
 		return
@@ -224,10 +312,7 @@ func (s *Service) serveFrontend(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Access-Control-Allow-Origin", "null")
-	w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-inline' wails:; style-src 'self' 'unsafe-inline' wails:; img-src 'self' https: data: blob:; font-src 'self' data:; media-src 'self' http://127.0.0.1:* https: blob:; frame-src http://127.0.0.1:*; form-action 'none'; base-uri 'none'")
+	setThemeFrontendHeaders(w, contentType)
 	http.ServeContent(w, r, info.Name(), info.ModTime(), file)
 }
 
@@ -280,7 +365,11 @@ func (s *Service) serveStylesheet(w http.ResponseWriter, r *http.Request) {
 }
 
 func ThemeFromManifest(manifest pluginapi.Manifest) Theme {
-	result := Theme{ID: PluginThemePrefix + manifest.ID, Name: manifest.Name, Version: manifest.Version,
+	id := manifest.ID
+	if id != BuiltinThemeID {
+		id = PluginThemePrefix + id
+	}
+	result := Theme{ID: id, Name: manifest.Name, Version: manifest.Version,
 		Description: manifest.Description, Surface: string(ThemeSurface(manifest))}
 	if manifest.Style != "" {
 		result.Stylesheet = themeAssetPrefix + manifest.ID + ".css?v=" + manifest.Version

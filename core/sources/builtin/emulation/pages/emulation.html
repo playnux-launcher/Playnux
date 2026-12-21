@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Emulation</title>
+  <style>
+    .emu-page { display: grid; gap: var(--pnx-space-4); }
+    .emu-row { display: flex; align-items: center; gap: var(--pnx-space-2); flex-wrap: wrap; }
+    .emu-grow { flex: 1 1 12rem; min-width: 0; }
+    .emu-card { display: grid; gap: var(--pnx-space-1); padding: var(--pnx-space-3); border: 1px solid var(--pnx-color-border); border-radius: var(--pnx-radius-md); background: var(--pnx-color-surface); }
+    .emu-head { display: flex; align-items: center; gap: var(--pnx-space-2); }
+    .emu-head strong { margin-right: auto; }
+    .emu-muted { color: var(--pnx-color-text-muted); font-size: var(--pnx-font-size-sm); margin: 0; }
+    .emu-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--pnx-space-3); }
+    .emu-grid .pnx-field { margin: 0; }
+    .emu-wide { grid-column: 1 / -1; }
+  </style>
+</head>
+<body>
+  <main class="pnx-page emu-page">
+    <section class="pnx-section">
+      <h2 id="scan-title">Scan a ROM folder</h2>
+      <p class="emu-muted" id="scan-hint">Choose a folder and profile. Future scans use the saved profile.</p>
+      <form id="scan-form" class="emu-page">
+        <div class="pnx-field">
+          <label for="emulation-folder" id="folder-label">Folder</label>
+          <div class="emu-row">
+            <input id="emulation-folder" class="pnx-input emu-grow" type="text" placeholder="~/ROMs/ps2" autocomplete="off" spellcheck="false" required>
+            <button type="button" class="pnx-button pnx-button--ghost" id="emulation-browse">Browse…</button>
+          </div>
+        </div>
+        <div class="pnx-field">
+          <label for="emulation-profile" id="profile-label">Profile</label>
+          <select id="emulation-profile" class="pnx-select" required disabled></select>
+        </div>
+        <div class="pnx-actions">
+          <button type="submit" class="pnx-button pnx-button--primary" id="emulation-scan" disabled>Scan ROMs</button>
+        </div>
+        <p id="emulation-status" class="pnx-status" role="status"></p>
+      </form>
+      <div id="emulation-folders" class="emu-page"></div>
+    </section>
+
+    <section class="pnx-section">
+      <h2 id="installed-title">Installed emulators and profiles</h2>
+      <div id="emulation-list" class="emu-page" aria-live="polite"></div>
+    </section>
+
+    <section class="pnx-section">
+      <h2 id="manual-title">Add an emulator manually</h2>
+      <form id="emulator-form" class="emu-page">
+        <div class="emu-grid">
+          <div class="pnx-field">
+            <label for="emulator-name" id="name-label">Name</label>
+            <input id="emulator-name" class="pnx-input" type="text" required maxlength="120" placeholder="My emulator">
+          </div>
+          <div class="pnx-field">
+            <label for="emulator-executable" id="executable-label">Executable (name or path)</label>
+            <input id="emulator-executable" class="pnx-input" type="text" placeholder="/usr/bin/emulator">
+          </div>
+          <div class="pnx-field">
+            <label for="emulator-flatpak" id="flatpak-label">Or a Flatpak ID</label>
+            <input id="emulator-flatpak" class="pnx-input" type="text" placeholder="org.example.Emulator">
+          </div>
+          <div class="pnx-field">
+            <label for="emulator-profile-name" id="profile-name-label">Profile</label>
+            <input id="emulator-profile-name" class="pnx-input" type="text" required placeholder="Fast / Fullscreen">
+          </div>
+          <div class="pnx-field">
+            <label for="emulator-platform" id="platform-label">Platform</label>
+            <input id="emulator-platform" class="pnx-input" type="text" required placeholder="PlayStation 2">
+          </div>
+          <div class="pnx-field">
+            <label for="emulator-extensions" id="extensions-label">Extensions</label>
+            <input id="emulator-extensions" class="pnx-input" type="text" required placeholder="iso, chd, bin">
+          </div>
+          <div class="pnx-field emu-wide">
+            <label for="emulator-args" id="args-label">Arguments</label>
+            <input id="emulator-args" class="pnx-input" type="text" value="&quot;{ImagePath}&quot;" spellcheck="false">
+          </div>
+        </div>
+        <div class="pnx-actions">
+          <button type="submit" class="pnx-button pnx-button--primary" id="save-emulator">Save emulator</button>
+        </div>
+        <p id="emulator-status" class="pnx-status" role="status"></p>
+      </form>
+    </section>
+  </main>
+  <script>
+    (function () {
+      const P = window.Playnux;
+      const $ = (id) => document.getElementById(id);
+      const t = (key, ...args) => {
+        let text = P.t(key);
+        args.forEach((value, index) => { text = text.replace(`{${index}}`, String(value)); });
+        return text;
+      };
+      let editingID = "";
+      let editingProfiles = [];
+      let editingProfileID = "";
+      const automatic = "automatic";
+
+      function setText(id, key) { $(id).textContent = t(key); }
+      function translate() {
+        setText("scan-title", "Scan a ROM folder");
+        setText("scan-hint", "Choose a folder and profile. Future scans use the saved profile.");
+        setText("folder-label", "Folder");
+        setText("emulation-browse", "Browse…");
+        setText("profile-label", "Profile");
+        setText("emulation-scan", "Scan ROMs");
+        setText("installed-title", "Installed emulators and profiles");
+        setText("manual-title", "Add an emulator manually");
+        setText("name-label", "Name");
+        setText("executable-label", "Executable (name or path)");
+        setText("flatpak-label", "Or a Flatpak ID");
+        setText("profile-name-label", "Profile");
+        setText("platform-label", "Platform");
+        setText("extensions-label", "Extensions");
+        setText("args-label", "Arguments");
+        setText("save-emulator", "Save emulator");
+      }
+
+      function button(text, handler, kind) {
+        const node = document.createElement("button");
+        node.type = "button";
+        node.className = "pnx-button pnx-button--" + (kind || "ghost");
+        node.textContent = text;
+        node.addEventListener("click", handler);
+        return node;
+      }
+
+      function statusLine(id, message, error) {
+        const node = $(id);
+        node.textContent = message;
+        node.className = "pnx-status" + (message ? (error ? " pnx-status--error" : " pnx-status--success") : "");
+      }
+
+      async function runAction(actionID, args) {
+        return P.run(actionID, args || {});
+      }
+
+      async function render() {
+        const state = (await runAction("emulation.state")) || {};
+        const catalog = Array.isArray(state.catalog) ? state.catalog : [];
+        const folders = Array.isArray(state.folders) ? state.folders : [];
+        const mappings = state.folder_profiles || {};
+        const profileSelect = $("emulation-profile");
+        const previous = profileSelect.value;
+        const profiles = new Map();
+        const list = $("emulation-list");
+        const cards = catalog.map((emulator) => {
+          const card = document.createElement("article");
+          card.className = "emu-card";
+          const head = document.createElement("div");
+          head.className = "emu-head";
+          const name = document.createElement("strong");
+          name.textContent = emulator.name;
+          const badge = document.createElement("span");
+          badge.className = "pnx-badge";
+          badge.textContent = emulator.custom ? t("Manual") : t("Detected");
+          head.append(name, badge);
+          if (emulator.custom) {
+            head.append(button(t("Edit emulator"), () => {
+              const first = (emulator.profiles || [])[0] || {};
+              editingID = emulator.id;
+              editingProfiles = (emulator.profiles || []).map((profile) => ({ ...profile }));
+              editingProfileID = first.profile_id || "";
+              $("emulator-name").value = emulator.name || "";
+              $("emulator-executable").value = emulator.executable || first.executable || "";
+              $("emulator-flatpak").value = emulator.flatpak_id || first.flatpak_id || "";
+              $("emulator-profile-name").value = first.name || "";
+              $("emulator-platform").value = (first.platforms || []).join(", ");
+              $("emulator-extensions").value = (first.extensions || []).join(", ");
+              $("emulator-args").value = first.args_template || ('"' + '{ImagePath}' + '"');
+              statusLine("emulator-status", t("Editing emulator. Save to overwrite it."), false);
+              $("emulator-name").focus();
+            }));
+            head.append(button(t("Remove"), async () => {
+              if (!window.confirm(t("Remove the {0} emulator?", emulator.name))) return;
+              try {
+                await runAction("emulation.remove-emulator", { id: emulator.id });
+                await render();
+                statusLine("emulator-status", t("Emulator removed."), false);
+              } catch (error) {
+                statusLine("emulator-status", String(error && error.message || error), true);
+              }
+            }));
+          }
+          card.append(head);
+          const profileList = document.createElement("div");
+          profileList.className = "emu-page";
+          const emulatorProfiles = emulator.profiles || [];
+          for (const item of emulatorProfiles) {
+            if (item.executable || item.flatpak_id) {
+              profiles.set(item.profile_id, `${emulator.name} · ${item.name} (${(item.extensions || []).join(", ")})`);
+            }
+            const profileCard = document.createElement("div");
+            profileCard.className = "emu-card";
+            const profileName = document.createElement("strong");
+            profileName.textContent = item.name || t("Profile");
+            const details = document.createElement("p");
+            details.className = "emu-muted";
+            details.textContent = `${(item.platforms || []).join(", ")} · ${(item.extensions || []).join(", ")}`;
+            profileCard.append(profileName, details);
+            if (emulator.custom) {
+              profileCard.append(button(t("Edit profile"), () => {
+                editingID = emulator.id;
+                editingProfiles = emulatorProfiles.map((profile) => ({ ...profile }));
+                editingProfileID = item.profile_id || "";
+                $("emulator-name").value = emulator.name || "";
+                $("emulator-executable").value = emulator.executable || item.executable || "";
+                $("emulator-flatpak").value = emulator.flatpak_id || item.flatpak_id || "";
+                $("emulator-profile-name").value = item.name || "";
+                $("emulator-platform").value = (item.platforms || []).join(", ");
+                $("emulator-extensions").value = (item.extensions || []).join(", ");
+                $("emulator-args").value = item.args_template || '"{ImagePath}"';
+                statusLine("emulator-status", t("Editing profile {0}.", item.name || item.profile_id), false);
+                $("emulator-profile-name").focus();
+              }));
+            }
+            profileList.append(profileCard);
+          }
+          if (!emulatorProfiles.length) {
+            const details = document.createElement("p");
+            details.className = "emu-muted";
+            details.textContent = t("Add a profile to scan ROMs with this emulator.");
+            profileList.append(details);
+          }
+          card.append(profileList);
+          return card;
+        });
+        list.replaceChildren(...cards);
+        if (!cards.length) {
+          const empty = document.createElement("p");
+          empty.className = "emu-muted";
+          empty.textContent = t("No emulator detected. You can add one below.");
+          list.append(empty);
+        }
+
+        const folderList = $("emulation-folders");
+        const folderNodes = [];
+        if (folders.length) {
+          const heading = document.createElement("h3");
+          heading.textContent = t("Configured ROM folders");
+          folderNodes.push(heading);
+        }
+        for (const path of folders) {
+          const profileID = mappings[path] || "";
+          const row = document.createElement("div");
+          row.className = "emu-card emu-row";
+          const label = document.createElement("div");
+          label.className = "emu-grow";
+          const pathText = document.createElement("span");
+          pathText.textContent = path;
+          const mode = document.createElement("small");
+          mode.className = "emu-muted";
+          mode.textContent = profiles.get(profileID) || (profileID ? t("Profile unavailable") : t("Automatic"));
+          label.append(pathText, document.createElement("br"), mode);
+          const edit = button(t("Edit profile"), () => {
+            $("emulation-folder").value = path;
+            profileSelect.value = profileID ? (profiles.has(profileID) ? profileID : "") : automatic;
+            profileSelect.focus();
+          });
+          const remove = button(t("Remove"), async () => {
+            try {
+              await runAction("emulation.remove-folder", { path });
+              await render();
+              statusLine("emulation-status", t("Folder removed."), false);
+            } catch (error) {
+              statusLine("emulation-status", String(error && error.message || error), true);
+            }
+          });
+          row.append(label, edit, remove);
+          folderNodes.push(row);
+        }
+        folderList.replaceChildren(...folderNodes);
+
+        profileSelect.replaceChildren(new Option(profiles.size ? t("Choose a profile") : t("No profile available"), ""));
+        if (profiles.size) {
+          profileSelect.add(new Option(t("Automatic (folder and extension)"), automatic));
+          for (const [id, label] of profiles) profileSelect.add(new Option(label, id));
+          profileSelect.disabled = false;
+        } else {
+          profileSelect.disabled = true;
+        }
+        if ((previous === automatic && profiles.size) || profiles.has(previous)) profileSelect.value = previous;
+        else if (profiles.size === 1) profileSelect.value = profiles.keys().next().value;
+        $("emulation-scan").disabled = !profiles.size;
+        if (!profiles.size) {
+          statusLine("emulation-status", t("Scanning is unavailable. Configure an emulator with a ROM profile."), false);
+        }
+      }
+
+      $("emulation-browse").addEventListener("click", async () => {
+        try {
+          const selected = await P.pickDirectory();
+          if (selected) $("emulation-folder").value = selected;
+        } catch (error) {
+          const message = String(error && error.message || error);
+          if (!/cancel/i.test(message)) statusLine("emulation-status", message, true);
+        }
+      });
+
+      $("scan-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const folder = $("emulation-folder").value.trim();
+        const profileID = $("emulation-profile").value;
+        if (!folder || !profileID || $("emulation-scan").disabled) return;
+        statusLine("emulation-status", t("Scanning ROMs…"), false);
+        try {
+          const result = await runAction("emulation.add-folder", {
+            path: folder,
+            profile_id: profileID === automatic ? "" : profileID,
+          });
+          await render();
+          const count = (result && result.games) || 0;
+          statusLine("emulation-status", count
+            ? t("Folder saved. {0} ROMs found in emulation folders.", count)
+            : t("Folder saved. Check that the ROM extensions match the selected profile."), false);
+        } catch (error) {
+          statusLine("emulation-status", String(error && error.message || error), true);
+        }
+      });
+
+      $("emulator-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const value = (id) => $(id).value.trim();
+        const name = value("emulator-name");
+        const executable = value("emulator-executable");
+        const flatpakID = value("emulator-flatpak");
+        const extensions = value("emulator-extensions").split(/[\s,;]+/).filter(Boolean);
+        if ((!executable && !flatpakID) || !extensions.length) {
+          statusLine("emulator-status", t("Enter the extensions and the executable or Flatpak ID."), true);
+          return;
+        }
+        const id = editingID || name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+          .replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "custom-emulator";
+        try {
+          await runAction("emulation.save-emulator", {
+            id,
+            name,
+            executable,
+            flatpak_id: flatpakID,
+            profiles: (() => {
+              const existing = editingProfiles.length ? editingProfiles : [];
+              const targetIndex = existing.findIndex((profile) => profile.profile_id === editingProfileID);
+              const original = targetIndex >= 0 ? existing[targetIndex] : null;
+              const profileID = original?.profile_id || `${id}:default`;
+              const updated = {
+                ...(original || {}),
+                profile_id: profileID,
+                emulator_id: id,
+                name: value("emulator-profile-name") || name,
+                platforms: [value("emulator-platform")],
+                extensions,
+                executable,
+                flatpak_id: flatpakID,
+                args_template: value("emulator-args"),
+                folder_aliases: original?.folder_aliases || [],
+                priority: original?.priority || 100,
+                builtin: false,
+              };
+              if (targetIndex >= 0) existing[targetIndex] = updated;
+              else existing.push(updated);
+              return existing;
+            })(),
+          });
+          editingID = "";
+          editingProfiles = [];
+          editingProfileID = "";
+          $("emulator-form").reset();
+          await render();
+          $("emulation-profile").value = `${id}:default`;
+          statusLine("emulator-status", t("Emulator saved. Choose a ROM folder for this profile."), false);
+        } catch (error) {
+          statusLine("emulator-status", String(error && error.message || error), true);
+        }
+      });
+
+      async function initialize() {
+        translate();
+        try { await render(); }
+        catch (error) { statusLine("emulation-status", String(error && error.message || error), true); }
+      }
+      addEventListener("playnux-ready", () => { void initialize(); });
+      if (P.context) { void initialize(); }
+    })();
+  </script>
+</body>
+</html>

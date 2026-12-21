@@ -104,7 +104,7 @@ func (s *Service) addROMFolder(ctx context.Context, path, profileID string, upda
 	if provider == nil {
 		return "", fmt.Errorf("emulation provider is not registered")
 	}
-	folder, err := normalizeROMFolder(path)
+	folder, err := NormalizeROMFolder(path)
 	if err != nil {
 		return "", err
 	}
@@ -145,7 +145,7 @@ func (s *Service) RemoveROMFolder(ctx context.Context, path string) (string, err
 	if provider == nil {
 		return "", fmt.Errorf("emulation provider is not registered")
 	}
-	folder, err := normalizeROMFolderPath(path)
+	folder, err := NormalizeROMFolderPath(path)
 	if err != nil {
 		return "", err
 	}
@@ -193,8 +193,8 @@ func saveFolderList(ctx context.Context, db Store, folders []string) error {
 	return db.SetSetting(ctx, FoldersSetting, string(raw))
 }
 
-func normalizeROMFolder(path string) (string, error) {
-	absolute, err := normalizeROMFolderPath(path)
+func NormalizeROMFolder(path string) (string, error) {
+	absolute, err := NormalizeROMFolderPath(path)
 	if err != nil {
 		return "", err
 	}
@@ -208,7 +208,9 @@ func normalizeROMFolder(path string) (string, error) {
 	return absolute, nil
 }
 
-func normalizeROMFolderPath(path string) (string, error) {
+func normalizeROMFolder(path string) (string, error) { return NormalizeROMFolder(path) }
+
+func NormalizeROMFolderPath(path string) (string, error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
 		return "", fmt.Errorf("provide a folder path")
@@ -230,6 +232,8 @@ func normalizeROMFolderPath(path string) (string, error) {
 	}
 	return filepath.Clean(absolute), nil
 }
+
+func normalizeROMFolderPath(path string) (string, error) { return NormalizeROMFolderPath(path) }
 
 func (s *Service) Catalog() []emutypes.EmulatorDefinition {
 	provider, _ := s.provider()

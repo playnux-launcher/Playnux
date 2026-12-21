@@ -185,3 +185,82 @@ func TestLaunchReportsProcessFailureWithDiagnostics(t *testing.T) {
 		t.Fatal("the asynchronous error was not recorded")
 	}
 }
+
+type sessionRecorder struct {
+	started chan *gamemodel.Game
+	stopped chan *gamemodel.Game
+}
+
+func (r *sessionRecorder) GameSessionStarted(game *gamemodel.Game) { r.started <- game }
+func (r *sessionRecorder) GameSessionStopped(game *gamemodel.Game) { r.stopped <- game }
+
+func TestSessionSinkReceivesStartAndStopOnClose(t *testing.T) {
+	checker := &fakeChecker{running: true}
+	sink := &fakeSink{slept: make(chan *gamemodel.Game, 1), woke: make(chan *gamemodel.Game, 1)}
+	sessions := &sessionRecorder{started: make(chan *gamemodel.Game, 1), stopped: make(chan *gamemodel.Game, 1)}
+	instance := New(map[string]store.StoreProvider{"fake": fakeProvider{}}, checker, sink)
+	instance.PollInterval = 5 * time.Millisecond
+	instance.StartTimeout = 200 * time.Millisecond
+	instance.ExitGrace = 5 * time.Millisecond
+	instance.SetSessionSink(sessions)
+
+	game := &gamemodel.Game{ID: "session", GameID: "9", PluginID: "fake", Name: "Session Game"}
+	if err := instance.Launch(game); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-sessions.started:
+		if got.ID != game.ID {
+			t.Fatalf("started game = %q, want %q", got.ID, game.ID)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("session sink did not receive the start")
+	}
+	done := make(chan struct{})
+	go func() {
+		instance.Close()
+		close(done)
+	}()
+	select {
+	case got := <-sessions.stopped:
+		if got.ID != game.ID {
+			t.Fatalf("stopped game = %q, want %q", got.ID, game.ID)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("session sink did not receive the stop on Close")
+	}
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("Close did not return after stopping the monitor")
+	}
+	select {
+	case <-sessions.stopped:
+		t.Fatal("duplicate stop event")
+	default:
+	}
+}
+
+func TestFailureHandlerReceivesProcessFailure(t *testing.T) {
+	failed := make(chan string, 1)
+	checker := &fakeChecker{}
+	instance := New(map[string]store.StoreProvider{"fake": fakeProvider{}}, checker, nil)
+	instance.SetFailureHandler(func(_ *gamemodel.Game, message string) { failed <- message })
+	defer instance.Close()
+
+	game := &gamemodel.Game{ID: "broken-handler", PluginID: "fake", Name: "Test failure"}
+	if err := instance.LaunchWithOptions(game, Options{
+		Command:     "/bin/sh",
+		CommandArgs: []string{"-c", "printf '%s\\n' 'runtime missing' >&2; exit 7"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case message := <-failed:
+		if !strings.Contains(message, "exit status 7") || !strings.Contains(message, "runtime missing") {
+			t.Fatalf("diagnostics = %q", message)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("the failure handler did not receive the process error")
+	}
+}

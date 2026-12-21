@@ -157,8 +157,10 @@ func (r *Repo) Upsert(ctx context.Context, games []*gamemodel.Game, recordStore 
 		?, ?, ?,
 		?, ?
 	) ON CONFLICT(source, game_id) DO UPDATE SET
-		name = excluded.name,
-		sorting_name = excluded.sorting_name,
+		-- The stored title may have been edited locally. Provider snapshots are
+		-- still used for new games, but rescans must not reset that edit.
+		name = COALESCE(NULLIF(games.name, ''), excluded.name),
+		sorting_name = COALESCE(NULLIF(games.sorting_name, ''), excluded.sorting_name),
 		icon = COALESCE(NULLIF(games.icon, ''), excluded.icon),
 		cover_image = COALESCE(NULLIF(games.cover_image, ''), excluded.cover_image),
 		background_image = COALESCE(NULLIF(games.background_image, ''), excluded.background_image),
@@ -235,20 +237,29 @@ func (r *Repo) Upsert(ctx context.Context, games []*gamemodel.Game, recordStore 
 
 // Search performs a fast search using the FTS5 virtual table.
 func (r *Repo) Search(ctx context.Context, term string, limit int) ([]*gamemodel.Game, error) {
-	if limit <= 0 {
-		limit = 100
-	}
+	return r.SearchIn(ctx, term, false, limit)
+}
 
+// SearchIn performs a fast search using the FTS5 virtual table, optionally
+// including hidden games. A limit of zero or less returns every match.
+func (r *Repo) SearchIn(ctx context.Context, term string, hidden bool, limit int) ([]*gamemodel.Game, error) {
+	hiddenValue := 0
+	if hidden {
+		hiddenValue = 1
+	}
 	query := fmt.Sprintf(`
 	SELECT %s
 	FROM games g
 	JOIN games_fts fts ON g.id = fts.id
-	WHERE games_fts MATCH ? AND g.hidden = 0
-	ORDER BY g.sorting_name ASC
-	LIMIT ?;
-	`, gameColumnsFor("g"))
+	WHERE games_fts MATCH ? AND g.hidden = ?
+	ORDER BY g.sorting_name ASC, g.id ASC`, gameColumnsFor("g"))
+	args := []any{term + "*", hiddenValue}
+	if limit > 0 {
+		query += " LIMIT ?"
+		args = append(args, limit)
+	}
 
-	rows, err := r.conn.QueryContext(ctx, query, term+"*", limit)
+	rows, err := r.conn.QueryContext(ctx, query+";", args...)
 	if err != nil {
 		return nil, fmt.Errorf("FTS5 search error: %w", err)
 	}
@@ -271,11 +282,8 @@ func (r *Repo) Search(ctx context.Context, term string, limit int) ([]*gamemodel
 
 // List returns the library as shown by the UI. The filter accepts "all",
 // "installed", "favorites", and "recent"; unknown values fall back to "all".
+// A limit of zero or less returns every matching game.
 func (r *Repo) List(ctx context.Context, filter string, limit int) ([]*gamemodel.Game, error) {
-	if limit <= 0 {
-		limit = 1000
-	}
-
 	where := "hidden = 0"
 	order := "sorting_name ASC"
 	switch strings.ToLower(strings.TrimSpace(filter)) {
@@ -290,9 +298,15 @@ func (r *Repo) List(ctx context.Context, filter string, limit int) ([]*gamemodel
 		order = "last_activity DESC"
 	}
 
-	query := fmt.Sprintf(`SELECT %s FROM games WHERE %s ORDER BY %s LIMIT ?;`,
+	query := fmt.Sprintf(`SELECT %s FROM games WHERE %s ORDER BY %s, id ASC`,
 		gameColumns, where, order)
-	rows, err := r.conn.QueryContext(ctx, query, limit)
+	var rows *sql.Rows
+	var err error
+	if limit > 0 {
+		rows, err = r.conn.QueryContext(ctx, query+" LIMIT ?;", limit)
+	} else {
+		rows, err = r.conn.QueryContext(ctx, query+";")
+	}
 	if err != nil {
 		return nil, fmt.Errorf("error listing games: %w", err)
 	}
@@ -372,6 +386,40 @@ DELETE FROM games
 WHERE source = ? AND substr(game_id, 1, length(?)) = ?;`, source, prefix, prefix)
 	if err != nil {
 		return 0, fmt.Errorf("remove games from %s: %w", source, err)
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return count, nil
+}
+
+// DeleteOwned removes only the supplied internal game IDs owned by one source
+// plugin, including their plugin-owned per-game extension data.
+func (r *Repo) DeleteOwned(ctx context.Context, pluginID string, ids []string) (int64, error) {
+	if strings.TrimSpace(pluginID) == "" || len(ids) == 0 {
+		return 0, nil
+	}
+	placeholders := strings.TrimRight(strings.Repeat("?,", len(ids)), ",")
+	args := make([]any, 0, len(ids)+1)
+	args = append(args, pluginID)
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	tx, err := r.conn.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM plugin_game_data WHERE plugin_id = ? AND game_id IN (SELECT id FROM games WHERE plugin_id = ? AND id IN (`+placeholders+`));`, append([]any{pluginID, pluginID}, args[1:]...)...); err != nil {
+		return 0, fmt.Errorf("remove plugin game data for %s: %w", pluginID, err)
+	}
+	result, err := tx.ExecContext(ctx, `DELETE FROM games WHERE plugin_id = ? AND id IN (`+placeholders+`);`, args...)
+	if err != nil {
+		return 0, fmt.Errorf("remove games owned by %s: %w", pluginID, err)
 	}
 	count, err := result.RowsAffected()
 	if err != nil {
@@ -557,112 +605,6 @@ func decodePluginGameField(key, kind string, raw json.RawMessage) (any, error) {
 	default:
 		return nil, fmt.Errorf("unsupported game field %q (%s)", key, strconv.Quote(kind))
 	}
-}
-
-// UpdateDetails writes the editable fields from the properties window.
-// Unlike UpdateMetadata, empty fields are cleared on purpose: the user is
-// confirming the form's final state.
-func (r *Repo) UpdateDetails(ctx context.Context, game *gamemodel.Game) error {
-	if game == nil || game.ID == "" {
-		return fmt.Errorf("invalid game to update")
-	}
-
-	genresJSON, _ := json.Marshal(game.Genres)
-	devsJSON, _ := json.Marshal(game.Developers)
-	pubsJSON, _ := json.Marshal(game.Publishers)
-	tagsJSON, _ := json.Marshal(game.Tags)
-	categoriesJSON, _ := json.Marshal(game.Categories)
-	featuresJSON, _ := json.Marshal(game.Features)
-	platformsJSON, _ := json.Marshal(game.Platforms)
-
-	result, err := r.conn.ExecContext(ctx, `
-UPDATE games SET
-	name = ?,
-	sorting_name = ?,
-	description = ?,
-	release_date = ?,
-	release_year = ?,
-	version = ?,
-	user_score = ?,
-	critic_score = ?,
-	community_score = ?,
-	genres_json = ?,
-	developers_json = ?,
-	publishers_json = ?,
-	tags_json = ?,
-	categories_json = ?,
-	features_json = ?,
-	platforms_json = ?,
-	trailer_url = ?,
-	playtime = ?,
-	last_activity = ?,
-	modified = CURRENT_TIMESTAMP
-WHERE id = ?;`,
-		game.Name,
-		game.SortingName,
-		game.Description,
-		game.ReleaseDate,
-		game.ReleaseYear,
-		game.Version,
-		game.UserScore,
-		game.CriticScore,
-		game.CommunityScore,
-		string(genresJSON),
-		string(devsJSON),
-		string(pubsJSON),
-		string(tagsJSON),
-		string(categoriesJSON),
-		string(featuresJSON),
-		string(platformsJSON),
-		game.TrailerURL,
-		game.Playtime,
-		game.LastActivity,
-		game.ID,
-	)
-	if err != nil {
-		return fmt.Errorf("update properties for %s: %w", game.Name, err)
-	}
-	if affected, err := result.RowsAffected(); err == nil && affected == 0 {
-		return ErrNotFound
-	}
-	return nil
-}
-
-// SetFavorite updates the user's favorite flag without rewriting game metadata.
-func (r *Repo) SetFavorite(ctx context.Context, id string, favorite bool) error {
-	if strings.TrimSpace(id) == "" {
-		return fmt.Errorf("invalid game ID")
-	}
-	result, err := r.conn.ExecContext(ctx,
-		`UPDATE games SET favorite = ?, modified = CURRENT_TIMESTAMP WHERE id = ?;`,
-		favorite, id,
-	)
-	if err != nil {
-		return fmt.Errorf("update game favorite: %w", err)
-	}
-	if affected, err := result.RowsAffected(); err == nil && affected == 0 {
-		return ErrNotFound
-	}
-	return nil
-}
-
-// SetHidden updates only the user's library visibility flag. Store upserts
-// intentionally preserve this column, so a later sync cannot unhide a game.
-func (r *Repo) SetHidden(ctx context.Context, id string, hidden bool) error {
-	if strings.TrimSpace(id) == "" {
-		return fmt.Errorf("invalid game ID")
-	}
-	result, err := r.conn.ExecContext(ctx,
-		`UPDATE games SET hidden = ?, modified = CURRENT_TIMESTAMP WHERE id = ?;`,
-		hidden, id,
-	)
-	if err != nil {
-		return fmt.Errorf("update game visibility: %w", err)
-	}
-	if affected, err := result.RowsAffected(); err == nil && affected == 0 {
-		return ErrNotFound
-	}
-	return nil
 }
 
 // SetArtwork updates one explicitly selected artwork field.

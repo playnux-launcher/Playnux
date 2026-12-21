@@ -2,18 +2,23 @@ package artwork
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
+	"errors"
 	"image"
 	"image/color"
 	"image/draw"
 	"image/jpeg"
 	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	pluginapi "github.com/playnux/core/plugins/api"
 )
 
 func TestArtworkCacheServesOnlyValidatedImagePaths(t *testing.T) {
@@ -201,5 +206,103 @@ func TestBigPictureBannerPreservesOriginalJPEG(t *testing.T) {
 func TestOptimizedArtworkAllowsGoogleImageThumbnails(t *testing.T) {
 	if !validArtworkSource("https://encrypted-tbn0.gstatic.com/images?q=tbn:example") {
 		t.Fatal("Google image thumbnail should be accepted for the picker preview")
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func TestDownloadArtworkHTTPStoresOriginalAndCachesDifferentSizes(t *testing.T) {
+	manager := &Manager{Dir: t.TempDir()}
+	original := image.NewRGBA(image.Rect(0, 0, 400, 200))
+	draw.Draw(original, original.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, original); err != nil {
+		t.Fatal(err)
+	}
+	previous := webImageClient
+	webImageClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.String() != "https://example.com/cover.png" {
+			return nil, os.ErrNotExist
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"image/png"}},
+			Body:       io.NopCloser(bytes.NewReader(encoded.Bytes())),
+			Request:    req,
+		}, nil
+	})}
+	defer func() { webImageClient = previous }()
+
+	path, err := manager.DownloadArtwork(context.Background(), "https://example.com/cover.png")
+	if err != nil {
+		t.Fatalf("DownloadArtwork HTTP: %v", err)
+	}
+	if !strings.HasPrefix(path, "/artwork/provider-") {
+		t.Fatalf("stored path = %q", path)
+	}
+	handler := manager.ServeArtwork(http.NotFoundHandler())
+	for _, tc := range []struct {
+		pixels int
+		fit    ArtworkFit
+		width  int
+		height int
+	}{
+		{100, ArtworkFitWidth, 100, 50},
+		{80, ArtworkFitHeight, 160, 80},
+	} {
+		optimized, err := manager.OptimizedArtwork(path, tc.pixels, tc.fit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, optimized, nil))
+		firstBody := append([]byte(nil), response.Body.Bytes()...)
+		config, _, decodeErr := image.DecodeConfig(bytes.NewReader(firstBody))
+		if response.Code != http.StatusOK || decodeErr != nil || config.Width != tc.width || config.Height != tc.height {
+			t.Fatalf("optimized %s/%d: status=%d dimensions=%dx%d err=%v", tc.fit, tc.pixels, response.Code, config.Width, config.Height, decodeErr)
+		}
+		// A second request for the same size reuses the cached file.
+		again := httptest.NewRecorder()
+		handler.ServeHTTP(again, httptest.NewRequest(http.MethodGet, optimized, nil))
+		if again.Code != http.StatusOK || !bytes.Equal(again.Body.Bytes(), firstBody) {
+			t.Fatalf("cache reused response mismatch for %s/%d", tc.fit, tc.pixels)
+		}
+	}
+	entries, err := os.ReadDir(filepath.Join(manager.Dir, "thumbnails"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("expected two cached sizes, found %d", len(entries))
+	}
+	if _, err := manager.DownloadArtwork(context.Background(), "http://127.0.0.1/private.png"); err == nil {
+		t.Fatal("accepted an invalid artwork URL")
+	}
+}
+
+func TestDownloadArtworkRejectsUnreadableAndOversizedCandidates(t *testing.T) {
+	manager := &Manager{Dir: t.TempDir()}
+	previous := webImageClient
+	defer func() { webImageClient = previous }()
+
+	for _, test := range []struct {
+		name string
+		body []byte
+		want string
+	}{
+		{name: "unreadable response", body: []byte("not an image"), want: "use a PNG, JPG, GIF, or WebP"},
+		{name: "over 3 MB", body: bytes.Repeat([]byte{'x'}, (3<<20)+1), want: "larger than 3 MB"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			webImageClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(test.body)), Request: req}, nil
+			})}
+			_, err := manager.DownloadArtwork(context.Background(), "https://example.test/candidate")
+			if !errors.Is(err, pluginapi.ErrArtworkRejected) || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("DownloadArtwork error = %v", err)
+			}
+		})
 	}
 }

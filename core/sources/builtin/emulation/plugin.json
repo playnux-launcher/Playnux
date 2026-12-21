@@ -1,0 +1,23 @@
+{
+  "apiVersion": 3,
+  "id": "emulation",
+  "name": "Emulation",
+  "version": "0.2.1",
+  "description": "Emulator catalog and ROM folders.",
+  "kind": "store",
+  "capabilities": ["emulators", "local_library", "library", "launch"],
+  "actions": [
+    {"id": "emulation.state", "type": "plugin"},
+    {"id": "emulation.add-folder", "type": "plugin"},
+    {"id": "emulation.remove-folder", "type": "plugin"},
+    {"id": "emulation.save-emulator", "type": "plugin"},
+    {"id": "emulation.remove-emulator", "type": "plugin"}
+  ],
+  "screens": [
+    {"id": "emulation", "title": "Emulation", "description": "Emulator catalog and ROM folders.", "page": "pages/emulation.html"}
+  ],
+  "menuActions": [
+    {"id": "open-emulation", "label": "Emulator settings", "location": "app", "screenId": "emulation"}
+  ],
+  "translations": {"pt-BR": {"Emulation": "Emulação"}}
+}

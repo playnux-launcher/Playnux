@@ -43,13 +43,33 @@ type Launcher struct {
 	StartTimeout time.Duration
 	ExitGrace    time.Duration
 
-	mu            sync.Mutex
-	running       map[string]bool
-	closed        bool
-	pluginFailure func(string, error)
+	mu             sync.Mutex
+	running        map[string]bool
+	closed         bool
+	closedCh       chan struct{}
+	closeOnce      sync.Once
+	monitors       sync.WaitGroup
+	pluginFailure  func(string, error)
+	sessionSink    SessionSink
+	failureHandler func(*gamemodel.Game, string)
 }
 
 func (l *Launcher) SetPluginFailureHandler(handler func(string, error)) { l.pluginFailure = handler }
+
+// SetSessionSink sets the listener for detected game process start and end.
+func (l *Launcher) SetSessionSink(sink SessionSink) {
+	l.mu.Lock()
+	l.sessionSink = sink
+	l.mu.Unlock()
+}
+
+// SetFailureHandler sets the listener for asynchronous game process failures.
+// When nil, the launcher falls back to a Sink that implements LaunchFailed.
+func (l *Launcher) SetFailureHandler(handler func(*gamemodel.Game, string)) {
+	l.mu.Lock()
+	l.failureHandler = handler
+	l.mu.Unlock()
+}
 
 // New creates the launcher. A nil sink disables only the Deep Sleep
 // notifications, which is useful when testing command startup.
@@ -65,6 +85,7 @@ func New(providers map[string]store.StoreProvider, checker ProcessChecker, sink 
 		StartTimeout: 2 * time.Minute,
 		ExitGrace:    3 * time.Second,
 		running:      map[string]bool{},
+		closedCh:     make(chan struct{}),
 	}
 }
 
@@ -151,15 +172,21 @@ func (l *Launcher) LaunchWithOptions(game *gamemodel.Game, options Options) erro
 			return
 		}
 		close(failed)
-		reporter, ok := l.sink.(interface{ LaunchFailed(*gamemodel.Game, string) })
-		if !ok {
+		if exit.ExitCode() <= 0 {
 			return
 		}
-		if exit.ExitCode() > 0 {
-			message := err.Error()
-			if output := strings.TrimSpace(string(diagnostics)); output != "" {
-				message += "\n" + output
-			}
+		l.mu.Lock()
+		handler := l.failureHandler
+		l.mu.Unlock()
+		message := err.Error()
+		if output := strings.TrimSpace(string(diagnostics)); output != "" {
+			message += "\n" + output
+		}
+		if handler != nil {
+			handler(game, message)
+			return
+		}
+		if reporter, ok := l.sink.(interface{ LaunchFailed(*gamemodel.Game, string) }); ok {
 			reporter.LaunchFailed(game, message)
 		}
 	}()
@@ -193,11 +220,14 @@ func (tail *stderrTail) Write(data []byte) (int, error) {
 	return n, nil
 }
 
-// Close stops the monitors. The game processes are not terminated.
+// Close stops the monitors and waits until they finish flushing active
+// sessions. The game processes are not terminated.
 func (l *Launcher) Close() {
 	l.mu.Lock()
 	l.closed = true
 	l.mu.Unlock()
+	l.closeOnce.Do(func() { close(l.closedCh) })
+	l.monitors.Wait()
 }
 
 func (l *Launcher) monitor(game *gamemodel.Game, failed <-chan struct{}) {
@@ -208,16 +238,20 @@ func (l *Launcher) monitor(game *gamemodel.Game, failed <-chan struct{}) {
 		select {
 		case <-failed:
 			return
+		case <-l.closedCh:
+			return
 		default:
 		}
 		if l.checker.Running(game) {
-			sessionSink, hasSessionSink := l.sink.(SessionSink)
-			if hasSessionSink {
+			l.mu.Lock()
+			sessionSink := l.sessionSink
+			l.mu.Unlock()
+			if sessionSink != nil {
 				sessionSink.GameSessionStarted(game)
 			}
 			l.sleep(game)
 			l.waitUntilStopped(game)
-			if hasSessionSink {
+			if sessionSink != nil {
 				sessionSink.GameSessionStopped(game)
 			}
 			l.wake(game)
@@ -233,6 +267,9 @@ func (l *Launcher) waitUntilStopped(game *gamemodel.Game) {
 	missing := 0
 	for !l.isClosed() {
 		l.pause()
+		if l.isClosed() {
+			return
+		}
 		if l.checker.Running(game) {
 			missing = 0
 			continue
@@ -261,7 +298,12 @@ func (l *Launcher) pause() {
 	if interval <= 0 {
 		interval = time.Second
 	}
-	time.Sleep(interval)
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-l.closedCh:
+	}
 }
 
 func (l *Launcher) isClosed() bool {
@@ -277,6 +319,7 @@ func (l *Launcher) markRunning(id string) bool {
 		return false
 	}
 	l.running[id] = true
+	l.monitors.Add(1)
 	return true
 }
 
@@ -284,6 +327,7 @@ func (l *Launcher) unmarkRunning(id string) {
 	l.mu.Lock()
 	delete(l.running, id)
 	l.mu.Unlock()
+	l.monitors.Done()
 }
 
 type noopChecker struct{}

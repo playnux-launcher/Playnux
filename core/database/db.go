@@ -72,3 +72,8 @@ func (db *DB) UpsertStoreGames(ctx context.Context, list []*gamemodel.Game) erro
 func (db *DB) SearchGames(ctx context.Context, term string, limit int) ([]*gamemodel.Game, error) {
 	return db.games.Search(ctx, term, limit)
 }
+
+// SearchGamesIn performs a fast search, optionally including hidden games.
+func (db *DB) SearchGamesIn(ctx context.Context, term string, hidden bool, limit int) ([]*gamemodel.Game, error) {
+	return db.games.SearchIn(ctx, term, hidden, limit)
+}

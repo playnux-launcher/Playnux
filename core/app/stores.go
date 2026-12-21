@@ -46,8 +46,8 @@ func (c *App) DetectAccountID(_ context.Context, storeID string) (string, error)
 	return c.storeService.DetectAccountID(storeID)
 }
 
-// Stores maps source status to the stable payload exposed to the System UI.
-func (c *App) Stores(ctx context.Context) []StoreInfo {
+// storeInfos maps source status to the stable payload exposed inside GetPlugins.
+func (c *App) storeInfos(ctx context.Context) []StoreInfo {
 	items := c.storeService.List(ctx)
 	result := make([]StoreInfo, 0, len(items))
 	for _, item := range items {

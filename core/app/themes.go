@@ -10,6 +10,13 @@ import (
 	"github.com/playnux/core/plugins/api"
 )
 
+func (c *App) themeService() *coreThemes.Service {
+	if c != nil && c.builtinThemeAssets != nil {
+		return coreThemes.NewService(c.builtinThemeAssets)
+	}
+	return coreThemes.NewService()
+}
+
 // A theme is a package with plugin.json and frontend assets. The App keeps
 // these DTOs and methods stable for Wails; package handling lives in api/theme.
 const (
@@ -27,7 +34,7 @@ func NormalizeBigPictureTheme(raw string) string { return coreThemes.NormalizeBi
 type Theme = system.Theme
 
 func (c *App) Themes(ctx context.Context) ([]Theme, error) {
-	items, err := coreThemes.NewService().List(ctx)
+	items, err := c.themeService().List(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -47,8 +54,8 @@ func ThemesDir() (string, error) { return coreThemes.NewService().ThemesDir() }
 // frontend. Theme package routing itself belongs to core/api/theme.
 func (c *App) ServeAssets(next http.Handler) http.Handler {
 	artwork := c.artwork.ServeArtwork(next)
-	themes := coreThemes.NewService().ServeAssets(artwork)
-	return corePluginPage.NewService().ServeAssets(themes)
+	themes := c.themeService().ServeAssets(artwork)
+	return corePluginPage.NewService().WithPlugins(c.plugins).ServeAssets(themes)
 }
 
 func installedTheme(id string) (pluginapi.Manifest, bool) {
@@ -56,9 +63,9 @@ func installedTheme(id string) (pluginapi.Manifest, bool) {
 }
 
 func (c *App) themeAvailable(theme string) bool {
-	return coreThemes.NewService().ThemeAvailable(theme)
+	return c.themeService().ThemeAvailable(theme)
 }
 
 func (c *App) bigPictureThemeAvailable(theme string) bool {
-	return coreThemes.NewService().BigPictureThemeAvailable(theme)
+	return c.themeService().BigPictureThemeAvailable(theme)
 }
