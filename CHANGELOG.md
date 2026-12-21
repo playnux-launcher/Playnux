@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.2-alpha — Alpha
+
+### Catalog signing key
+
+- Add the rotated official catalog verification key while retaining the previous public key for existing entries.
+
 ## 0.4.1-alpha — Alpha
 
 ### Update installation
