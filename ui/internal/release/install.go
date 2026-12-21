@@ -31,11 +31,23 @@ func managedBinary() (string, bool) {
 		return "", false
 	}
 	self, err = filepath.EvalSymlinks(self)
-	if err != nil || !strings.HasSuffix(self, "/opt/playnux/playnux") {
+	if err != nil {
+		return "", false
+	}
+	home, _ := os.UserHomeDir()
+	if !isManagedInstallPath(self, home) {
 		return "", false
 	}
 	marker, err := os.Lstat(filepath.Join(filepath.Dir(self), ".managed"))
 	return self, err == nil && marker.Mode().IsRegular()
+}
+
+func isManagedInstallPath(binary, home string) bool {
+	binary = filepath.Clean(binary)
+	if binary == "/opt/playnux/playnux" {
+		return true
+	}
+	return home != "" && binary == filepath.Join(home, ".local", "opt", "playnux", "playnux")
 }
 
 func validDigest(digest string) bool {
