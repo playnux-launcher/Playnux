@@ -1,0 +1,45 @@
+@font-face {
+  font-family: "Inter";
+  src: url("/Inter-Medium.ttf") format("truetype");
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+/* Reset and page frame */
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-family);
+  font-size: var(--font-size);
+  -webkit-font-smoothing: antialiased;
+  transition: background-color .25s ease, color .25s ease;
+}
+
+/* Small uppercase label used above a title, in any view. */
+.eyebrow { color: var(--muted); font-size: var(--font-2xs); font-weight: 700; letter-spacing: .16em; }
+
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+/* Focus stays a quiet gray ring: no glow and no bright outline. */
+button:focus-visible, input:focus-visible {
+  outline: 1px solid var(--control-border-hover);
+  outline-offset: 1px;
+}
+
+::selection { background: color-mix(in srgb, var(--muted-strong) 35%, transparent); color: var(--bright); }
+
+html { scrollbar-color: var(--border) transparent; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border: 2px solid transparent;
+  border-radius: var(--radius-pill);
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-track { background: transparent; }

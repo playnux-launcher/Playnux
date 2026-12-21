@@ -8,23 +8,13 @@
 @import "./elements/fields.css";
 @import "./elements/badges.css";
 @import "./elements/tabs.css";
-@import "./theme/shell.css";
-@import "./theme/toolbar.css";
-@import "./theme/library.css";
-@import "./theme/sidebar.css";
-@import "./theme/details.css";
-@import "./theme/game-info.css";
-@import "./theme/grid.css";
-@import "./theme/cards.css";
-@import "./theme/drawer.css";
-@import "./theme/big-picture.css";
 @import "./system/window.css";
 @import "./system/settings.css";
 @import "./system/properties.css";
 @import "./system/dialogs.css";
 @import "./system/onboarding.css";
 @import "./system/plugins.css";
-@import "./theme/notifications.css";
+@import "./system/notifications.css";
 @import "./motion.css";
 
 @import "./system/theme-host.css";

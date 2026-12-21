@@ -8,6 +8,7 @@ import { externalReadmeLink, renderPluginReadme } from "./plugin-readme";
 export interface PluginCatalogState {
   stores: StoreInfo[];
   manifests: Manifest[];
+  builtinPlugins: Set<string>;
   catalog: CatalogItem[];
   /** Plugin IDs the plugin host loaded at startup. */
   loadedPlugins: Set<string>;
@@ -21,10 +22,13 @@ export interface InstalledPlugin {
   version: string;
   description: string;
   category: string;
+  icon?: string;
   loaded: boolean;
+  builtin?: boolean;
   configurable: boolean;
   connected?: boolean;
   updateAvailable: boolean;
+  incompatible?: boolean;
   panel: string;
   store?: string;
   item?: CatalogItem;
@@ -114,7 +118,10 @@ export function installedPlugins(state: PluginCatalogState): InstalledPlugin[] {
       version: item.installed_version || item.version,
       description: item.description || "",
       category: item.category,
+      icon: state.manifests.find((manifest) => manifest.id === item.id)?.icon || item.icon,
       updateAvailable: item.update_available,
+      builtin: state.builtinPlugins.has(item.id),
+      incompatible: item.incompatible,
       item,
       ...configFor(state, item.id, item.category),
     });
@@ -123,16 +130,19 @@ export function installedPlugins(state: PluginCatalogState): InstalledPlugin[] {
   // stand in for it. Otherwise a plugin removed from disk but still loaded in
   // memory would come back as installed until the next launch.
   for (const manifest of state.manifests) {
-    // Linux is a built-in source, not a catalog package. Keep it visible in
-    // Installed while still honoring catalog removal for external plugins.
-    if (rows.has(manifest.id) || (state.catalog.length > 0 && manifest.id !== "linux")) continue;
+    // Built-ins have no catalog package. Keep every one visible regardless of
+    // catalog availability, while external manifests only fill the catalog
+    // fallback case (or when the catalog itself is unavailable).
+    if (rows.has(manifest.id) || (state.catalog.length > 0 && !state.builtinPlugins.has(manifest.id))) continue;
     rows.set(manifest.id, {
       id: manifest.id,
       name: manifest.name,
       version: manifest.version,
       description: manifest.description || "",
       category: manifest.kind,
+      icon: manifest.icon,
       updateAvailable: false,
+      builtin: state.builtinPlugins.has(manifest.id),
       ...configFor(state, manifest.id, manifest.kind),
     });
   }
@@ -147,6 +157,7 @@ export function installedPlugins(state: PluginCatalogState): InstalledPlugin[] {
       description: t("System .desktop shortcuts and Flatpak games."),
       category: "store",
       updateAvailable: false,
+      builtin: true,
       ...configFor(state, linux.id, "store"),
     });
   }
@@ -162,37 +173,26 @@ function formatDate(value: string): string {
 }
 
 function iconFallback(item: Pick<CatalogItem, "id" | "category">, className: string): HTMLElement {
-  const pluginSymbols: Record<string, string> = {
-    steam: "◉", gog: "◎", epic: "◆", xbox: "✕", emulation: "✥",
-    igdb: "≡", steamgriddb: "▦", protondb: "◈", anticheat: "⛨",
-    "steam-theme": "◒",
-  };
   const symbols: Record<string, string> = {
     Libraries: "▤", Emulators: "✥", Integrations: "◇", Themes: "◐", Tools: "⚙",
   };
   return el("span", {
     class: `${className} plugin-icon-fallback`,
-    text: pluginSymbols[item.id] || symbols[storeCategory(item)],
+    text: symbols[storeCategory(item)],
     "aria-hidden": "true",
   });
 }
 
-const storefrontIcons = new Map([
-  ["steam", "/plugin-icons/steam.png"],
-  ["epic", "/plugin-icons/epic.png"],
-  ["gog", "/plugin-icons/gog.png"],
-]);
-
-function storefrontIcon(item: Pick<CatalogItem, "id" | "category">): string | undefined {
-  return item.category === "store" ? storefrontIcons.get(item.id) : undefined;
-}
-
-/** Bundled storefront icons work offline. Other plugins can supply a catalog icon. */
+/** Plugin icons come from catalog metadata or the installed plugin package. */
 function pluginIcon(
   item: Pick<CatalogItem, "id" | "category" | "icon">,
   className = "plugin-card-icon",
 ): HTMLElement {
-  const source = storefrontIcon(item) || item.icon;
+  const source = item.icon
+    ? (/^(?:https?:|data:|blob:|\/)/i.test(item.icon)
+      ? item.icon
+      : `/${item.category === "theme" ? "theme-view" : "plugin-page"}/${encodeURIComponent(item.id)}/${item.icon.split("/").map(encodeURIComponent).join("/")}`)
+    : "";
   if (!source) return iconFallback(item, className);
   const image = el("img", {
     class: className,
@@ -256,7 +256,7 @@ function actionButtons(item: CatalogItem, actions: PluginActions, state?: Catalo
     controls.push(install);
     return controls;
   }
-  if (item.update_available) {
+  if (item.update_available && !item.incompatible) {
     const update = el("button", {
       type: "button",
       class: "primary-button",
@@ -264,6 +264,13 @@ function actionButtons(item: CatalogItem, actions: PluginActions, state?: Catalo
     }) as HTMLButtonElement;
     update.addEventListener("click", () => actions.update(item));
     controls.push(update);
+  }
+  if (item.incompatible) {
+    controls.push(el("span", {
+      class: "plugin-review-warning",
+      role: "status",
+      text: t("You cannot update this plugin because your Playnux version is outdated."),
+    }));
   }
   const remove = el("button", {
     type: "button",
@@ -276,7 +283,7 @@ function actionButtons(item: CatalogItem, actions: PluginActions, state?: Catalo
 }
 
 function pluginCard(
-  item: Pick<CatalogItem, "id" | "name" | "category" | "version" | "description">,
+  item: Pick<CatalogItem, "id" | "name" | "category" | "version" | "description" | "icon">,
   catalog: CatalogItem | undefined,
   controls: HTMLElement[],
   state?: CatalogInstallState,
@@ -284,7 +291,7 @@ function pluginCard(
   failure?: string,
 ): HTMLElement {
   const developer = catalog?.author || catalog?.repository?.split("/")[0];
-  const affiliation = storefrontIcon(item) ? t("Unofficial integration") : "";
+  const affiliation = item.category === "store" ? t("Unofficial integration") : "";
   const metadata = [item.version, developer, affiliation].filter(Boolean).join(" · ");
   const name = item.name || item.id;
   const body = el(onOpen ? "button" : "div", {
@@ -307,6 +314,9 @@ function pluginCard(
     item.description ? el("span", { class: "plugin-catalog-description", text: item.description }) : null,
     catalog?.review_status === "investigating"
       ? el("span", { class: "plugin-review-warning", role: "status", text: t("Version {0} is under investigation. Reports are being reviewed; downloads remain available.", catalog.review_version || catalog.version) })
+      : null,
+    catalog?.incompatible
+      ? el("span", { class: "plugin-review-warning", role: "status", text: t("This plugin requires a newer Playnux version. Update Playnux to update or use it.") })
       : null,
   );
   if (onOpen) body.addEventListener("click", onOpen);
@@ -500,7 +510,7 @@ export function renderPluginInfo(root: HTMLElement, item: CatalogItem, actions: 
   const meta = [
     categoryLabel(item.category),
     t("Version {0}", item.version ?? ""),
-    storefrontIcon(item) ? t("Unofficial integration") : "",
+    item.category === "store" ? t("Unofficial integration") : "",
   ].filter(Boolean).join(" · ");
   const rows: HTMLElement[] = [];
   const detail = (label: string, ...values: (HTMLElement | string | null)[]): void => {
@@ -521,6 +531,9 @@ export function renderPluginInfo(root: HTMLElement, item: CatalogItem, actions: 
   detail("Installed", item.installed
     ? t("Version {0}", item.installed_version || item.version || "")
     : t("Not installed"));
+  if (item.incompatible) {
+    detail("Compatibility", el("span", { class: "plugin-review-warning", text: t("Not compatible with this Playnux version. Update Playnux to update this plugin.") }));
+  }
 
   mount(root,
     back,
@@ -548,6 +561,8 @@ export function renderPluginInfo(root: HTMLElement, item: CatalogItem, actions: 
 
 /** Installed tab: every installed plugin opens its own settings. */
 function installedCardState(plugin: InstalledPlugin): CatalogInstallState {
+  if (plugin.builtin) return { label: t("Built-in"), status: "ready" };
+  if (plugin.incompatible) return { label: t("Not compatible with this Playnux version"), status: "failed" };
   if (plugin.failure) return { label: t("Disabled after error"), status: "failed" };
   if (plugin.queueState) return plugin.queueState;
   if (plugin.store) {
@@ -562,12 +577,12 @@ function installedCardState(plugin: InstalledPlugin): CatalogInstallState {
 }
 
 function installedCardControls(plugin: InstalledPlugin, actions: PluginActions): HTMLElement[] {
-  if (plugin.queueState?.phase && plugin.item) {
+  if (plugin.queueState?.phase && plugin.item && !plugin.builtin) {
     return actionButtons(plugin.item, actions, plugin.queueState);
   }
 
   const controls: HTMLElement[] = [];
-  if (plugin.failure) {
+  if (plugin.failure && !plugin.incompatible && !plugin.builtin) {
     const enable = el("button", {
       type: "button",
       class: "primary-button",
@@ -588,7 +603,13 @@ function installedCardControls(plugin: InstalledPlugin, actions: PluginActions):
     configure.addEventListener("click", () => actions.configure(plugin));
     controls.push(configure);
   }
-  if (plugin.updateAvailable && plugin.item) {
+  if (plugin.incompatible) {
+    controls.push(el("span", {
+      class: "plugin-review-warning",
+      role: "status",
+      text: t("You cannot update this plugin because your Playnux version is outdated."),
+    }));
+  } else if (!plugin.builtin && plugin.updateAvailable && plugin.item) {
     const update = el("button", {
       type: "button",
       class: "ghost-button",
@@ -597,7 +618,7 @@ function installedCardControls(plugin: InstalledPlugin, actions: PluginActions):
     update.addEventListener("click", () => actions.update(plugin.item!));
     controls.push(update);
   }
-  if (plugin.item) {
+  if (plugin.item && !plugin.builtin) {
     const remove = el("button", {
       type: "button",
       class: "ghost-button danger-button",

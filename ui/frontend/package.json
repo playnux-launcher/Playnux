@@ -8,6 +8,9 @@
     "build:runtime": "node dev/build-runtime.mjs --production",
     "build:dev": "node dev/build-runtime.mjs && vite build --minify false --mode development",
     "build": "node dev/build-runtime.mjs --production && vite build --mode production",
+    "test:theme-actions": "node --experimental-strip-types --test src/theme/game-actions.test.mjs",
+    "test:theme-entry": "node --experimental-strip-types --test src/theme/theme-selection.test.mjs dev/vite-preview.test.mjs",
+    "test:reduced-effects": "node --experimental-strip-types --test src/theme/reduced-effects.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

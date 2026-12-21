@@ -27,11 +27,13 @@ export function setupNotifications(
   list: HTMLElement,
   clear: HTMLButtonElement,
   close: HTMLButtonElement,
+  onCountChange?: (count: number) => void,
 ) {
   let notices = restore();
   const formatTime = new Intl.DateTimeFormat(language, { dateStyle: "short", timeStyle: "medium" });
 
   function render(): void {
+    onCountChange?.(notices.length);
     count.hidden = notices.length === 0;
     count.textContent = String(notices.length);
     trigger.setAttribute("aria-label", notices.length ? t("Game notifications ({0})", notices.length) : t("Game notifications"));

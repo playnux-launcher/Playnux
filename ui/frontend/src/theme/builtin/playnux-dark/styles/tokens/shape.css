@@ -1,0 +1,27 @@
+/* Sizes, radii, and spacing. These belong to the app: a theme cannot change
+   them, because the system screens keep their layout in every theme. */
+:root {
+  /* Radius: three steps only. */
+  --radius-lg: 8px;
+  --radius: 6px;
+  --radius-sm: 3px;
+  --radius-pill: 999px;
+  --radius-circle: 50%;
+  --control-radius: .35rem;
+
+  /* One height, padding, and text size for every control. */
+  --control-height: 2.15rem;
+  --control-padding: .34rem .55rem;
+  --button-height: 2.1rem;
+  --button-font-size: .78rem;
+  --field-font-size: .8rem;
+
+  --card-radius: 6px;
+  --card-min: 170px;
+  --hero-height: clamp(440px, 68vh, 700px);
+
+  /* The default on-screen keyboard width, shared with the theme runtime (see
+     `src/theme/runtime/base.css`). The native Big Picture consumes it; a theme
+     overrides it inside its own frame. */
+  --pn-keyboard-width: 95vw;
+}

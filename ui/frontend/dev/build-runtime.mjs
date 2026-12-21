@@ -1,5 +1,5 @@
 /**
- * Builds the shared theme runtime into `public/theme-runtime/v2/`.
+ * Builds the shared theme runtime into `public/theme-runtime/v3/`.
  *
  * The output is a classic IIFE that assigns `window.PlaynuxTheme`: a sandboxed
  * theme frame has an opaque origin, so a module script would be a cross-origin

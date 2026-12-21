@@ -4,6 +4,7 @@ import (
 	"context"
 	"embed"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 
@@ -41,12 +42,18 @@ func main() {
 	if err != nil {
 		log.Fatalf("open Playnux database at %s: %v", dbPath, err)
 	}
+	builtinThemeAssets, err := fs.Sub(assets, "frontend/dist/theme-view/theme-playnite-dark")
+	if err != nil {
+		log.Fatalf("open embedded Playnux Dark package: %v", err)
+	}
+	core.SetBuiltinThemeAssets(builtinThemeAssets)
 	for _, failure := range pluginLoadFailures {
 		if failure.PluginID != "" {
 			core.RecordPluginFailure(failure.PluginID, failure.Name, failure.Err.Error())
 		}
 	}
 	markStartup("core and database")
+	core.SetGameplaySink(service)
 	host.SetCore(service, core)
 
 	programName := os.Getenv("PLAYNUX_RUN_DESKTOP_ID")
@@ -72,13 +79,14 @@ func main() {
 	})
 
 	markStartup("application created")
-	uiSettings, err := core.UISettings(context.Background())
-	if err != nil {
+	gpuAcceleration := coreapp.DefaultUISettings().GPUAcceleration
+	if preferences, err := core.GetPreferences(context.Background(), ""); err != nil {
 		log.Printf("read appearance preferences: %v", err)
-		uiSettings = coreapp.DefaultUISettings()
+	} else {
+		gpuAcceleration = preferences.Appearance.GPUAcceleration
 	}
 	gpuPolicy := application.WebviewGpuPolicyAlways
-	if !uiSettings.GPUAcceleration {
+	if !gpuAcceleration {
 		gpuPolicy = application.WebviewGpuPolicyNever
 	}
 

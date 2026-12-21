@@ -1,0 +1,23 @@
+@import "./styles/tokens/colors.css";
+@import "./styles/tokens/shape.css";
+@import "./styles/tokens/type.css";
+@import "./styles/elements/base.css";
+@import "./styles/elements/buttons.css";
+@import "./styles/elements/fields.css";
+@import "./styles/elements/badges.css";
+@import "./styles/elements/tabs.css";
+@import "./styles/elements/motion.css";
+@import "./styles/library/shell.css";
+@import "./styles/library/sidebar.css";
+@import "./styles/library/toolbar.css";
+@import "./styles/library/library.css";
+@import "./styles/library/details.css";
+@import "./styles/library/game-info.css";
+@import "./styles/library/grid.css";
+@import "./styles/library/cards.css";
+@import "./styles/library/drawer.css";
+.plugin-field { display:grid; grid-template-columns:max-content minmax(0,1fr); align-items:baseline; column-gap:10px; row-gap:3px; color:var(--text); font-size:.8125rem; }
+.plugin-field strong { color:var(--bright); font-weight:600; }
+.plugin-field span { overflow-wrap:anywhere; }
+.plugin-slot-fallback { display:grid; gap:8px; margin-top:14px; padding-top:12px; border-top:1px solid var(--border-soft); }
+.compatibility-cache-note { grid-column:1 / -1; color:var(--muted); font-size:var(--font-xs); }

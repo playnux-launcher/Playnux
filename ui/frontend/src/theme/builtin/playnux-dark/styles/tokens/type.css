@@ -1,0 +1,22 @@
+/* Typography. The text scale comes from Appearance and multiplies the root size,
+   so every rem value in the app follows the same setting. */
+:root {
+  --font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", monospace;
+  --font-size: .8125rem;
+  /* Shared text steps keep labels and metadata readable and consistent. */
+  --font-2xs: .625rem;
+  --font-xs: .6875rem;
+  --font-sm: .75rem;
+  --font-md: .8125rem;
+  font-size: calc(100% * var(--ui-text-scale, 1) * var(--ui-app-scale, 1.2));
+}
+
+/* Above a 1920-wide window the root grows with the screen, so a 4K display
+   shows the same proportions instead of the same pixels. Everything measured
+   in rem follows, and the desktop layout keeps its size up to 1920. */
+@media (min-width: 1921px) {
+  :root {
+    font-size: calc((1rem + (100vw - 1920px) * .0042) * var(--ui-text-scale, 1) * var(--ui-app-scale, 1.2));
+  }
+}

@@ -9,23 +9,26 @@
 import type { GameData, GameDataUpdate, GameLaunch, GameLaunchUpdate } from "../../../bindings/github.com/playnux/core/plugins/api/models.js";
 import { PLUGIN_PAGE_CHANNEL, type PluginPageContext, type PluginPageRequestMethod } from "../page-contract.js";
 import * as ui from "./ui.js";
+import { hideBrowserContextMenu } from "../../shared/browser-context-menu.js";
 
 const CHANNEL = PLUGIN_PAGE_CHANNEL;
+hideBrowserContextMenu();
 
 export interface PlaynuxPluginRuntime {
   context: PluginPageContext | null;
   language: string;
   translations: Record<string, string>;
   tokens: Record<string, string>;
+  /** App or OS preference requests reduced visual effects. */
+  reducedMotion: boolean;
   t(key: string, fallback?: string): string;
-  run(actionID: string, args?: unknown): Promise<unknown>;
+  run<T = unknown>(actionID: string, args?: unknown): Promise<T>;
   getGameData(gameID?: string): Promise<GameData>;
   addGameData(update: GameDataUpdate, gameID?: string): Promise<GameData>;
   getGameLaunch(gameID?: string): Promise<GameLaunch>;
   addGameLaunch(update: GameLaunchUpdate, gameID?: string): Promise<GameLaunch>;
   getPluginSettings(): Promise<PluginSettings>;
-  savePluginSettings(values: Record<string, string>): Promise<void>;
-  clearPluginSettings(): Promise<void>;
+  addPluginSettings(update: PluginSettingsUpdate): Promise<void>;
   pickGameExecutable(): Promise<string>;
   pickDirectory(): Promise<string>;
   /** Token-based SDK components; a plugin can ignore them and write its own DOM/CSS. */
@@ -40,20 +43,26 @@ export interface PluginSettings {
   saved?: Record<string, boolean>;
 }
 
+export interface PluginSettingsUpdate {
+  values?: Record<string, string>;
+  remove?: string[];
+}
+
 type Outgoing =
   | { type: "action"; actionID: string; args: unknown }
-  | { type: "request"; method: PluginPageRequestMethod; gameID?: string; update?: GameDataUpdate | GameLaunchUpdate; values?: Record<string, string> };
+  | { type: "request"; method: PluginPageRequestMethod; gameID?: string; update?: GameDataUpdate | GameLaunchUpdate | PluginSettingsUpdate };
 
 const runtime: PlaynuxPluginRuntime = {
   context: null,
   language: "en",
   translations: {},
   tokens: {},
+  reducedMotion: false,
   t(key, fallback) {
     return runtime.translations[key] ?? fallback ?? key;
   },
-  run(actionID, args = {}) {
-    return send({ type: "action", actionID, args });
+  run<T = unknown>(actionID: string, args: unknown = {}): Promise<T> {
+    return send({ type: "action", actionID, args }) as Promise<T>;
   },
   getGameData(gameID) {
     return send({ type: "request", method: "getGameData", gameID: gameID || runtime.context?.gameID || "" }) as Promise<GameData>;
@@ -70,11 +79,8 @@ const runtime: PlaynuxPluginRuntime = {
   getPluginSettings() {
     return send({ type: "request", method: "getPluginSettings" }) as Promise<PluginSettings>;
   },
-  savePluginSettings(values) {
-    return send({ type: "request", method: "savePluginSettings", values }) as Promise<void>;
-  },
-  clearPluginSettings() {
-    return send({ type: "request", method: "clearPluginSettings" }) as Promise<void>;
+  addPluginSettings(update) {
+    return send({ type: "request", method: "addPluginSettings", update }) as Promise<void>;
   },
   pickGameExecutable() {
     return send({ type: "request", method: "pickGameExecutable" }) as Promise<string>;
@@ -126,6 +132,9 @@ addEventListener("message", (event) => {
   runtime.language = typeof event.data.language === "string" ? event.data.language : "en";
   runtime.translations = event.data.translations ?? {};
   runtime.tokens = event.data.tokens ?? {};
+  runtime.reducedMotion = event.data.reducedMotion === true
+    || (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
+  document.documentElement.toggleAttribute("data-reduced-motion", runtime.reducedMotion);
   applyTokens(runtime.tokens);
   document.documentElement.lang = runtime.language;
   dispatchEvent(new CustomEvent("playnux-ready", { detail: event.data }));

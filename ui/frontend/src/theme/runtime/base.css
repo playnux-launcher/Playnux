@@ -15,9 +15,26 @@
     --pn-pad-options: #5c9ce6;
     --pn-pad-view: #e6c25c;
     --pn-accent: #66c0f4;
+    /* Effects contract: themes should use these tokens for optional motion and
+       decorative effects so the app can reduce them consistently. */
+    --pn-effects-enabled: 1;
     --pn-surface: rgba(16, 21, 26, 0.94);
     --pn-surface-raised: rgba(255, 255, 255, 0.08);
     --pn-surface-hover: rgba(255, 255, 255, 0.16);
+    /* Opaque equivalents used when reduced effects are active. Themes that
+       customize translucent surfaces should provide matching solid colors. */
+    --pn-surface-solid: #10151a;
+    --pn-surface-raised-solid: #23282d;
+    --pn-surface-hover-solid: #34393e;
+    --pn-overlay-solid: #04070a;
+    --pn-overlay-strong-solid: #04070a;
+    --pn-surface-input-solid: #0b0f13;
+    --pn-runtime-surface: var(--pn-surface);
+    --pn-runtime-surface-raised: var(--pn-surface-raised);
+    --pn-runtime-surface-hover: var(--pn-surface-hover);
+    --pn-runtime-overlay: rgba(4, 7, 10, 0.55);
+    --pn-runtime-overlay-strong: rgba(4, 7, 10, 0.78);
+    --pn-runtime-surface-input: rgba(0, 0, 0, 0.35);
     --pn-border: rgba(255, 255, 255, 0.12);
     --pn-text: #dfe3e6;
     --pn-text-muted: #8f9ba6;
@@ -108,7 +125,7 @@
     padding: 0.5714rem 0.8571rem;
     border: 0.0714rem solid var(--pn-border);
     border-radius: var(--pn-radius);
-    background: var(--pn-surface);
+    background: var(--pn-runtime-surface);
     color: var(--pn-text);
     font-size: 0.857rem;
     opacity: 0;
@@ -147,7 +164,7 @@
     padding: 0.3rem 0.2rem;
     border: 0.0714rem solid var(--pn-border);
     border-radius: var(--pn-radius);
-    background: var(--pn-surface-raised);
+    background: var(--pn-runtime-surface-raised);
     color: var(--pn-text);
     font-size: var(--pn-key-font-size);
     font-weight: 500;
@@ -155,7 +172,7 @@
   }
 
   .pn-key:hover {
-    background: var(--pn-surface-hover);
+    background: var(--pn-runtime-surface-hover);
   }
 
   .pn-key:focus,
@@ -234,7 +251,7 @@
     display: grid;
     place-items: center;
     padding: 2rem;
-    background: rgba(4, 7, 10, 0.55);
+    background: var(--pn-runtime-overlay);
     opacity: 0;
     pointer-events: none;
     transition: opacity var(--pn-motion) ease;
@@ -252,7 +269,7 @@
     padding: 1rem;
     border: 0.0714rem solid var(--pn-border);
     border-radius: calc(var(--pn-radius) * 1.6);
-    background: var(--pn-surface);
+    background: var(--pn-runtime-surface);
     color: var(--pn-text);
   }
 
@@ -294,7 +311,7 @@
 
   .pn-settings-row:hover,
   .pn-settings-row:focus-visible {
-    background: var(--pn-surface-hover);
+    background: var(--pn-runtime-surface-hover);
   }
 
   .pn-settings-row.selected {
@@ -345,7 +362,7 @@
     height: 1.25rem;
     padding: 0.15rem;
     border-radius: 999px;
-    background: var(--pn-surface-hover);
+    background: var(--pn-runtime-surface-hover);
     flex: none;
     transition: background var(--pn-motion) ease;
   }
@@ -379,7 +396,7 @@
     display: grid;
     place-items: end center;
     padding: 1.5rem 1.5rem 0;
-    background: rgba(4, 7, 10, 0.78);
+    background: var(--pn-runtime-overlay-strong);
   }
 
   .pn-search[hidden] {
@@ -397,7 +414,7 @@
     padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
     border: 0.0714rem solid var(--pn-border);
     border-radius: calc(var(--pn-radius) * 1.6) calc(var(--pn-radius) * 1.6) 0 0;
-    background: var(--pn-surface);
+    background: var(--pn-runtime-surface);
     color: var(--pn-text);
   }
 
@@ -406,7 +423,7 @@
     padding: 0.55rem 0.75rem;
     border: 0.0714rem solid var(--pn-border);
     border-radius: var(--pn-radius);
-    background: rgba(0, 0, 0, 0.35);
+    background: var(--pn-runtime-surface-input);
     color: var(--pn-text);
     font: inherit;
   }
@@ -417,7 +434,57 @@
     border-color: var(--pn-accent);
   }
 
+  /* User setting and OS accessibility preference share the same policy.
+     Keep focus/selection feedback, but remove expensive visual decoration. */
+  :root[data-reduced-effects] {
+    --pn-effects-enabled: 0;
+    --pn-motion: 0ms;
+    --pn-runtime-surface: var(--pn-surface-solid, #10151a);
+    --pn-runtime-surface-raised: var(--pn-surface-raised-solid, #23282d);
+    --pn-runtime-surface-hover: var(--pn-surface-hover-solid, #34393e);
+    --pn-runtime-overlay: var(--pn-overlay-solid, #04070a);
+    --pn-runtime-overlay-strong: var(--pn-overlay-strong-solid, #04070a);
+    --pn-runtime-surface-input: var(--pn-surface-input-solid, #0b0f13);
+  }
+
+  :root[data-reduced-effects] *,
+  :root[data-reduced-effects] *::before,
+  :root[data-reduced-effects] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    filter: none !important;
+    box-shadow: none !important;
+  }
+
   @media (prefers-reduced-motion: reduce) {
+    :root {
+      --pn-effects-enabled: 0;
+      --pn-motion: 0ms;
+      --pn-runtime-surface: var(--pn-surface-solid, #10151a);
+      --pn-runtime-surface-raised: var(--pn-surface-raised-solid, #23282d);
+      --pn-runtime-surface-hover: var(--pn-surface-hover-solid, #34393e);
+      --pn-runtime-overlay: var(--pn-overlay-solid, #04070a);
+      --pn-runtime-overlay-strong: var(--pn-overlay-strong-solid, #04070a);
+      --pn-runtime-surface-input: var(--pn-surface-input-solid, #0b0f13);
+    }
+
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+      transition-duration: 0.01ms !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      filter: none !important;
+      box-shadow: none !important;
+    }
+
     .pn-settings,
     .pn-toast,
     .pn-switch,

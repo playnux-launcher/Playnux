@@ -132,3 +132,40 @@ html[data-deep-sleep] .sleep-overlay { opacity: 1; visibility: visible; }
   animation: pulse 2s infinite;
 }
 html[data-deep-sleep] .workspace { visibility: hidden; }
+/* Local app discovery inside the Add game dialog. */
+.manual-discovery {
+  display: grid;
+  gap: var(--space-2, .5rem);
+  margin-block: .75rem 1rem;
+}
+
+.manual-scan-results {
+  display: grid;
+  gap: .5rem;
+  padding: .65rem;
+  border: 1px solid var(--system-border);
+  border-radius: .5rem;
+  background: var(--system-surface);
+}
+
+.manual-scan-list {
+  display: grid;
+  gap: .35rem;
+  max-height: 12rem;
+  overflow: auto;
+}
+
+.manual-scan-row {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  min-width: 0;
+  padding: .45rem;
+  border-radius: .35rem;
+}
+
+.manual-scan-row:hover { background: var(--system-surface-soft); }
+.manual-scan-row input { flex: 0 0 auto; }
+.manual-scan-copy { display: grid; gap: .15rem; min-width: 0; }
+.manual-scan-copy strong { overflow-wrap: anywhere; }
+.manual-scan-copy small { color: var(--system-muted); overflow-wrap: anywhere; }

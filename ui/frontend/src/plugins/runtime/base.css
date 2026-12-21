@@ -68,7 +68,13 @@
   --pnx-button-font-size: var(--button-font-size, 0.78rem);
   --pnx-control-disabled-opacity: 0.5;
   --pnx-focus-ring: 0 0 0 2px var(--pnx-color-focus);
+  --pnx-effects-enabled: 1;
   --pnx-transition-fast: 0.12s ease;
+}
+
+:root[data-reduced-motion] {
+  --pnx-effects-enabled: 0;
+  --pnx-transition-fast: 0ms;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -102,6 +108,52 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 button:disabled, input:disabled, select:disabled, textarea:disabled {
   opacity: var(--pnx-control-disabled-opacity); cursor: not-allowed;
+}
+
+/* This is a visual-effects policy, not an input/focus reset. Preserve a clear
+   outline so controller and keyboard users can still see the active control. */
+:root[data-reduced-motion] *,
+:root[data-reduced-motion] *::before,
+:root[data-reduced-motion] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
+  transition-duration: 0.01ms !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  filter: none !important;
+  box-shadow: none !important;
+}
+
+:root[data-reduced-motion] :focus-visible,
+:root[data-reduced-motion] button:focus {
+  outline: 2px solid var(--pnx-color-focus) !important;
+  outline-offset: 2px !important;
+  box-shadow: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --pnx-effects-enabled: 0;
+    --pnx-transition-fast: 0ms;
+  }
+
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    filter: none !important;
+    box-shadow: none !important;
+  }
+
+  :focus-visible, button:focus {
+    outline: 2px solid var(--pnx-color-focus) !important;
+    outline-offset: 2px !important;
+    box-shadow: none !important;
+  }
 }
 input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea {
   width: 100%; min-height: var(--control-height, var(--pnx-control-height));

@@ -1,13 +1,35 @@
 import { Browser } from "@wailsio/runtime";
 import * as Host from "../../../bindings/github.com/playnux/ui/host/host.js";
 import type { Game } from "../../../bindings/github.com/playnux/core/game/models.js";
-import type { WebImage } from "../../../bindings/github.com/playnux/core/artwork/models.js";
 import type { ArtworkField } from "../../library/game-information";
 import { language, t } from "../../i18n";
 import { byId } from "../../components/ui";
 import { pickOne } from "../../components/pick-one";
 import { sourceLabel } from "../../shared/format";
+import { gameFromData } from "../../shared/game-data";
+import { run } from "../../plugins/actions";
 import type { PropertiesTab } from "./dirty-state";
+
+/** Shape returned by the artwork search plugin action. */
+interface WebImage {
+  url: string;
+  thumbnail: string;
+  width: number;
+  height: number;
+}
+
+async function findArtworkAction(type: string, preferredPlugin: string): Promise<string | null> {
+  try {
+    const plugins = await Host.GetPlugins("");
+    const candidates = (plugins ?? []).filter((plugin) => plugin.kind !== "theme" && plugin.enabled !== false && plugin.loaded !== false);
+    const preferred = candidates.find((plugin) => plugin.id === preferredPlugin);
+    const owner = preferred ?? candidates.find((plugin) => (plugin.actions ?? []).some((action) => action.type === type));
+    if (preferred && !(preferred.actions ?? []).some((action) => action.type === type)) return null;
+    return (owner?.actions ?? []).find((action) => action.type === type)?.id ?? null;
+  } catch {
+    return null;
+  }
+}
 
 export interface ArtworkControllerOptions {
   getGame: () => Game | null;
@@ -143,9 +165,11 @@ export function createArtworkController(options: ArtworkControllerOptions): Artw
     try {
       if (provider === "steamgriddb") {
         const gameField = field === "icon" ? "icon" : `${field}_image`;
-        await Host.PickPluginArtwork("steamgriddb", target.id, gameField, query);
+        const actionID = await findArtworkAction("pick_artwork", "steamgriddb");
+        if (!actionID) throw new Error(t("No plugin provides artwork search."));
+        await run(actionID, { game_id: target.id, field: gameField, query });
         if (!isCurrentSession(target, generation)) return;
-        const updated = await Host.GetGame(target.id);
+        const updated = gameFromData(await Host.GetGameData(target.id), target);
         if (updated && isCurrentSession(target, generation)) {
           options.onGameUpdated(updated);
           renderCurrent();
@@ -154,7 +178,9 @@ export function createArtworkController(options: ArtworkControllerOptions): Artw
         }
         return;
       }
-      const results = await Host.SearchGoogleImages(query, field === "logo") ?? [];
+      const searchAction = await findArtworkAction("search_images", "igdb");
+      if (!searchAction) throw new Error(t("No plugin provides image search."));
+      const results = (await run<WebImage[]>(searchAction, { query, transparent: field === "logo" })) ?? [];
       if (request !== searchGeneration || !isCurrentSession(target, generation)) return;
       if (results.length > 0) {
         const selected = await pickOne("img", results.map((image, index) => ({
@@ -200,21 +226,20 @@ export function createArtworkController(options: ArtworkControllerOptions): Artw
     options.setBusy(true);
     status.textContent = t("Applying image…");
     try {
-      if (remote) {
-        await Host.ImportGameArtwork(target.id, coreField, remote.image.url);
-      } else if (url) {
-        await Host.ImportGameArtwork(target.id, coreField, url);
-      } else if (file) {
-        const encoded = await new Promise<string>((resolve, reject) => {
+      let source = remote?.image.url ?? url;
+      if (!source && file) {
+        source = await new Promise<string>((resolve, reject) => {
           const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result).split(",", 2)[1] ?? "");
+          reader.onload = () => resolve(String(reader.result));
           reader.onerror = () => reject(reader.error);
           reader.readAsDataURL(file);
         });
-        if (generation !== sessionGeneration || !options.isCurrent(target)) return;
-        await Host.SaveGameArtwork(target.id, coreField, encoded);
       }
-      const updated = await Host.GetGame(target.id);
+      if (!source || generation !== sessionGeneration || !options.isCurrent(target)) return;
+      const path = await Host.DownloadArtwork(source);
+      if (!path || generation !== sessionGeneration || !options.isCurrent(target)) return;
+      await Host.AddGameData(target.id, { game: { [coreField]: path } });
+      const updated = gameFromData(await Host.GetGameData(target.id), target);
       if (!updated || !isCurrentSession(target, generation)) return;
       options.onGameUpdated(updated);
       renderCurrent();
@@ -238,7 +263,19 @@ export function createArtworkController(options: ArtworkControllerOptions): Artw
     options.setBusy(true);
     variantButton.disabled = true;
     status.textContent = t("Applying artwork from the selected source…");
-    void Host.CopyGameArtwork(target.id, sourceID).then((updated) => {
+    void (async () => {
+      if (sourceID !== target.id) {
+        const sourceData = await Host.GetGameData(sourceID);
+        const sourceGame = (sourceData?.game ?? {}) as Record<string, unknown>;
+        const fields: Record<string, string> = {};
+        for (const key of ["icon", "cover_image", "background_image", "logo_image"]) {
+          const value = sourceGame[key];
+          if (typeof value === "string" && value.trim()) fields[key] = value;
+        }
+        if (Object.keys(fields).length > 0) await Host.AddGameData(target.id, { game: fields });
+      }
+      return gameFromData(await Host.GetGameData(target.id), target);
+    })().then((updated) => {
       if (!updated || !isCurrentSession(target, generation)) return;
       options.onGameUpdated(updated);
       renderCurrent();
