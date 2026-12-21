@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.4.0-alpha — Alpha
+
+### Core architecture and APIs
+
+- Consolidate the System UI boundary: generic plugin lifecycle/settings/actions,
+  Core-side metadata sync/status, artwork download/optimization helpers, unified
+  file picker, and separated runtime lifecycle hooks that stay out of bindings.
+- Add generic action types for store/local/emulation/artwork operations and keep
+  declared plugin actions as the only execution path; preserve `apiVersion` 3
+  and add plugin API minor version 1 (`apiMinorVersion`).
+- Compile Local games and Emulation as built-in plugins with manifests, actions
+  and HTML pages, and migrate themes (default, Steam-like, SDK examples) to
+  `getGames` queries with `gamesUpdated`/`libraryChanged` instead of a full
+  library snapshot.
+- Rename plugin action dispatch to `Run` in the public API and plugin pages.
+
+### Themes and interface
+
+- Close the Theme API at bridge and runtime version 3 (`/theme-runtime/v3/`),
+  with Core `getGames` queries, optimized artwork, preferences, plugin actions,
+  and incremental `gamesUpdated`/`libraryChanged` updates instead of a full
+  library snapshot.
+- Run Playnux Dark as a built-in HTML theme package through the same sandboxed
+  frame and Theme API as installed themes; remove the duplicate native library
+  and Big Picture renderer and show the System recovery panel when a theme
+  fails.
+- Apply the Reduce visual effects preference and the OS reduced-motion setting
+  through `reducedEffects`/`data-reduced-effects` and shared solid tokens.
+- Page the Steam-like Grid and Big Picture through Core queries and expose the
+  shared runtime helpers, tokens, and reduced-effects contract in the SDK docs.
+
 ## 0.3.0 — Alpha
 
 ### Core architecture and APIs
