@@ -10,8 +10,8 @@ info:
   productIdentifier: "io.github.ywtoo.playnux"
   description: "Unified game library for Linux"
   copyright: "Playnux Contributors"
-  comments: "Alpha 0.4.1"
-  version: "0.4.1"
+  comments: "Alpha 0.4.2"
+  version: "0.4.2"
   # cfBundleIconName: "appicon" # The macOS icon name in Assets.car icon bundles (optional)
   #                               # Should match the name of your .icon file without the extension
   #                               # If not set and Assets.car exists, defaults to "appicon"

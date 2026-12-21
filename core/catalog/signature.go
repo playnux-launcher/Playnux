@@ -19,15 +19,15 @@ const SignatureFormat = "playnux-package-v1"
 const InstalledSignatureFormat = "playnux-installed-v2"
 const maxInstalledArtifactSize = 128 << 20
 
-// OfficialKeyID is the public key used by the current official release key.
-// Rotation: generate a new key, add it to officialPublicKeys with a new ID,
-// sign new catalog entries with that ID, and keep old keys while old entries exist.
-const OfficialKeyID = "official-2026"
+// OfficialKeyID is the public key used for new official release signatures.
+// Keep prior public keys here while catalog entries signed by them remain live.
+const OfficialKeyID = "official-2026-2"
 
 // officialPublicKeys embeds only public keys. The private release key lives
 // outside the repository (CI secret / offline storage).
 var officialPublicKeys = map[string]ed25519.PublicKey{
-	OfficialKeyID: mustDecodePublicKey("EDfpLq1uKfGZsXDpm1s6LKpIYy8B7G/3JBSleEEGA2k="),
+	"official-2026": mustDecodePublicKey("EDfpLq1uKfGZsXDpm1s6LKpIYy8B7G/3JBSleEEGA2k="),
+	OfficialKeyID:    mustDecodePublicKey("gtLCMbUc6816+NtnXeK0znQgHkhScDQCBu2eBTHPyYQ="),
 }
 
 func mustDecodePublicKey(value string) ed25519.PublicKey {

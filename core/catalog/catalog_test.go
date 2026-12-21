@@ -192,6 +192,18 @@ func TestSignatureCoversIdentityVersionAndHash(t *testing.T) {
 	}
 }
 
+func TestOfficialKeyRotationKeepsPreviousCatalogKey(t *testing.T) {
+	if OfficialKeyID != "official-2026-2" {
+		t.Fatalf("current official key ID = %q, want official-2026-2", OfficialKeyID)
+	}
+	for _, keyID := range []string{"official-2026", OfficialKeyID} {
+		key, ok := officialPublicKeys[keyID]
+		if !ok || len(key) != ed25519.PublicKeySize {
+			t.Fatalf("trusted public key %q is missing or invalid", keyID)
+		}
+	}
+}
+
 func TestVerifyRejectsTamperedArtifact(t *testing.T) {
 	privateKey, publicKey := testSigningKey()
 	keys := map[string]ed25519.PublicKey{"test-key": publicKey}
