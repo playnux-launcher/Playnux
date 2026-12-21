@@ -88,4 +88,3 @@ export function stopBigPicture(): void {
     previousAppScale = null;
   }
 }
-
