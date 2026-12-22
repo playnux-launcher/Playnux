@@ -198,9 +198,17 @@ export function createBigPicture(options: BigPictureOptions): BigPictureControll
    *  the selected game when it is still visible. */
   async function refreshList(keepID = ""): Promise<void> {
     const sequence = ++loadSequence;
+    const keepGame = keepID ? games.find((game) => game.id === keepID) : undefined;
     try {
-      const nextGames = await options.loadGames(queryForView());
+      let nextGames = await options.loadGames(queryForView());
       if (sequence !== loadSequence) return;
+      // Returning from Installed/Favorites to the home shelf must keep the
+      // game the player chose, even when it is outside the ten most recent.
+      // Keep the shelf at ten items by pinning that game and retaining the
+      // newest nine recent entries for this selection.
+      if (viewMode === "recent" && keepID && !nextGames.some((game) => game.id === keepID)) {
+        if (keepGame) nextGames = [keepGame, ...nextGames.filter((game) => game.id !== keepID)].slice(0, 10);
+      }
       games = nextGames;
       renderLoadedList(keepID);
     } catch (error) {
@@ -277,7 +285,7 @@ export function createBigPicture(options: BigPictureOptions): BigPictureControll
     setView(views[next][0], views[next][1]);
   }
 
-  function setView(next: "recent" | "grid", nextFilter: BigPictureFilter = "all"): void {
+  function setView(next: "recent" | "grid", nextFilter: BigPictureFilter = "all", focusPlay = false): void {
     viewMode = next;
     filter = nextFilter;
     // Changing tabs starts a clean list; the search text belongs to the
@@ -294,6 +302,7 @@ export function createBigPicture(options: BigPictureOptions): BigPictureControll
     const keepID = selected()?.id ?? "";
     void refreshList(keepID).then(() => {
       if (!active || options.useExternalView?.()) return;
+      if (focusPlay && next === "recent" && focusActions()) return;
       if (next === "grid") (currentItems()[index] ?? gridCards).focus({ preventScroll: true });
       else currentItems()[index]?.focus({ preventScroll: true });
     });
@@ -391,8 +400,7 @@ export function createBigPicture(options: BigPictureOptions): BigPictureControll
     searchInput.value = "";
     query = "";
     // The chosen card is still the selected one, so the view swap keeps it.
-    setView("recent");
-    focusActions();
+    setView("recent", "all", true);
   }
 
   function moveCaret(step: number): void {
@@ -704,8 +712,7 @@ export function createBigPicture(options: BigPictureOptions): BigPictureControll
       if (action === "accept") {
         // A card opens the game page, the way the Steam client does; the Play
         // button on that page is what starts the game.
-        setView("recent");
-        focusActions();
+        setView("recent", "all", true);
         return;
       }
       if (action === "up" && (index < gridColumns(gridCards) || focused === gridCards)) {

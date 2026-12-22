@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.5-alpha — Alpha
+
+### Big Picture selection
+
+- Keep a game selected from Installed or Favorites when returning to the home
+  shelf, even when it is outside the ten most recently played games.
+- Focus Play after confirming a game so it can be launched immediately.
+
 ## 0.4.4-alpha — Alpha
 
 ### Plugin stability and context menus
