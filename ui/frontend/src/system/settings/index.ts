@@ -66,6 +66,7 @@ export function setupSettings(options: Options) {
   const railRoot = byId("settings-rail");
   const installedList = byId("plugin-installed");
   const installedStatus = byId("plugin-installed-status");
+  const updateAllPlugins = byId<HTMLButtonElement>("plugin-installed-update-all");
   const installedProgress = byId("plugin-installed-progress");
   const policyForm = byId<HTMLFormElement>("metadata-policy");
   const sourceList = byId("metadata-sources");
@@ -113,6 +114,7 @@ export function setupSettings(options: Options) {
     catalogQueue,
     installedList,
     installedStatus,
+    updateAllButton: updateAllPlugins,
     installFileButton: catalogInstallFile,
     currentPanel: () => currentPanel,
     navigationState: () => navigationState(),

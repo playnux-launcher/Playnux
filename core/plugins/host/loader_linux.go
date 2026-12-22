@@ -18,6 +18,14 @@ import (
 // LoadDir opens the installed plugin .so files. A plugin may sit loose in the
 // folder or inside a subfolder with plugin.so (the catalog package layout).
 func LoadDir(dir string, filesystem pluginapi.FileSystem) ([]LoadedPlugin, []LoadFailure) {
+	return LoadDirExcluding(dir, filesystem, nil)
+}
+
+// LoadDirExcluding skips packages whose installed manifest ID is owned by the
+// host before plugin.Open. This is needed when a built-in replaces an older
+// external package with the same ID: opening the stale Go plugin can fail
+// before the caller has a chance to inspect its manifest.
+func LoadDirExcluding(dir string, filesystem pluginapi.FileSystem, excluded map[string]struct{}) ([]LoadedPlugin, []LoadFailure) {
 	paths, err := pluginPaths(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -29,6 +37,13 @@ func LoadDir(dir string, filesystem pluginapi.FileSystem) ([]LoadedPlugin, []Loa
 	failures := make([]LoadFailure, 0)
 	seen := make(map[string]bool, len(paths))
 	for _, path := range paths {
+		id := pluginIDFromPath(path)
+		if manifest, err := ReadInstalledManifest(manifestPathForPlugin(path)); err == nil {
+			id = manifest.ID
+		}
+		if _, skip := excluded[id]; skip {
+			continue
+		}
 		item, err := loadPlugin(path, filesystem)
 		if err != nil {
 			failure := LoadFailure{Path: path, PluginID: pluginIDFromPath(path), Name: pluginIDFromPath(path), Err: err}
@@ -38,7 +53,7 @@ func LoadDir(dir string, filesystem pluginapi.FileSystem) ([]LoadedPlugin, []Loa
 			failures = append(failures, failure)
 			continue
 		}
-		id := item.Plugin.Manifest().ID
+		id = item.Plugin.Manifest().ID
 		if seen[id] {
 			failures = append(failures, LoadFailure{Path: path, Err: fmt.Errorf("duplicate plugin %q", id)})
 			continue

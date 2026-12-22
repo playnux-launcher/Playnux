@@ -147,6 +147,7 @@
   "Themes": "Temas",
   "Miscellaneous": "Diversos",
   "Update to {0}": "Atualizar para {0}",
+  "Update all ({0})": "Atualizar todos ({0})",
   "Installing {0}…": "Instalando {0}…",
   "Installed {0}.": "Plugin {0} instalado.",
   "Remove {0}? It stops loading after Playnux restarts.": "Remover {0}? Ele deixa de carregar após reiniciar o Playnux.",

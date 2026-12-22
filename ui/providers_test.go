@@ -22,7 +22,14 @@ func TestBuiltinProvidersAndExternalIDs(t *testing.T) {
 	if !ids["linux"] || !ids["emulation"] {
 		t.Fatalf("builtin provider ids = %v", ids)
 	}
-	if !builtinPluginID("linux") || !builtinPluginID("emulation") || builtinPluginID("steam") {
-		t.Fatal("builtinPluginID should ignore only compiled-in plugins")
+	builtins := builtinPluginIDs()
+	if _, ok := builtins["linux"]; !ok {
+		t.Fatal("local games provider should be excluded from external plugin loading")
+	}
+	if _, ok := builtins["emulation"]; !ok {
+		t.Fatal("emulation provider should be excluded from external plugin loading")
+	}
+	if _, ok := builtins["steam"]; ok {
+		t.Fatal("external Steam plugin should not be excluded")
 	}
 }
