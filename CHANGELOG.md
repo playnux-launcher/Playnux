@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.3-alpha — Alpha
+
+### Plugin updates
+
+- Add an **Update all** action for installed catalog plugins with compatible
+  updates, using the existing sequential install queue and per-plugin progress.
+- Skip external packages whose IDs are provided by built-in sources before
+  opening their Go binaries. This prevents stale Local/Emulation packages from
+  producing ABI errors after those integrations moved into Playnux.
+
 ## 0.4.2-alpha — Alpha
 
 ### Catalog signing key

@@ -13,3 +13,8 @@ import (
 func LoadDir(string, pluginapi.FileSystem) ([]LoadedPlugin, []LoadFailure) {
 	return nil, []LoadFailure{{Err: errors.New("external plugins are only supported on Linux")}}
 }
+
+// LoadDirExcluding mirrors LoadDir on unsupported platforms.
+func LoadDirExcluding(string, pluginapi.FileSystem, map[string]struct{}) ([]LoadedPlugin, []LoadFailure) {
+	return nil, []LoadFailure{{Err: errors.New("external plugins are only supported on Linux")}}
+}

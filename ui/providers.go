@@ -17,8 +17,12 @@ func defaultProviders() []store.StoreProvider {
 	return []store.StoreProvider{local.NewProvider(), builtinemulation.NewProvider()}
 }
 
-func builtinPluginID(id string) bool {
-	return id == "linux" || id == "emulation"
+func builtinPluginIDs() map[string]struct{} {
+	ids := make(map[string]struct{})
+	for _, provider := range defaultProviders() {
+		ids[provider.ID()] = struct{}{}
+	}
+	return ids
 }
 
 // loadExternalPlugins opens the installed .so files and separates the ones that
@@ -29,17 +33,13 @@ func loadExternalPlugins() ([]store.StoreProvider, []pluginapi.Plugin, []pluginh
 		log.Printf("resolve plugins folder: %v", err)
 		return nil, nil, []pluginhost.LoadFailure{{Path: dir, Name: "Plugin directory", Err: err}}
 	}
-	loaded, failures := pluginhost.LoadDir(dir, pluginhost.NewFileSystem())
+	loaded, failures := pluginhost.LoadDirExcluding(dir, pluginhost.NewFileSystem(), builtinPluginIDs())
 	for _, failure := range failures {
 		log.Printf("plugin %s skipped: %v", failure.Path, failure.Err)
 	}
 	providers := make([]store.StoreProvider, 0, len(loaded))
 	plugins := make([]pluginapi.Plugin, 0, len(loaded))
 	for _, item := range loaded {
-		if builtinPluginID(item.Plugin.Manifest().ID) {
-			log.Printf("external plugin %s ignored: built into Playnux", item.Plugin.Manifest().ID)
-			continue
-		}
 		plugins = append(plugins, item.Plugin)
 		if item.Provider != nil {
 			providers = append(providers, item.Provider)

@@ -11,6 +11,7 @@ export interface PluginCatalogControllerOptions {
   catalogQueue: HTMLOListElement;
   installedList: HTMLElement;
   installedStatus: HTMLElement;
+  updateAllButton: HTMLButtonElement;
   installFileButton: HTMLButtonElement;
   currentPanel: () => string;
   navigationState: () => NavigationState;
@@ -36,7 +37,7 @@ export interface PluginCatalogController {
 
 /** Owns catalog state and plugin install/update/remove orchestration. */
 export function createPluginCatalogController(options: PluginCatalogControllerOptions): PluginCatalogController {
-  const { catalogList, catalogStatus, catalogQueue, installedList, installedStatus } = options;
+  const { catalogList, catalogStatus, catalogQueue, installedList, installedStatus, updateAllButton } = options;
   let catalogItems: CatalogItem[] = [];
   let catalogMessage = "";
   let catalogLoaded = false;
@@ -219,6 +220,18 @@ export function createPluginCatalogController(options: PluginCatalogControllerOp
       installed.queueState = state;
       updateInstalledPluginItem(installedList, installed, actions);
     }
+    renderUpdateAllButton();
+  }
+
+  function availableUpdates(): CatalogItem[] {
+    return catalogItems.filter((item) => item.installed && item.update_available && !item.incompatible);
+  }
+
+  function renderUpdateAllButton(): void {
+    const count = availableUpdates().length;
+    updateAllButton.hidden = count === 0;
+    updateAllButton.disabled = drainingInstallQueue;
+    updateAllButton.textContent = t("Update all ({0})", String(count));
   }
 
   function renderInstalled(): void {
@@ -232,7 +245,13 @@ export function createPluginCatalogController(options: PluginCatalogControllerOp
     installedStatus.textContent = plugins.some((plugin) => !plugin.loaded)
       ? t("Plugins marked “Restart to load” are installed; their code starts with the next Playnux launch.")
       : "";
+    renderUpdateAllButton();
   }
+
+  updateAllButton.addEventListener("click", () => {
+    const updates = availableUpdates();
+    for (const item of updates) installPlugin(item);
+  });
 
   async function refresh(): Promise<void> {
     const scroller = catalogScroller();
@@ -353,6 +372,7 @@ export function createPluginCatalogController(options: PluginCatalogControllerOp
       }
     } finally {
       drainingInstallQueue = false;
+      renderUpdateAllButton();
       if (!installQueue.length) {
         feedback.textContent = t("Install queue complete.");
         preservedCatalogScroll = null;
