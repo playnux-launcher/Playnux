@@ -46,17 +46,17 @@ Download the package for your system from [GitHub Releases](https://github.com/p
 
 ```sh
 # Fedora, Nobara, and other DNF-based distributions
-sudo dnf install ./playnux-0.4.3-alpha-linux-amd64.rpm
+sudo dnf install ./playnux-0.4.4-alpha-linux-amd64.rpm
 
 # Debian and Ubuntu systems with WebKitGTK 4.1
-sudo apt install ./playnux-0.4.3-alpha-linux-amd64.deb
+sudo apt install ./playnux-0.4.4-alpha-linux-amd64.deb
 ```
 
 To install as your user, use the binary archive. It needs the GTK3, WebKitGTK 4.1, and X11 runtime libraries.
 
 ```sh
-tar -xzf playnux-0.4.3-alpha-linux-amd64.tar.gz
-cd playnux-0.4.3-alpha-linux-amd64
+tar -xzf playnux-0.4.4-alpha-linux-amd64.tar.gz
+cd playnux-0.4.4-alpha-linux-amd64
 sh install.sh
 ```
 
