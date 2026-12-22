@@ -62,7 +62,6 @@
 .details-list { flex: 1; min-height: 0; overflow-y: auto; padding: .3rem 0 1rem; }
 
 .details-row {
-  --custom-contextmenu: playnux-game;
   display: flex;
   align-items: center;
   gap: .6rem;
@@ -139,28 +138,6 @@
 .details-row-item:focus-within .details-row-more { opacity: 1; }
 @media (hover: none) { .details-row-more { opacity: 1; } }
 .details-row-more:hover, .details-row-more:focus-visible { color: var(--bright); background: var(--control-bg-hover); }
-.library-row-menu {
-  position: fixed;
-  inset: auto;
-  margin: 0;
-  min-width: 10rem;
-  padding: .25rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--panel-strong);
-  color: var(--text);
-  box-shadow: var(--shadow);
-}
-.library-row-menu button {
-  display: block;
-  width: 100%;
-  padding: .42rem .55rem;
-  border: 0;
-  border-radius: var(--control-radius);
-  background: transparent;
-  text-align: left;
-}
-.library-row-menu button:hover, .library-row-menu button:focus-visible { background: var(--panel-soft); }
 
 /* The compact list leaves the metadata in the detail panel. */
 .details-row { gap: .5rem; min-height: 1.85rem; padding-block: .19rem; }

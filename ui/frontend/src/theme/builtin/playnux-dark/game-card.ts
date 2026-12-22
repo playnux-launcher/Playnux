@@ -202,13 +202,11 @@ export class PlaynuxGameCardElement extends HTMLElement {
     if (!game) {
       this.frame.hidden = true;
       delete this.frame.dataset.gameId;
-      this.frame.style.removeProperty("--custom-contextmenu-data");
       return;
     }
     this.frame.hidden = false;
     this.frame.classList.toggle("is-uninstalled", !game.is_installed);
     this.frame.dataset.gameId = game.id;
-    this.frame.style.setProperty("--custom-contextmenu-data", game.id);
     this.heading.textContent = game.name;
     this.source.textContent = sourceLabel(game);
     const installed = game.is_installed ? t("Installed") : t("Not installed");

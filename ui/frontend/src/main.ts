@@ -3,7 +3,7 @@ import { Events, Window } from "@wailsio/runtime";
 import * as HostService from "../bindings/github.com/playnux/ui/host/host.js";
 import type { Game } from "../bindings/github.com/playnux/core/game/models.js";
 import type { Manifest } from "../bindings/github.com/playnux/core/plugins/api/models.js";
-import type { Preferences } from "../bindings/github.com/playnux/core/api/system/models.js";
+import type { PluginInfo, Preferences } from "../bindings/github.com/playnux/core/api/system/models.js";
 import { byId } from "./components/ui";
 import { hideBrowserContextMenu } from "./shared/browser-context-menu";
 import { pickOne, type PickMode, type PickOption } from "./components/pick-one";
@@ -182,6 +182,86 @@ const manualAdd = createManualAdd({
   },
 });
 
+let systemGameMenuSequence = 0;
+
+function closeSystemGameMenu(): void {
+  systemGameMenuSequence++;
+  const menu = byId<HTMLElement>("system-game-menu");
+  if (menu.matches(":popover-open")) menu.hidePopover();
+}
+
+/** Opens the single System-owned game menu; themes send only the game and point. */
+async function openSystemGameMenu(game: Game, x: number, y: number): Promise<void> {
+  const menu = byId<HTMLElement>("system-game-menu");
+  const sequence = ++systemGameMenuSequence;
+  const existing = menu.matches(":popover-open");
+  if (existing) menu.hidePopover();
+  let infos: PluginInfo[] = [];
+  try {
+    infos = (await HostService.GetPlugins("")) ?? [];
+  } catch {
+    infos = [];
+  }
+  if (sequence !== systemGameMenuSequence) return;
+  menu.replaceChildren();
+  const add = (label: string, action: () => void | Promise<void>): HTMLButtonElement => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("role", "menuitem");
+    button.textContent = label;
+    button.addEventListener("click", () => {
+      closeSystemGameMenu();
+      void Promise.resolve(action()).catch((error) => showToast(messageOf(error), true));
+    });
+    menu.append(button);
+    return button;
+  };
+  const separator = (): void => {
+    const line = document.createElement("div");
+    line.className = "menu-separator";
+    line.setAttribute("role", "separator");
+    menu.append(line);
+  };
+  menu.setAttribute("aria-label", t("Game actions"));
+  const caps = themeCapabilities(game);
+  if (caps.launch) add(t("Play"), () => launchGame(game, bigPicture.isOpen() ? "big" : "details"));
+  else if (!game.is_installed && caps.install) add(t("Install"), () => installGame(game));
+  add(t("Properties"), () => properties.open(game, "general"));
+  add(t("Launch options…"), () => properties.open(game, "launch"));
+  add(t("Edit cover…"), () => properties.open(game, "artwork"));
+  add(t("Edit icon…"), () => properties.open(game, "artwork"));
+  add(t("Download metadata…"), () => settingsDialog.openMetadata(game));
+  add(t("Hide from library"), async () => {
+    await HostService.AddGameData(game.id, { game: { hidden: true } });
+    await refreshLibrarySnapshot();
+  });
+  const items = projectThemeGameActions(infos, language);
+  if (items.length) separator();
+  for (const item of items) {
+    add(item.label, async () => {
+      if (item.screenId) {
+        const manifest = authorizeThemeGamePage(infos, item.pluginId, item.screenId);
+        if (!manifest) throw new Error(t("This plugin action is unavailable."));
+        await openPluginPage(manifest as unknown as Manifest, item.screenId, game);
+        return;
+      }
+      if (item.actionId) {
+        await HostService.Run(item.actionId, { game_id: game.id, game_name: game.name });
+      }
+    });
+  }
+  const frame = document.querySelector<HTMLIFrameElement>("#theme-frontend iframe");
+  const frameRect = frame?.getBoundingClientRect();
+  menu.style.left = "0px";
+  menu.style.top = "0px";
+  menu.showPopover();
+  const left = Math.max(8, Math.min(x + (frameRect?.left ?? 0), window.innerWidth - menu.offsetWidth - 8));
+  const top = Math.max(8, Math.min(y + (frameRect?.top ?? 0), window.innerHeight - menu.offsetHeight - 8));
+  menu.style.left = `${left}px`;
+  menu.style.top = `${top}px`;
+  menu.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
+}
+
 const themeFrontend = createThemeFrontend(byId("theme-frontend"), {
   capabilities: themeCapabilities,
   operation: themeOperation,
@@ -199,6 +279,8 @@ const themeFrontend = createThemeFrontend(byId("theme-frontend"), {
     if (updated) applyUpdatedGame(updated);
   },
   properties: (game) => properties.open(game, "general"),
+  gameMenu: (game, x, y) => void openSystemGameMenu(game, x, y),
+  closeGameMenu: closeSystemGameMenu,
   gameData: async (gameID) => toThemeGameData(await HostService.GetGameData(gameID)),
   addGameData: async (gameID, update) =>
     toThemeGameData(await HostService.AddGameData(gameID, toGameDataUpdate(update))),
