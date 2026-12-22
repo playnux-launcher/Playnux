@@ -232,6 +232,19 @@ func TestDownloadRejectsHTTPError(t *testing.T) {
 	}
 }
 
+func TestDownloadRejectsArtifactLargerThanLimit(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "67108865")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+	entry := validEntry()
+	entry.DownloadURL = server.URL
+	if _, err := Download(context.Background(), server.Client(), entry); err == nil || !strings.Contains(err.Error(), "exceeds") {
+		t.Fatalf("oversized download error = %v", err)
+	}
+}
+
 func TestInstalledSignatureSidecarVerification(t *testing.T) {
 	privateKey, publicKey := testSigningKey()
 	keys := map[string]ed25519.PublicKey{"test-key": publicKey}

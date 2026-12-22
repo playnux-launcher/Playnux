@@ -98,13 +98,13 @@ func verifyPackageManifest(pluginPath string, actual pluginapi.Manifest) error {
 		return fmt.Errorf("invalid plugin.json: %w", err)
 	}
 	if declared.ID != actual.ID {
-		return fmt.Errorf("plugin.json declares id %q, but the .so declares %q", declared.ID, actual.ID)
+		return fmt.Errorf("plugin %q: plugin.json declares id %q, but the loaded .so declares %q; restart Playnux after updating plugins and reinstall if the error continues", actual.ID, declared.ID, actual.ID)
 	}
 	if declared.Version != actual.Version {
-		return fmt.Errorf("plugin.json declares version %s, but the .so declares %s", declared.Version, actual.Version)
+		return fmt.Errorf("plugin %q: plugin.json declares version %s, but the loaded .so declares %s; restart Playnux after installing or updating plugins, then reinstall %s %s if the error continues", declared.ID, declared.Version, actual.Version, declared.ID, declared.Version)
 	}
 	if declared.APIVersion != actual.APIVersion || declared.APIMinorVersion != actual.APIMinorVersion {
-		return fmt.Errorf("plugin.json declares API %d.%d, but the .so declares %d.%d", declared.APIVersion, declared.APIMinorVersion, actual.APIVersion, actual.APIMinorVersion)
+		return fmt.Errorf("plugin %q: plugin.json declares API %d.%d, but the loaded .so declares %d.%d; restart Playnux and reinstall the plugin if the error continues", declared.ID, declared.APIVersion, declared.APIMinorVersion, actual.APIVersion, actual.APIMinorVersion)
 	}
 	return nil
 }

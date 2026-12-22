@@ -49,19 +49,25 @@ func TestVerifyPackageManifestRejectsMismatches(t *testing.T) {
 	writeManifest(t, filepath.Join(dir, "plugin.json"), testManifest("demo"))
 
 	otherID := testManifest("another")
-	if err := verifyPackageManifest(pluginPath, otherID); err == nil || !strings.Contains(err.Error(), "id") {
+	if err := verifyPackageManifest(pluginPath, otherID); err == nil || !strings.Contains(err.Error(), "id") || !strings.Contains(err.Error(), "restart") {
 		t.Fatalf("mismatched id = %v", err)
 	}
 
 	otherVersion := testManifest("demo")
 	otherVersion.Version = "2.0.0"
-	if err := verifyPackageManifest(pluginPath, otherVersion); err == nil || !strings.Contains(err.Error(), "version") {
+	err := verifyPackageManifest(pluginPath, otherVersion)
+	if err == nil || !strings.Contains(err.Error(), "version") {
 		t.Fatalf("mismatched version = %v", err)
+	}
+	for _, want := range []string{"plugin \"demo\"", "1.0.0", "2.0.0", "restart", "reinstall demo 1.0.0"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("mismatched version error %q should mention %q", err.Error(), want)
+		}
 	}
 
 	otherMinor := testManifest("demo")
 	otherMinor.APIMinorVersion = pluginapi.SupportedAPIMinorVersion
-	if err := verifyPackageManifest(pluginPath, otherMinor); err == nil || !strings.Contains(err.Error(), "API") {
+	if err := verifyPackageManifest(pluginPath, otherMinor); err == nil || !strings.Contains(err.Error(), "API") || !strings.Contains(err.Error(), "restart") {
 		t.Fatalf("mismatched API minor = %v", err)
 	}
 }
