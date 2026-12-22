@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.4-alpha — Alpha
+
+### Plugin stability and context menus
+
+- Validate plugin packages before installation and roll back failed replacements
+  without disturbing the previous installation.
+- Report plugin manifest/API mismatches with actionable diagnostics and isolate
+  incompatible plugins so the rest of the app can start.
+- Use one System-owned game context menu across themes and suppress WebView
+  browser menus in System, theme, and plugin pages.
+- Allow `make dev` to build local plugin changes from a dirty checkout; official
+  release builds still require a clean checkout.
+
 ## 0.4.3-alpha — Alpha
 
 ### Plugin updates

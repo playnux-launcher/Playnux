@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/playnux/core/api/system"
 	"github.com/playnux/core/catalog"
@@ -89,6 +90,40 @@ func catalogServer(t *testing.T, archive []byte, manifest pluginapi.Manifest) *h
 				SHA256:      hex.EncodeToString(digest[:]),
 			})},
 		}
+		_ = json.NewEncoder(w).Encode(registry)
+	})
+	mux.HandleFunc("/plugin.zip", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(archive)
+	})
+	server = httptest.NewTLSServer(mux)
+	return server
+}
+
+func catalogServerCustom(t *testing.T, archive []byte, manifest pluginapi.Manifest, mutate func(*catalog.RegistryEntry), key ed25519.PrivateKey) *httptest.Server {
+	t.Helper()
+	digest := sha256.Sum256(archive)
+	mux := http.NewServeMux()
+	var server *httptest.Server
+	mux.HandleFunc("/registry.json", func(w http.ResponseWriter, r *http.Request) {
+		entry := catalog.RegistryEntry{
+			ID:          manifest.ID,
+			Name:        manifest.Name,
+			Category:    catalog.CategoryStore,
+			Version:     manifest.Version,
+			DownloadURL: server.URL + "/plugin.zip",
+			SHA256:      hex.EncodeToString(digest[:]),
+		}
+		if mutate != nil {
+			mutate(&entry)
+		}
+		if key != nil {
+			signed, err := catalog.SignEntry(entry, "test-key", key)
+			if err != nil {
+				panic(err)
+			}
+			entry = signed
+		}
+		registry := catalog.Registry{SchemaVersion: 1, Entries: []catalog.RegistryEntry{entry}}
 		_ = json.NewEncoder(w).Encode(registry)
 	})
 	mux.HandleFunc("/plugin.zip", func(w http.ResponseWriter, r *http.Request) {
@@ -326,6 +361,132 @@ func TestThemePackageInstallsNextToPlugins(t *testing.T) {
 	}
 }
 
+func TestPluginCatalogRejectsVersionMismatchAndBadArtifacts(t *testing.T) {
+	root := t.TempDir()
+	pluginDir := filepath.Join(root, "plugins")
+	if err := os.MkdirAll(pluginDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PLAYNUX_PLUGIN_DIR", pluginDir)
+	core := newCatalogApp(t, pluginDir)
+	ctx := context.Background()
+
+	v1 := testPluginManifest("demo-store")
+	v1Path := filepath.Join(root, "demo-v1.zip")
+	if err := os.WriteFile(v1Path, pluginArchive(t, v1, []byte("so v1")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.InstallPlugin(ctx, PluginInstallRequest{Origin: system.PluginOriginPackage, Path: v1Path}); err != nil {
+		t.Fatalf("install v1: %v", err)
+	}
+
+	v11 := testPluginManifest("demo-store")
+	v11.Version = "1.1.0"
+	v111 := v11
+	v111.Version = "1.1.1"
+	goodArchive := pluginArchive(t, v11, []byte("so v11"))
+	wrongVersionArchive := pluginArchive(t, v111, []byte("so v111"))
+	truncated := goodArchive[:len(goodArchive)/2]
+	otherKey := ed25519.NewKeyFromSeed([]byte{99, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0})
+
+	cases := []struct {
+		name     string
+		archive  []byte
+		manifest pluginapi.Manifest
+		mutate   func(*catalog.RegistryEntry)
+		key      ed25519.PrivateKey
+		want     string
+	}{
+		{"manifest version differs from catalog", wrongVersionArchive, v11, nil, testCatalogSigningKey, "declares version"},
+		{"hash mismatch", goodArchive, v11, func(entry *catalog.RegistryEntry) { entry.SHA256 = strings.Repeat("0", 64) }, testCatalogSigningKey, "SHA-256"},
+		{"invalid signature", goodArchive, v11, nil, otherKey, "signature"},
+		{"unsigned entry", goodArchive, v11, nil, nil, "signature"},
+		{"truncated zip", truncated, v11, nil, testCatalogSigningKey, "invalid zip"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := catalogServerCustom(t, tc.archive, tc.manifest, tc.mutate, tc.key)
+			defer server.Close()
+			t.Setenv("PLAYNUX_CATALOG_URL", server.URL+"/registry.json")
+			core.catalogClient = server.Client()
+			err := core.InstallPlugin(ctx, PluginInstallRequest{Origin: system.PluginOriginCatalog, ID: "demo-store"})
+			if err == nil || !strings.Contains(strings.ToLower(err.Error()), strings.ToLower(tc.want)) {
+				t.Fatalf("install error = %v, want substring %q", err, tc.want)
+			}
+			manifestData, readErr := os.ReadFile(filepath.Join(pluginDir, "demo-store", "plugin.json"))
+			if readErr != nil || !strings.Contains(string(manifestData), `"1.0.0"`) {
+				t.Fatalf("previous manifest was changed: %s (%v)", manifestData, readErr)
+			}
+			soData, readErr := os.ReadFile(filepath.Join(pluginDir, "demo-store", "plugin.so"))
+			if readErr != nil || string(soData) != "so v1" {
+				t.Fatalf("previous binary was changed: %q (%v)", soData, readErr)
+			}
+			entries, readErr := os.ReadDir(root)
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			for _, entry := range entries {
+				if strings.HasPrefix(entry.Name(), ".install-package-") {
+					t.Fatalf("failed install left staging folder %s", entry.Name())
+				}
+			}
+		})
+	}
+}
+
+func TestLocalPackageInstallRejectsOversizedFutureAPITruncatedAndFuturePackage(t *testing.T) {
+	root := t.TempDir()
+	pluginDir := filepath.Join(root, "plugins")
+	if err := os.MkdirAll(pluginDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PLAYNUX_PLUGIN_DIR", pluginDir)
+	core := newCatalogApp(t, pluginDir)
+	ctx := context.Background()
+
+	overSized := filepath.Join(root, "huge.zip")
+	file, err := os.Create(overSized)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Truncate((128 << 20) + 1); err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.InstallPlugin(ctx, PluginInstallRequest{Origin: system.PluginOriginPackage, Path: overSized}); err == nil || !strings.Contains(err.Error(), "exceeds") {
+		t.Fatalf("oversized package error = %v", err)
+	}
+
+	future := testPluginManifest("future-store")
+	future.APIVersion = pluginapi.SupportedAPIVersion + 1
+	futurePath := filepath.Join(root, "future.zip")
+	if err := os.WriteFile(futurePath, pluginArchive(t, future, []byte("so future")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.InstallPlugin(ctx, PluginInstallRequest{Origin: system.PluginOriginPackage, Path: futurePath}); err == nil || !strings.Contains(strings.ToLower(err.Error()), "api") {
+		t.Fatalf("future API package error = %v", err)
+	}
+
+	local := testPluginManifest("truncated-store")
+	archive := pluginArchive(t, local, []byte("so"))
+	truncatedPath := filepath.Join(root, "truncated.zip")
+	if err := os.WriteFile(truncatedPath, archive[:len(archive)/2], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.InstallPlugin(ctx, PluginInstallRequest{Origin: system.PluginOriginPackage, Path: truncatedPath}); err == nil || !strings.Contains(err.Error(), "invalid zip") {
+		t.Fatalf("truncated package error = %v", err)
+	}
+
+	for _, id := range []string{"future-store", "truncated-store"} {
+		if _, err := os.Stat(filepath.Join(pluginDir, id)); !os.IsNotExist(err) {
+			t.Fatalf("rejected package %s left files behind: %v", id, err)
+		}
+	}
+}
+
 func TestThemePackageRejectsCodeAndMissingStylesheet(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -343,6 +504,65 @@ func TestThemePackageRejectsCodeAndMissingStylesheet(t *testing.T) {
 			err := installThemePackage(t, core, themeArchive(t, testThemeManifest(), test.files))
 			if err == nil || !strings.Contains(err.Error(), test.wantErr) {
 				t.Fatalf("error = %v, expected it to mention %q", err, test.wantErr)
+			}
+		})
+	}
+}
+
+func TestPluginCatalogReportsUnavailableInvalidAndTimeoutRegistry(t *testing.T) {
+	root := t.TempDir()
+	pluginDir := filepath.Join(root, "plugins")
+	if err := os.MkdirAll(pluginDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PLAYNUX_PLUGIN_DIR", pluginDir)
+	core := newCatalogApp(t, pluginDir)
+	ctx := context.Background()
+
+	cases := []struct {
+		name    string
+		handler http.HandlerFunc
+	}{
+		{"unavailable", func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "down", http.StatusServiceUnavailable) }},
+		{"invalid json", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("{not json")) }},
+		{"timeout", func(w http.ResponseWriter, r *http.Request) {
+			select {
+			case <-time.After(300 * time.Millisecond):
+			case <-r.Context().Done():
+			}
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewTLSServer(tc.handler)
+			defer server.Close()
+			t.Setenv("PLAYNUX_CATALOG_URL", server.URL+"/registry.json")
+			core.catalogClient = server.Client()
+			callCtx := ctx
+			cancel := func() {}
+			if tc.name == "timeout" {
+				callCtx, cancel = context.WithTimeout(ctx, 60*time.Millisecond)
+			}
+			defer cancel()
+			list, err := core.GetPluginCatalog(callCtx)
+			if err != nil {
+				t.Fatalf("GetPluginCatalog should degrade to a warning: %v", err)
+			}
+			if list.Warning == "" {
+				t.Fatalf("catalog warning is empty: %+v", list)
+			}
+			notifications, err := core.GetNotifications(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			found := false
+			for _, note := range notifications {
+				if note.Kind == "catalog" && note.Message != "" {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatalf("catalog warning was not consolidated into notifications: %+v", notifications)
 			}
 		})
 	}

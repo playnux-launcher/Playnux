@@ -61,7 +61,11 @@ theme requests, so themes never see hidden games. `state` does not carry a
 library snapshot; use `onGamesUpdated`/`onLibraryChanged` and query again.
 The runtime also provides `getGameData`/`addGameData`, `getGameLaunch`/
 `addGameLaunch`, `getTrailerSources`, `optimizedArtwork`, `run`, and
-`getGameActions` according to the theme scope.
+`getGameActions` according to the theme scope. Right-clicking any element with
+`data-game-id` opens the System-owned game menu through the shared runtime; use
+`action("gameMenu", gameId, { x, y })` for an explicit button. Do not implement a
+private game context menu or rely on WebView browser entries (Reload, frame,
+Inspect): the shared runtime hides the browser context menu in all surfaces.
 
 The current bridge and runtime are version 3 (`/theme-runtime/v3/`); the old v1
 and v2 theme runtime outputs are gone. The shared runtime publishes

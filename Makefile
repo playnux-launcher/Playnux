@@ -154,7 +154,7 @@ dev:
 	@if [ -d "../Playnux-Plugins" ]; then \
 		echo "▶ Building external plugins (../Playnux-Plugins)..."; \
 		rm -rf ../Playnux-Plugins/dist; \
-		go -C ../Playnux-SDK run ./cmd/playnux-sdk release --project "$(abspath ../Playnux-Plugins)" --core "$(abspath $(CORE_DIR))" --sdk-source "$(abspath ../Playnux-SDK)" --key-id official-2026 --include-existing; \
+		go -C ../Playnux-SDK run ./cmd/playnux-sdk release --project "$(abspath ../Playnux-Plugins)" --core "$(abspath $(CORE_DIR))" --sdk-source "$(abspath ../Playnux-SDK)" --key-id official-2026 --include-existing --allow-dirty; \
 	fi
 	@$(MAKE) build
 	@echo "▶ Preparing an isolated database and plugin directory (/tmp/playnux-dev)..."

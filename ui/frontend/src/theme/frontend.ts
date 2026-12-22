@@ -38,6 +38,8 @@ interface ThemeActions {
   uninstall: (game: Game) => Promise<void>;
   favorite: (game: Game, favorite: boolean) => Promise<void>;
   properties: (game: Game) => void;
+  gameMenu: (game: Game, x: number, y: number) => void;
+  closeGameMenu: () => void;
   gameData: (gameId: string) => Promise<ThemeGameData>;
   addGameData: (gameId: string, update: ThemeGameDataUpdate) => Promise<ThemeGameData>;
   gameLaunch: (gameId: string) => Promise<ThemeGameLaunch>;
@@ -590,6 +592,19 @@ export function createThemeFrontend(root: HTMLElement, actions: ThemeActions) {
         const pluginID = typeof message.pluginId === "string" ? message.pluginId : "";
         const screenID = typeof message.screenId === "string" ? message.screenId : "";
         if (pluginID && screenID) void actions.openAppPluginPage(pluginID, screenID).catch(() => {});
+        break;
+      }
+      case "closeGameMenu":
+        actions.closeGameMenu();
+        break;
+      case "gameMenu": {
+        if (typeof message.gameId !== "string") return;
+        const x = typeof message.x === "number" && Number.isFinite(message.x) ? message.x : 0;
+        const y = typeof message.y === "number" && Number.isFinite(message.y) ? message.y : 0;
+        const gameID = message.gameId;
+        void resolveGame(actions, gameID).then((game) => {
+          if (game) actions.gameMenu(game, x, y);
+        });
         break;
       }
       case "launch":

@@ -540,7 +540,22 @@ export function connect(options: ConnectOptions = {}): Connection {
     }
   });
 
-  return {
+  let gameMenuOpen = false;
+  const closeGameMenu = (): void => {
+    if (!gameMenuOpen) return;
+    gameMenuOpen = false;
+    post({ type: "action", action: "closeGameMenu" });
+  };
+  const onContextMenu = (event: MouseEvent): void => {
+    const target = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-game-id]") : null;
+    const gameId = target?.dataset.gameId;
+    if (!gameId) return;
+    event.preventDefault();
+    closeGameMenu();
+    gameMenuOpen = true;
+    connection.action("gameMenu", gameId, { x: event.clientX, y: event.clientY });
+  };
+  const connection: Connection = {
     ready() {
       if (ready) return;
       ready = true;
@@ -555,7 +570,7 @@ export function connect(options: ConnectOptions = {}): Connection {
     action(name, gameId, extra) {
       // The host rejects concurrent operations; the theme still avoids the
       // round trip while the library is busy.
-      if (state?.busy && name !== "favorite") return;
+      if (state?.busy && name !== "favorite" && name !== "gameMenu" && name !== "closeGameMenu") return;
       post({ type: "action", action: name, ...(gameId ? { gameId } : {}), ...extra });
     },
     getGameData(gameId) {
@@ -716,6 +731,12 @@ export function connect(options: ConnectOptions = {}): Connection {
     },
     preferences,
   };
+  document.addEventListener("contextmenu", onContextMenu, { capture: true });
+  document.addEventListener("pointerdown", closeGameMenu, { capture: true });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeGameMenu();
+  }, { capture: true });
+  return connection;
 }
 
 /** selectedGame returns the game behind an id, or null. */

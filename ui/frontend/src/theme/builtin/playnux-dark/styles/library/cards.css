@@ -9,7 +9,6 @@ playnux-game-card { display: block; min-width: 0; }
 }
 
 .game-card {
-  --custom-contextmenu: playnux-game;
   position: relative;
   overflow: hidden;
   border-radius: var(--card-radius);

@@ -11,7 +11,8 @@
     "test:theme-actions": "node --experimental-strip-types --test src/theme/game-actions.test.mjs",
     "test:theme-entry": "node --experimental-strip-types --test src/theme/theme-selection.test.mjs dev/vite-preview.test.mjs",
     "test:reduced-effects": "node --experimental-strip-types --test src/theme/reduced-effects.test.mjs",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:context-menu": "node --experimental-strip-types --test src/theme/context-menu.test.mjs"
   },
   "dependencies": {
     "@wailsio/runtime": "3.0.0"

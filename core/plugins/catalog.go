@@ -36,6 +36,10 @@ const (
 
 var catalogIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
+// renamePath is a seam so tests can simulate a failed atomic swap and verify
+// that the previous installation is restored.
+var renamePath = os.Rename
+
 func ValidID(id string) bool { return catalogIDPattern.MatchString(id) }
 
 // ExtractPackage validates and extracts an archive into a caller-owned folder.
@@ -547,16 +551,18 @@ func installPackage(pluginsDir string, artifact []byte, expectedID, expectedVers
 	}
 	replaced := false
 	if _, err := os.Stat(target); err == nil {
-		if err := os.Rename(target, backup); err != nil {
+		if err := renamePath(target, backup); err != nil {
 			return fmt.Errorf("preserve previous install of %s: %w", manifest.ID, err)
 		}
 		replaced = true
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("check previous install of %s: %w", manifest.ID, err)
 	}
-	if err := os.Rename(stage, target); err != nil {
+	if err := renamePath(stage, target); err != nil {
 		if replaced {
-			_ = os.Rename(backup, target)
+			if restoreErr := renamePath(backup, target); restoreErr != nil {
+				return fmt.Errorf("install %s: %w (restore previous version failed: %v; backup kept at %s)", manifest.ID, err, restoreErr, backup)
+			}
 		}
 		return fmt.Errorf("install %s: %w", manifest.ID, err)
 	}

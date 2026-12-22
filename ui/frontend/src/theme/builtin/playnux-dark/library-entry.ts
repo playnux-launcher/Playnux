@@ -1,6 +1,6 @@
 import { setConnection } from "./host";
 import { state } from "./state";
-import { reloadAll, loadGames, setViewMode, closeDrawer, openDrawer, hideGame, updateFilterButtons, updateSectionTitle, renderLibrary, openLibraryRowMenu } from "./library-screen";
+import { reloadAll, loadGames, setViewMode, closeDrawer, openDrawer, hideGame, updateFilterButtons, updateSectionTitle, renderLibrary } from "./library-screen";
 import { configureDetailsSidebar, configureGridCards } from "./library-layout";
 import { gameGrid, detailsView, sidebarToggle, sourceFilter, gridZoom } from "./elements";
 import { startBigPicture, stopBigPicture, enterBigPicture } from "./big-picture/bp-entry";
@@ -99,14 +99,3 @@ document.getElementById("big-picture-open")?.addEventListener("click",()=>void e
 document.getElementById("notifications-open")?.addEventListener("click",()=>connection.action("notifications"));
 document.addEventListener("click",event=>{if(menu&&!menu.hidden&&menuTrigger&&!menu.contains(event.target as Node)&&!menuTrigger.contains(event.target as Node)){menu.hidden=true;menuTrigger.setAttribute("aria-expanded","false");}});
 connection.ready();
-// This theme runs in a WebView iframe, so the native host cannot see the
-// game's CSS custom-contextmenu marker. Handle right-clicks in this document
-// and open the same plugin-aware menu as the row's three-dot button.
-document.addEventListener("contextmenu", (event) => {
- const target = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-game-id]") : null;
- if (!target) { event.preventDefault(); return; }
- const gameID = target.dataset.gameId;
- const game = gameID ? state.visibleGames.find((item) => item.id === gameID) : undefined;
- event.preventDefault();
- if (game) void openLibraryRowMenu(target, game);
-});

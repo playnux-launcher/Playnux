@@ -23,7 +23,6 @@ import {
 import { createArtworkCrossfade, remoteImage, sampleBackdrop, setArtworkImage } from "../../../shared/artwork-images";
 import { messageOf, showToast } from "./feedback";
 import { gameFromData } from "../../../shared/game-data";
-import { actionMessage } from "../../../plugins/action-result";
 import { pluginSupports, state, type ViewMode } from "./state";
 import { runtime } from "./runtime";
 import { renderCompatibility } from "./compatibility";
@@ -68,7 +67,6 @@ import {
   sourceFilter,
   viewModeButtons,
 } from "./elements";
-import { installGame, launchGame } from "./lifecycle";
 
 const detailsBackgroundFade = createArtworkCrossfade(
   detailsBg,
@@ -246,48 +244,6 @@ function selectGridCard(id: string): void {
   gridCards.get(state.selectedGridId)?.classList.add("is-selected");
 }
 
-export async function openLibraryRowMenu(trigger: HTMLElement, game: Game): Promise<void> {
-  const menu = byId("library-row-menu");
-  function item(label: string, action: () => void): HTMLButtonElement {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = label;
-    button.addEventListener("click", () => {
-      menu.hidePopover();
-      action();
-    });
-    return button;
-  }
-  const items: HTMLButtonElement[] = [
-    ...(canLaunch(game) ? [item(t("Play"), () => void launchGame(game))] : []),
-    ...(!game.is_installed && pluginSupports(game, "install") ? [item(t("Install"), () => void installGame(game))] : []),
-    item(t("Properties"), () => runtime.openProperties(game, "general")),
-    item(t("Hide from library"), () => void hideGame(game)),
-  ];
-  try {
-    const actions = await HostService.getGameActions(game.id);
-    for (const action of actions) {
-      items.push(item(action.label, () => {
-        if (action.screenId) void HostService.openPluginPage(action.pluginId, action.screenId, game.id).catch((error) => showToast(messageOf(error), true));
-        else if (action.actionId) void HostService.Run(action.actionId, { game_id: game.id, game_name: game.name })
-          .then((result) => { const message = actionMessage(result, ""); if (message) showToast(message); })
-          .catch((error) => showToast(messageOf(error), true));
-      }));
-    }
-
-  } catch (error) {
-    showToast(messageOf(error), true);
-  }
-  menu.replaceChildren(...items);
-  const anchor = trigger.getBoundingClientRect();
-  menu.showPopover();
-  menu.style.left = `${Math.max(8, anchor.right - menu.offsetWidth)}px`;
-  menu.style.top = `${anchor.bottom + menu.offsetHeight + 8 > innerHeight
-    ? Math.max(8, anchor.top - menu.offsetHeight - 4)
-    : anchor.bottom + 4}px`;
-  menu.querySelector("button")?.focus({ preventScroll: true });
-}
-
 export async function hideGame(game: Game): Promise<void> {
   try {
     await HostService.AddGameData(game.id, { game: { hidden: true } });
@@ -352,7 +308,6 @@ function createDetailsListRow(gameID: string): HTMLDivElement {
   button.type = "button";
   button.className = "details-row";
   button.dataset.gameId = gameID;
-  button.style.setProperty("--custom-contextmenu-data", gameID);
   button.addEventListener("click", () => {
     const game = state.visibleGames.find((item) => item.id === gameID);
     if (game) void selectDetails(game);
@@ -386,11 +341,11 @@ function createDetailsListRow(gameID: string): HTMLDivElement {
   more.className = "details-row-more";
   more.type = "button";
   more.textContent = "⋯";
-  more.setAttribute("aria-controls", "library-row-menu");
-  more.setAttribute("aria-controls", "library-row-menu");
   more.addEventListener("click", () => {
     const game = state.visibleGames.find((item) => item.id === gameID);
-    if (game) openLibraryRowMenu(more, game);
+    if (!game) return;
+    const rect = more.getBoundingClientRect();
+    HostService.bridge().action("gameMenu", game.id, { x: rect.right, y: rect.bottom });
   });
   row.append(more);
   return row;
